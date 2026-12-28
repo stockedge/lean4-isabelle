@@ -1,0 +1,30 @@
+name: Lean upstream suite
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          persist-credentials: false
+      - name: Build Lean from pinned sources
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev libuv1-dev libssl-dev ccache zstd ninja-build
+          cmake --preset release
+          cmake --build build/release --target stage1 -j "$(nproc)"
+      - name: Run all registered stage1 tests
+        run: |
+          ctest --test-dir build/release/stage1 -j "$(nproc)" --no-tests=error --output-on-failure --output-junit test-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-results
+          path: |
+            build/release/stage1/test-results.xml
+            build/release/stage1/Testing/Temporary/LastTest.log

@@ -10,16 +10,17 @@ Install Lean 4.37.1 via elan, Isabelle2025-2 (command `isabelle`), Node.js 24 an
 node test.mjs
 ```
 
-The test downloads two pinned [Lean upstream fixtures](https://github.com/leanprover/lean4/tree/v4.37.1/tests/elab), verifies Git blob IDs, runs Lean on the originals, then gives their anonymous examples names to retain proof terms. Only use trusted Lean input: elaboration can execute code.
+The test downloads three pinned [Lean upstream fixtures](https://github.com/leanprover/lean4/tree/v4.37.1/tests/elab), verifies Git blob IDs, runs Lean on the originals, then gives their anonymous examples names to retain proof terms. Only use trusted Lean input: elaboration can execute code.
 
 | Input | Count | Method |
 |---|---:|---|
 | [and_intros](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/and_intros.lean) | 1 | proof-directed replay |
 | [impLambdaTac](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/impLambdaTac.lean) | 9 | proof-directed replay |
-| Demo.lean | 2 | conjunction replay and independent arithmetic reproof |
-| Local rejection checks | 4 | sorry, foreign axiom, unsupported type, no theorems |
+| [16108](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16108.lean) | 3 | independent bounded arithmetic reproof |
+| Demo.lean | 6 | conjunction replay and independent arithmetic reproof |
+| Local rejection checks | 5 | sorry, foreign axiom, unsupported type, custom addition, no theorems |
 
-These passed locally on Windows. See [sample output](sample/Replay.thy). The upstream [test runner](https://github.com/leanprover/lean4/blob/v4.37.1/tests/README.md) also tests diagnostics, runtime and other features. The two fixtures are a smoke test only.
+These passed locally on Windows. See [sample output](sample/Replay.thy). The upstream [test runner](https://github.com/leanprover/lean4/blob/v4.37.1/tests/README.md) also tests diagnostics, runtime and other features. The three fixtures are a smoke test only.
 
 ## Translate trusted named theorems
 
@@ -36,3 +37,4 @@ The output log lists the generated name, source name, Lean axiom dependencies an
 The translator reads local theorem declarations from Lean's elaborator. It handles a fragment of propositions and natural numbers, rejects unknown expressions, and permits only propext, Quot.sound and Classical.choice as source axioms. HOL proofs use Main with no generated axioms. Lean definitions are not exported. Anonymous examples require naming. General dependent types, arbitrary inductives, universes and Mathlib are unsupported.
 
 The rule generator uses the structure of the proof term but Isabelle may select a different matching hypothesis. Reproof checks the generated statement. Neither method certifies the translation itself. Inspect the statement correspondence independently. The independently installed Isabelle kernel checks derivability in HOL.
+

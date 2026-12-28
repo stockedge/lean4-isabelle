@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 const fixtures = {
+  '16108': ['de8aac5406f5db0a9d175cbd1d9c59a430829b34',3],
   and_intros: ['27e7f469014161758f4b0034331828dff2d876cf',1],
   impLambdaTac: ['36f875c72a424bcc0b394c1c5449bb6ea87d52a1',9]
 }
@@ -17,19 +18,20 @@ for (const [name,[sha,count]] of Object.entries(fixtures)) {
   writeFileSync('build/'+name+'.lean',raw)
   execFileSync('lean',['build/'+name+'.lean'],{stdio:'inherit'})
   let n=0
-  input += '\n'+raw.toString().replace(/^example\b/gm,()=> 'theorem '+name+'_'+(++n))+'\n'
+  input += '\n'+raw.toString().replace(/^example\b/gm,()=> 'theorem fixture_'+name+'_'+(++n))+'\n'
   if(n!==count) throw Error('example count mismatch')
 }
 writeFileSync('build/All.lean',input)
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Replay\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma /gm)||[]).length!==12) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma /gm)||[]).length!==19) throw Error('missing lemmas')
 execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-D','build'],
   {stdio:'inherit', shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 for (const [src,reason] of [
   ['theorem hole : False := by sorry','forbidden axiom'],
   ['axiom fake : False\ntheorem bad : False := fake','forbidden axiom'],
   ['theorem dep (α : Type) (x : α) : x = x := rfl','unsupported expression'],
+  ['local instance : Add Nat := ⟨fun _ _ => 0⟩\ntheorem overrideAdd (x : Nat) : x + x = 0 := rfl','unsupported expression'],
   ['def foo : Nat := 0','no named theorems']
 ]) {
   writeFileSync('build/Reject.lean',src+'\n')
@@ -38,4 +40,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 10 upstream examples, 2 local lemmas, 4 rejection tests')
+console.log('PASS: 13 upstream examples, 6 local lemmas, 5 rejection tests')

@@ -15,6 +15,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    if a.isAppOfArity ``Fin 1 then
+      let x := s!"x{ctx.length}"
+      return s!"(\\<forall>{x}::nat. {x} < {← emit a.appArg! ctx} \\<longrightarrow> {← emit b (some x :: ctx)})"
     if let .ok t := ty a then
       let x := s!"x{ctx.length}"
       return s!"(\\<forall>{x}::{t}. {← emit b (some x :: ctx)})"
@@ -33,6 +36,20 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [t,n,inst] := as then
       if fn == ``OfNat.ofNat && t.isConstOf ``Nat && inst.getAppFn.isConstOf ``instOfNatNat then
         return ← emit n ctx
+    if let [t,u,v,inst,a,b] := as then
+      if [t,u,v].all (·.isConstOf ``Nat) then
+        for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``instAddNat,"+"),
+            (``HMul.hMul,``instHMul,``instMulNat,"*"), (``HSub.hSub,``instHSub,``instSubNat,"-")] do
+          if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
+            return s!"({← emit a ctx} {op} {← emit b ctx})"
+    if let [t,inst,a,b] := as then
+      if t.isConstOf ``Nat then
+        for (k,base,op) in [(``LT.lt,``instLTNat,"<"),(``LE.le,``instLENat,"\\<le>")] do
+          if fn == k && inst.isConstOf base then
+            return s!"({← emit a ctx} {op} {← emit b ctx})"
+        if fn == ``Max.max && inst.isConstOf ``Nat.instMax then
+          return s!"(max {← emit a ctx} {← emit b ctx})"
+    if e.isAppOfArity ``Fin.val 2 then return ← emit e.appArg! ctx
     if let [a,b] := as then
       for (k,op) in [(``And,"\\<and>"),(``Or,"\\<or>"),(``Iff,"\\<longleftrightarrow>"),
           (``Nat.add,"+"),(``Nat.mul,"*"),(``Nat.sub,"-"),(``Nat.lt,"<"),(``Nat.le,"\\<le>")] do
@@ -76,7 +93,7 @@ def render (env : Environment) : CoreM String := do
     let .ok prop := emit info.type | throwError "{n}: {repr (emit info.type)}"
     let proof := match steps info.value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
-      | none => "  by (auto simp: add.commute mult.commute; presburger?)"
+      | none => "  by (auto simp: ac_simps; presburger?)"
     IO.println s!"l{count} {n} {axs} {(steps info.value).isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
