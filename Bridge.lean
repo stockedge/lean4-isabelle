@@ -425,7 +425,10 @@ unsafe def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError "expected [--survey] INPUT.lean OUTPUT.thy [survey-lines]")
   enableInitializersExecution
   initSearchPath (← findSysroot)
-  let some env ← Elab.runFrontend (← IO.FS.readFile file) {} file `ReplayInput
+  -- The survey gives anonymous examples synthetic definition names. Avoid
+  -- adding a defProp warning inside the fixture's #guard_msgs block.
+  let opts : Options := if wanted.isSome then ({} : Options).setBool `linter.defProp false else {}
+  let some env ← Elab.runFrontend (← IO.FS.readFile file) opts file `ReplayInput
     | throw (IO.userError "Lean rejected input")
   let (result,_) ← (Bridge.render env survey wanted).toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result
