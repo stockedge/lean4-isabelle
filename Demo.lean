@@ -38,3 +38,7 @@ theorem zzzzz_empty : ¬ (∀ α : Type, ∃ _ : α, True) := by
   exact x.elim
 theorem zzzzzz_list (α : Type) (xs : List α) : xs ++ [] = xs := by simp
 theorem zzzzzz_map (α β : Type) (f : α → β) (a : α) : ∃ b, b = f a := ⟨_,rfl⟩
+inductive Light where
+  | red | green | amber
+theorem zzzzzzz_light : Light.red ≠ Light.green := by simp
+theorem zzzzzzz_cases (x : Light) : x = .red ∨ x = .green ∨ x = .amber := by cases x <;> simp

@@ -192,12 +192,32 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``id 2 then return ← steps e.appArg!
     none
 
+-- An unparameterized data type with nullary constructors is in bijection
+-- with the initial segment of the naturals indexed by constructor order.
+def enumSize? (env : Environment) (n : Name) : Option Nat := do
+  let some (.inductInfo d) := env.constants.map₂.find? n | none
+  let .sort (.succ _) := d.type | none
+  guard (d.numParams == 0 && d.numIndices == 0 && d.all.length == 1 && !d.isUnsafe)
+  for ctor in d.ctors do
+    let some (.ctorInfo c) := env.find? ctor | none
+    guard (c.numFields == 0 && c.type.isConstOf n)
+  return d.ctors.length
+
+def lowerEnums (env : Environment) (e : Expr) : Expr :=
+  e.replace fun node => do
+    let .const n _ := node | none
+    if let some size := enumSize? env n then
+      return mkApp (mkConst ``Fin) (mkRawNatLit size)
+    let some (.ctorInfo c) := env.constants.map₂.find? n | none
+    let _ ← enumSize? env c.induct
+    return mkRawNatLit c.cidx
+
 -- Only unfold definitions in this input. Never delta-reduce library primitives
 -- or interpret an opaque declaration by consulting executable code.
 def translateType (env : Environment) (input : Expr) : Except String String := do
   let mut term := input
   for _ in [:12] do
-    if let .ok result := emit term then return result
+    if let .ok result := emit (lowerEnums env term) then return result
     let next := term.replace fun e => do
       let .const n levels := e.getAppFn | none
       let some (.defnInfo d) := env.constants.map₂.find? n | none
@@ -207,7 +227,7 @@ def translateType (env : Environment) (input : Expr) : Except String String := d
     if next == term then break
     if next.approxDepth > 512 then throw "local definition expansion too deep"
     term := next
-  emit term
+  emit (lowerEnums env term)
 
 def render (env : Environment) (survey : Bool) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
@@ -216,6 +236,14 @@ def render (env : Environment) (survey : Bool) : CoreM String := do
   for n in names.mergeSort Name.lt do
     let some (.thmInfo info) := env.find? n | continue
     if n.isInternal then continue
+    if let .str ctor "sizeOf_spec" := n then
+      if let some (.ctorInfo c) := env.find? ctor then
+        if (enumSize? env c.induct).isSome && info.type.isAppOfArity ``Eq 3 &&
+            info.type.appFn!.appArg!.isAppOfArity ``SizeOf.sizeOf 3 &&
+            info.type.appFn!.appArg!.appArg!.isConstOf ctor && !info.value.hasSorry &&
+            (Kernel.isDefEq env {} info.type.appFn!.appArg! info.type.appArg!).toOption == some true then
+          IO.println s!"AUX {n} (enum size metadata)"
+          continue
     let axs ← collectAxioms n
     if let some ax := axs.find? (fun a => ![``propext, ``Classical.choice, ``Quot.sound].contains a) then
       unless survey do throwError "{n}: forbidden axiom {ax}"
@@ -246,4 +274,3 @@ unsafe def main (args : List String) : IO Unit := do
     | throw (IO.userError "Lean rejected input")
   let (result,_) ← (Bridge.render env survey).toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result
-

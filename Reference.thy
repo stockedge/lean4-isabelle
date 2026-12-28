@@ -65,6 +65,8 @@ in
   val _ = check @{thm Replay.l57} @{prop "~ (ALL A::'a0 set. EX x. x \<in> A & True)"}
   val _ = check @{thm Replay.l58} @{prop "ALL A::'a0 set. ALL xs. xs \<in> lists A --> xs @ [] = xs"}
   val _ = check @{thm Replay.l59} @{prop "ALL A::'a0 set. ALL B::'a1 set. ALL f. f \<in> {g. ALL x. if x \<in> A then g x \<in> B else g x = undefined} --> (ALL a. a \<in> A --> (EX b. b \<in> B & b = f a))"}
+  val _ = check @{thm Replay.l60} @{prop "ALL n::nat. n < 3 --> n = 0 | n = 1 | n = 2"}
+  val _ = check @{thm Replay.l61} @{prop "(0::nat) ~= 1"}
 end
 \<close>
 end

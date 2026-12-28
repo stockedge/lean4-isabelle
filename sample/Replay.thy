@@ -174,4 +174,8 @@ lemma l58: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 list). x1 \<in> (lists A0)
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l59: "(\<forall>A0::'a0 set. (\<forall>A1::'a1 set. (\<forall>x2::('a0 \<Rightarrow> 'a1). x2 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> A1 else f z = undefined)}) \<longrightarrow> (\<forall>x3::'a0. x3 \<in> A0 \<longrightarrow> (\<exists>x4::'a1. x4 \<in> A1 \<and> (x4 = (x2 x3)))))))"
   by (simp only: mem_Collect_eq if_bool_eq_conj; blast)
+lemma l60: "(\<forall>x0::nat. x0 < (3::nat) \<longrightarrow> ((x0 = (0::nat)) \<or> ((x0 = (1::nat)) \<or> (x0 = (2::nat)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l61: "((0::nat) \<noteq> (1::nat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end
