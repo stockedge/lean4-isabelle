@@ -2,7 +2,7 @@ theory Reference imports Replay begin
 ML \<open>
 local
   fun check th expected =
-    if Thm.prop_of th aconv expected then ()
+    if Logic.unvarify_types_global (Thm.prop_of th) aconv expected then ()
     else error ("statement mismatch: " ^ fst (Thm.get_name_hint th))
 in
   val _ = check @{thm Replay.l0} @{prop "ALL a b::nat. a + b = b + a"}
@@ -59,6 +59,10 @@ in
   val _ = check @{thm Replay.l51} @{prop "ALL n::nat. Some n ~= None"}
   val _ = check @{thm Replay.l52} @{prop "ALL n::nat. (n+n)+(n+n) = n+n+(n+n)"}
   val _ = check @{thm Replay.l53} @{prop "ALL n::nat. n=n"}
+  val _ = check @{thm Replay.l54} @{prop "ALL A::'a0 set. ALL x. x \<in> A --> x=x"}
+  val _ = check @{thm Replay.l55} @{prop "ALL A::'a0 set. ALL x. x \<in> A --> (EX y. y \<in> A & y=x)"}
+  val _ = check @{thm Replay.l56} @{prop "ALL A::'a0 set. ALL x. x \<in> A --> (ALL B::'a2 set. ALL y. y \<in> B --> (x=x & y=y))"}
+  val _ = check @{thm Replay.l57} @{prop "~ (ALL A::'a0 set. EX x. x \<in> A & True)"}
 end
 \<close>
 end

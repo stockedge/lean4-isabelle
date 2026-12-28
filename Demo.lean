@@ -29,3 +29,10 @@ def fourTimes (a : Nat) := twice (twice a)
 def identityLocal {α : Type} (a : α) := a
 theorem zzz_four (x : Nat) : fourTimes x = x + x + (x + x) := rfl
 theorem zzz_id (x : Nat) : identityLocal x = x := rfl
+theorem zzzz_carrier (α : Type) (x : α) : x = x := rfl
+theorem zzzz_exists {α : Type u} (x : α) : ∃ y : α, y = x := ⟨x,rfl⟩
+theorem zzzz_two (α : Type) (x : α) (β : Type) (y : β) : x = x ∧ y = y := ⟨rfl,rfl⟩
+theorem zzzzz_empty : ¬ (∀ α : Type, ∃ _ : α, True) := by
+  intro h
+  obtain ⟨x, _⟩ := h Empty
+  exact x.elim

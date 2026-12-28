@@ -26,7 +26,7 @@ writeFileSync('build/All.lean',input)
 writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==54) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==58) throw Error('missing lemmas')
 const verify=()=>execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=100','-D','build'],
   {stdio:'inherit', shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 verify()
@@ -49,7 +49,7 @@ verify()
 for (const [src,reason] of [
   ['theorem hole : False := by sorry','forbidden axiom'],
   ['axiom fake : False\ntheorem bad : False := fake','forbidden axiom'],
-  ['theorem dep (α : Type) (x : α) : x = x := rfl','unsupported expression'],
+  ['theorem dep (α : Nat → Type) (x : α 0) : x = x := rfl','unsupported expression'],
   ['local instance : Add Nat := ⟨fun _ _ => 0⟩\ntheorem overrideAdd (x : Nat) : x + x = 0 := rfl','unsupported expression'],
   ['def foo : Nat := 0','no named theorems']
 ]) {
@@ -59,4 +59,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 26 upstream examples, 28 local lemmas, 5 rejection tests, 54 reference statements and 1 mutation')
+console.log('PASS: 26 upstream examples, 32 local lemmas, 5 rejection tests, 58 reference statements and 1 mutation')

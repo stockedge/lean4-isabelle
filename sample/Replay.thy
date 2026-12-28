@@ -162,4 +162,12 @@ lemma l52: "(\<forall>x0::nat. (((x0 + x0) + (x0 + x0)) = ((x0 + x0) + (x0 + x0)
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l53: "(\<forall>x0::nat. (x0 = x0))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l54: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarrow> (x1 = x1)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l55: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarrow> (\<exists>x2::'a0. x2 \<in> A0 \<and> (x2 = x1))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l56: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarrow> (\<forall>A2::'a2 set. (\<forall>x3::'a2. x3 \<in> A2 \<longrightarrow> ((x1 = x1) \<and> (x3 = x3))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l57: "(\<not> (\<forall>A0::'a0 set. (\<exists>x1::'a0. x1 \<in> A0 \<and> True)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end
