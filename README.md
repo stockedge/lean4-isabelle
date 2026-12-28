@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52324590641) passed 66 reference checks, five rejection cases and a mutation test.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52325560220) passed 70 reference checks, five rejection cases and a mutation test.
 * [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
@@ -61,10 +61,10 @@ Inventory matches are heuristic. Comments, diagnostics, custom commands, modules
 
 ### Measured baseline
 
-[Survey run 52314070836](https://github.com/stockedge/lean4-isabelle/actions/runs/52314070836) at 40bbfd4 was incomplete. Of 2,557 candidate files, 196 passed file-level replay and 147 had a checked subset. Across those files 226 scripts were proof-guided and 1,135 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
+[Survey run 52323401086](https://github.com/stockedge/lean4-isabelle/actions/runs/52323401086) at d1435db was incomplete. Of 2,557 candidate files, 241 passed file-level replay and 154 had a checked subset. Across those files 240 scripts were proof-guided and 1,326 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
 
 ```sh
-gh run download 52314070836 -D artifacts
+gh run download 52323401086 -D artifacts
 node report.mjs artifacts
 ```
 
