@@ -52,3 +52,7 @@ structure ZPixel where
   y : Nat
 theorem zzzzzzzzz_proj (a b : Nat) : (ZPixel.mk a b).x = a := rfl
 theorem zzzzzzzzz_eta (p : ZPixel) : ZPixel.mk p.x p.y = p := rfl
+theorem zzzzzzzzzz_congr (f : Nat → Nat) (a b : Nat) (h : a = b) : f a = f b := congrArg f h
+theorem zzzzzzzzzz_iff (p q : Prop) (h : p → q) (k : q → p) : p ↔ q := Iff.intro h k
+theorem zzzzzzzzzz_sym (a b : Nat) (h : a = b) : b = a := Eq.symm h
+theorem zzzzzzzzzz_trans (a b c : Nat) (h : a = b) (k : b = c) : a = c := Eq.trans h k

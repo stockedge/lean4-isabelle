@@ -180,12 +180,19 @@ partial def steps (e : Expr) : Option (List String) := do
   match e with
   | .mdata _ body => steps body
   | .lam _ t body _ =>
-    if t.isSort && t != mkSort .zero then return ← none
+    if t.isSort && t != mkSort .zero then none
     let rule := if (ty t).isOk then "allI" else "impI"
     return ("rule " ++ rule) :: (← steps body)
   | .letE _ _ v body _ => steps (body.instantiate1 v)
   | .bvar _ => return ["assumption | simp"]
   | _ =>
+    if e.isAppOfArity ``Eq.symm 4 then return "rule HOL.sym" :: (← steps e.appArg!)
+    if e.isAppOfArity ``Eq.trans 6 then
+      return "rule HOL.trans" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
+    if e.isAppOfArity ``congrArg 6 then return "rule arg_cong" :: (← steps e.appArg!)
+    if e.isAppOfArity ``Iff.intro 4 then
+      return "rule iffI" :: (("rule mp" :: (← steps e.appFn!.appArg!)) ++
+        ["assumption", "rule mp"] ++ (← steps e.appArg!) ++ ["assumption"])
     if e.isAppOfArity ``Or.inl 2 then return ["rule impI", "rule disjI1", "assumption | simp"]
     if e.isAppOfArity ``Or.inr 2 then return ["rule impI", "rule disjI2", "assumption | simp"]
     if e.isAppOfArity ``Or.inl 3 then return "rule disjI1" :: (← steps e.appArg!)

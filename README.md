@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52323394359) passed 60 reference checks, five rejection cases and a mutation test.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52324590641) passed 66 reference checks, five rejection cases and a mutation test.
 * [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
@@ -22,7 +22,7 @@ The test downloads four pinned [Lean upstream fixtures](https://github.com/leanp
 | [impLambdaTac](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/impLambdaTac.lean) | 9 | proof-directed replay |
 | [16108](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16108.lean) | 3 | independent bounded arithmetic reproof |
 | [omega_examples](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/omega_examples.lean) | 13 | independent integer and natural arithmetic reproof |
-| Demo.lean | 40 | structure projections, recursive datatypes, enumerations, abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
+| Demo.lean | 44 | proof rules, structure projections, recursive datatypes, enumerations, abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
 | Local rejection checks | 5 | sorry, foreign axiom, unsupported type, custom addition, no theorems |
 
 These passed locally on Windows. See [sample output](sample/Replay.thy). The upstream [test runner](https://github.com/leanprover/lean4/blob/v4.37.1/tests/README.md) also tests diagnostics, runtime and other features. The four fixtures are a smoke test only.
@@ -47,7 +47,7 @@ The rule generator uses the structure of the proof term but Isabelle may select 
 
 ## Checking statement fidelity
 
-[Reference.thy](Reference.thy) contains separately written expected propositions for the 66 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
+[Reference.thy](Reference.thy) contains separately written expected propositions for the 70 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
 
 ## Coverage
 

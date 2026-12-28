@@ -188,4 +188,42 @@ lemma l64: "(\<forall>x0::bridge_data1. ((BridgeC1_0 (bridge_field1_0 x0) (bridg
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l65: "(\<forall>x0::nat. (\<forall>x1::nat. ((bridge_field1_0 (BridgeC1_0 x0 x1)) = x0)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l66: "(\<forall>x0::(nat \<Rightarrow> nat). (\<forall>x1::nat. (\<forall>x2::nat. ((x1 = x2) \<longrightarrow> ((x0 x1) = (x0 x2))))))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule arg_cong)
+  apply (assumption | simp)
+  done
+lemma l67: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<longrightarrow> x1) \<longrightarrow> ((x1 \<longrightarrow> x0) \<longrightarrow> (x0 \<longleftrightarrow> x1)))))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule impI)
+  apply (rule iffI)
+  apply (rule mp)
+  apply (assumption | simp)
+  apply (assumption)
+  apply (rule mp)
+  apply (assumption | simp)
+  apply (assumption)
+  done
+lemma l68: "(\<forall>x0::nat. (\<forall>x1::nat. ((x0 = x1) \<longrightarrow> (x1 = x0))))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule HOL.sym)
+  apply (assumption | simp)
+  done
+lemma l69: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. ((x0 = x1) \<longrightarrow> ((x1 = x2) \<longrightarrow> (x0 = x2))))))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule impI)
+  apply (rule HOL.trans)
+  apply (assumption | simp)
+  apply (assumption | simp)
+  done
 end
