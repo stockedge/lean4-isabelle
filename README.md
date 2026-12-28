@@ -1,6 +1,10 @@
 # Lean 4 → Isabelle/HOL
 
-Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. No full upstream suite pass is claimed.
+Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
+
+* [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52316810020) passed 54 reference checks, five rejection cases and a mutation test.
+* [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
 
