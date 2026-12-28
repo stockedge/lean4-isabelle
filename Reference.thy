@@ -75,6 +75,14 @@ in
   val _ = check @{thm Replay.l67} @{prop "ALL p q::bool. (p --> q) --> (q --> p) --> (p = q)"}
   val _ = check @{thm Replay.l68} @{prop "ALL a b::nat. a = b --> b = a"}
   val _ = check @{thm Replay.l69} @{prop "ALL a b c::nat. a = b --> b = c --> a = c"}
+  val _ = check @{thm Replay.l70} @{prop "ALL a b::nat. (((a=b) = True) = (a=b))"}
+  val _ = check @{thm Replay.l71} @{prop "ALL p::bool. ALL n::nat. (if p then n else n) = n"}
+  val _ = check @{thm Replay.l72} @{prop "ALL p::bool. ALL n::nat. (if p then n else n) = n"}
+  val _ = check @{thm Replay.l73} @{prop "((255::nat) mod 2^8 + 1 mod 2^8) mod 2^8 = 0"}
+  val _ = check @{thm Replay.l74} @{prop "ALL p::nat * bool. (fst p, snd p) = p"}
+  val _ = check @{thm Replay.l75} @{prop "ALL n::nat. n < 2^8 --> (n + 0 mod 2^8) mod 2^8 = n"}
+  val _ = check @{thm Replay.l76} @{prop "ALL n::nat. n < 2^8 --> (n * (1 mod 2^8)) mod 2^8 = n"}
+  val _ = check @{thm Replay.l77} @{prop "ALL n::nat. n < 2^8 --> (n + 2^8 - n) mod 2^8 = 0 mod 2^8"}
 end
 \<close>
 end

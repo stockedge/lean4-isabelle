@@ -5,6 +5,8 @@ open Lean
 
 namespace Bridge
 partial def ty (e : Expr) : Except String String := do
+  if e.isAppOfArity ``Prod 2 then
+    return s!"({← ty e.appFn!.appArg!} \\<times> {← ty e.appArg!})"
   if let .fvar ⟨.str (.num .anonymous i) "datatype"⟩ := e then return s!"bridge_data{i}"
   if let .forallE _ a b _ := e then
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
@@ -42,6 +44,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    if a.isAppOfArity ``Decidable 1 then return ← emit b (none :: ctx)
+    if a.isAppOfArity ``BitVec 1 then
+      let x := s!"x{ctx.length}"
+      return s!"(\\<forall>{x}::nat. {x} < 2 ^ {← emit a.appArg! ctx} \\<longrightarrow> {← emit b (some x :: ctx)})"
     if let .sort (.succ _) := a then
       let i := ctx.length
       let marker := mkFVar ⟨.num .anonymous i⟩
@@ -76,6 +82,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let x := s!"x{ctx.length}"
       let b := e.appArg!.liftLooseBVars 0 1
       let body := (mkApp b (mkBVar 0)).headBeta
+      if a.isAppOfArity ``BitVec 1 then
+        return s!"(\\<exists>{x}::nat. {x} < 2 ^ {← emit a.appArg! ctx} \\<and> {← emit body (some x :: ctx)})"
       if let some (domain,t) := carrier? a then
         return s!"(\\<exists>{x}::{t}. {x} \\<in> {domain} \\<and> {← emit body (some x :: ctx)})"
       if a.isAppOfArity ``Fin 1 then
@@ -83,6 +91,31 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
+    if let [_,p,_,a,b] := as then
+      if fn == ``ite then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
+    if let [t,p,a,b] := as then
+      if fn == ``cond then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
+      if fn == ``Prod.mk then return s!"({← emit a ctx}, {← emit b ctx})"
+      if fn == ``BEq.beq && t.isConstOf ``Nat && p.isAppOfArity ``instBEqOfDecidableEq 2 &&
+          p.appArg!.isConstOf ``instDecidableEqNat then return s!"({← emit a ctx} = {← emit b ctx})"
+    if let [t,n,inst] := as then
+      if fn == ``Prod.fst then return s!"(fst {← emit inst ctx})"
+      if fn == ``Prod.snd then return s!"(snd {← emit inst ctx})"
+      if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
+        return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
+    if let [w,x] := as then
+      if fn == ``BitVec.toNat then return ← emit x ctx
+      if fn == ``BitVec.ofNat then return s!"({← emit x ctx} mod (2 ^ {← emit w ctx}))"
+    if let [t,u,v,inst,a,b] := as then
+      if t.isAppOfArity ``BitVec 1 && t == u && u == v then
+        for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``BitVec.instAdd,"+"),
+            (``HSub.hSub,``instHSub,``BitVec.instSub,"-"),(``HMul.hMul,``instHMul,``BitVec.instMul,"*")] do
+          if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isAppOfArity base 1 then
+            let modulus := s!"(2 ^ {← emit t.appArg! ctx})"
+            let x ← emit a ctx
+            let y ← emit b ctx
+            if op == "-" then return s!"(({x} + {modulus} - {y}) mod {modulus})"
+            return s!"(({x} {op} {y}) mod {modulus})"
     if e.isConstOf ``Bool.true then return "True"
     if e.isConstOf ``Bool.false then return "False"
     if let [a] := as then
@@ -170,7 +203,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if fn == k then return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,a,b] := as then
       if fn == ``Eq || fn == ``Ne then
-        unless t.isAppOfArity ``Fin 1 || (carrier? t).isSome do
+        unless t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 || (carrier? t).isSome do
           let _ ← ty t
         let op := if fn == ``Eq then "=" else "\\<noteq>"
         return s!"({← emit a ctx} {op} {← emit b ctx})"
@@ -180,6 +213,7 @@ partial def steps (e : Expr) : Option (List String) := do
   match e with
   | .mdata _ body => steps body
   | .lam _ t body _ =>
+    if t.isAppOfArity ``BitVec 1 || t.isAppOfArity ``Decidable 1 then none
     if t.isSort && t != mkSort .zero then none
     let rule := if (ty t).isOk then "allI" else "impI"
     return ("rule " ++ rule) :: (← steps body)

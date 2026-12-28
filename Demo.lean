@@ -56,3 +56,11 @@ theorem zzzzzzzzzz_congr (f : Nat → Nat) (a b : Nat) (h : a = b) : f a = f b :
 theorem zzzzzzzzzz_iff (p q : Prop) (h : p → q) (k : q → p) : p ↔ q := Iff.intro h k
 theorem zzzzzzzzzz_sym (a b : Nat) (h : a = b) : b = a := Eq.symm h
 theorem zzzzzzzzzz_trans (a b c : Nat) (h : a = b) (k : b = c) : a = c := Eq.trans h k
+theorem zzzzzzzzzzz_testIf (p : Prop) [Decidable p] (a : Nat) : (if p then a else a) = a := by simp
+theorem zzzzzzzzzzz_testBool (x : Bool) (a : Nat) : (bif x then a else a) = a := by cases x <;> rfl
+theorem zzzzzzzzzzz_testBEq (a b : Nat) : (a == b) = true ↔ a = b := by simp
+theorem zzzzzzzzzzz_testPair (p : Nat × Bool) : (p.1,p.2) = p := rfl
+theorem zzzzzzzzzzz_testVec (x : BitVec 8) : x + 0 = x := by simp
+theorem zzzzzzzzzzz_testOverflow : (255#8 + 1#8).toNat = 0 := rfl
+theorem zzzzzzzzzzz_testVecMul (x : BitVec 8) : x * 1 = x := by simp
+theorem zzzzzzzzzzz_testVecSub (x : BitVec 8) : x - x = 0 := by simp
