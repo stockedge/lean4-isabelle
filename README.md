@@ -49,7 +49,7 @@ The rule generator uses the structure of the proof term but Isabelle may select 
 
 Three manual Actions workflows separate different questions.
 
-* [Upstream suite](.github/workflows/upstream.yml) builds the pinned Lean source tree and runs the registered stage1 CTest suite under its default configuration without a test-name filter. It does not exercise the translator.
+* [Upstream suite](.github/workflows/upstream.yml) configures the pinned Lean source tree with the matching official Linux release binaries and runs the registered stage1 CTest suite under its default configuration without a test-name filter. It does not exercise the translator.
 * [Replay](.github/workflows/replay.yml) runs the regression set and compares the generated theory with the checked-in sample.
 * [Survey](.github/workflows/survey.yml) scans the pinned tests and doc/examples directories, names anonymous examples, and attempts translation in isolation. Run only in a disposable environment without secrets. Use `node audit.mjs upstream`, then `node survey.mjs upstream`. Add a filename substring as a final argument to limit the survey. Reports appear under build/survey. CI splits the files into four shards.
 

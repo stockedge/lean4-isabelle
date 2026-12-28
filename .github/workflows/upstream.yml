@@ -12,12 +12,18 @@ jobs:
           repository: leanprover/lean4
           ref: 6be762c4573d467cf3159beda61a8e74cc269a36
           persist-credentials: false
-      - name: Build Lean from pinned sources
+      - name: Configure upstream CTest against the official release
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgmp-dev libuv1-dev libssl-dev ccache zstd ninja-build
-          cmake --preset release
-          cmake --build build/release --target stage1 -j "$(nproc)"
+          sudo apt-get install -y libgmp-dev libuv1-dev libssl-dev zstd ninja-build
+          export CC=clang CXX=clang++
+          dest="$PWD/build/release/stage1"
+          cmake -S src -B "$dest" -DSTAGE=1 -DCMAKE_BUILD_TYPE=Release
+          curl --retry 3 -fLso "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  $RUNNER_TEMP/lean.tar.zst" | sha256sum -c
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$dest" --strip-components=1
+          "$dest/bin/lean" --version | grep 6be762c4573d
+          ctest --test-dir "$dest" -N | tail -5
       - name: Run all registered stage1 tests
         run: |
           ctest --test-dir build/release/stage1 -j "$(nproc)" --no-tests=error --output-on-failure --output-junit test-results.xml
