@@ -116,6 +116,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
     if let [w,x] := as then
+      if fn == ``Int.fdiv then return s!"({← emit w ctx} div {← emit x ctx})"
+      if fn == ``Int.fmod then return s!"({← emit w ctx} mod {← emit x ctx})"
       if fn == ``BitVec.toNat then return ← emit x ctx
       if fn == ``BitVec.ofNat then return s!"({← emit x ctx} mod (2 ^ {← emit w ctx}))"
     if let [t,u,v,inst,a,b] := as then
@@ -148,9 +150,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``HAppend.hAppend && t == u && u == v && t.isAppOfArity ``List 1 &&
           inst.isAppOfArity ``instHAppendOfAppend 2 && inst.appArg!.isAppOfArity ``List.instAppend 1 then
         return s!"({← emit a ctx} @ {← emit b ctx})"
-      if fn == ``HPow.hPow && [t,u,v].all (·.isConstOf ``Nat) &&
+      if fn == ``HPow.hPow && u.isConstOf ``Nat && t == v &&
           inst.isAppOfArity ``instHPow 3 && inst.appArg!.isAppOfArity ``instPowNat 2 &&
-          inst.appArg!.appArg!.isConstOf ``instNatPowNat then
+          ((t.isConstOf ``Nat && inst.appArg!.appArg!.isConstOf ``instNatPowNat) ||
+           (t.isConstOf ``Int && inst.appArg!.appArg!.isConstOf ``Int.instNatPow)) then
         return s!"({← emit a ctx} ^ {← emit b ctx})"
     if e.isConstOf ``True then return "True"
     if e.isConstOf ``False then return "False"
@@ -183,7 +186,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
             if op == "div" || op == "mod" then
               unless b.isAppOfArity ``OfNat.ofNat 3 && b.appFn!.appArg!.rawNatLit?.getD 0 > 0 do
-                throw "expected positive literal divisor"
+                -- Lean Euclidean remainders stay nonnegative for negative divisors.
+                let dividend ← emit a ctx
+                let divisor ← emit b ctx
+                if op == "mod" then return s!"({dividend} mod (abs {divisor}))"
+                return s!"(sgn {divisor} * ({dividend} div (abs {divisor})))"
             return s!"({← emit a ctx} {op} {← emit b ctx})"
       if [t,u,v].all (·.isConstOf ``Nat) then
         for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``instAddNat,"+"),
@@ -414,7 +421,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       continue
     let proof := match steps value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
-      | none => if prop.contains "else f z = undefined" then "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)" else "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)"
+      | none => if prop.contains "else f z = undefined" then "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
+        else
+          let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
+          "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?)"
     IO.println s!"l{count} {n} {axs} {(steps value).isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1

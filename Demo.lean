@@ -67,3 +67,10 @@ theorem zzzzzzzzzzz_testVecSub (x : BitVec 8) : x - x = 0 := by simp
 theorem zzzzzzzzzzzz_cond (n : Nat) : (if _h : n = 0 then 1 else 1 : Nat) = 1 := by split <;> rfl
 theorem zzzzzzzzzzzz_round (n : Nat) : (Int.ofNat n).toNat = n := rfl
 theorem zzzzzzzzzzzz_zero : (-3 : Int).toNat = 0 := rfl
+theorem zzzzzzzzzzzzz_a : (5 : Int) / (-2) = -2 := rfl
+theorem zzzzzzzzzzzzz_b : (-5 : Int) % (-2) = 1 := rfl
+theorem zzzzzzzzzzzzz_c : Int.fdiv 5 (-2) = -3 := rfl
+theorem zzzzzzzzzzzzz_d : Int.fmod 5 (-2) = -1 := rfl
+theorem zzzzzzzzzzzzz_e : (-2 : Int) ^ 3 = -8 := rfl
+theorem zzzzzzzzzzzzz_f (x : Int) : x / 0 = 0 := by simp
+theorem zzzzzzzzzzzzz_g (x : Int) : x % 0 = x := by simp

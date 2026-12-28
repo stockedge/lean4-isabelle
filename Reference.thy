@@ -86,6 +86,16 @@ in
   val _ = check @{thm Replay.l78} @{prop "ALL n::nat. (if n = 0 then 1 else 1 :: nat) = 1"}
   val _ = check @{thm Replay.l79} @{prop "ALL n::nat. nat (int n) = n"}
   val _ = check @{thm Replay.l80} @{prop "nat (-3) = 0"}
+  val _ = check @{thm Replay.l81} @{prop "sgn (-2) * ((5::int) div abs (-2)) = -2"}
+  val _ = check @{thm Replay.l82} @{prop "(-5::int) mod abs (-2) = 1"}
+  val _ = check @{thm Replay.l83} @{prop "(5::int) div (-2) = -3"}
+  val _ = check @{thm Replay.l84} @{prop "(5::int) mod (-2) = -1"}
+  val _ = check @{thm Replay.l85} @{prop "(-2::int)^3 = -8"}
+  val _ = check @{thm Replay.l86} @{prop "ALL x::int. sgn 0 * (x div abs 0) = 0"}
+  val _ = check @{thm Replay.l87} @{prop "ALL x::int. x mod abs 0 = x"}
+  val bound = @{prop "ALL n a b :: nat. (int b)^(n+1) + int (n+1) * (int b)^(n+1-1) * (int a - int b) <= (int b + (int a - int b))^(n+1) --> (n+1)*a*b^n <= a^(n+1) + n*b*b^n"}
+  val _ = check @{thm Replay.l88} bound
+  val _ = check @{thm Replay.l89} bound
 end
 \<close>
 end

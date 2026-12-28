@@ -104,7 +104,7 @@ lemma l27: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. ((((x0 - x1
 lemma l28: "(\<forall>x0::nat. (\<forall>x1::nat. ((((x0 div (2::nat)) - (x1 div (3::nat))) < (1::nat)) \<longrightarrow> ((((3::nat) * x0) \<ge> (((2::nat) * x1) + (4::nat))) \<longrightarrow> False))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l29: "(\<forall>x0::nat. ((1::int) < ((((1::int) + (int (x0 + (1::nat)))) + (2::int)) div (2::int))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
 lemma l30: "(\<forall>x0::nat. (((10000::nat) dvd x0) \<longrightarrow> ((\<not> ((100::nat) dvd x0)) \<longrightarrow> False)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l31: "(\<forall>x0::nat. (((x0 mod (1024::nat)) - (x0 mod (2048::nat))) = (0::nat)))"
@@ -245,7 +245,25 @@ lemma l77: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 + (2 ^ 
 lemma l78: "(\<forall>x0::nat. ((if (x0 = (0::nat)) then (1::nat) else (1::nat)) = (1::nat)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l79: "(\<forall>x0::nat. ((nat (int x0)) = x0))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
 lemma l80: "((nat (- (3::int))) = (0::nat))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l81: "((sgn (- (2::int)) * ((5::int) div (abs (- (2::int))))) = (- (2::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l82: "(((- (5::int)) mod (abs (- (2::int)))) = (1::int))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l83: "(((5::int) div (- (2::int))) = (- (3::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l84: "(((5::int) mod (- (2::int))) = (- (1::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l85: "(((- (2::int)) ^ (3::nat)) = (- (8::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l86: "(\<forall>x0::int. ((sgn (0::int) * (x0 div (abs (0::int)))) = (0::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l87: "(\<forall>x0::int. ((x0 mod (abs (0::int))) = x0))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l88: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. (((((int x2) ^ (x0 + (1::nat))) + (((int (x0 + (1::nat))) * ((int x2) ^ ((x0 + (1::nat)) - (1::nat)))) * ((int x1) - (int x2)))) \<le> (((int x2) + ((int x1) - (int x2))) ^ (x0 + (1::nat)))) \<longrightarrow> ((((x0 + (1::nat)) * x1) * (x2 ^ x0)) \<le> ((x1 ^ (x0 + (1::nat))) + ((x0 * x2) * (x2 ^ x0))))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
+lemma l89: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. (((((int x2) ^ (x0 + (1::nat))) + (((int (x0 + (1::nat))) * ((int x2) ^ ((x0 + (1::nat)) - (1::nat)))) * ((int x1) - (int x2)))) \<le> (((int x2) + ((int x1) - (int x2))) ^ (x0 + (1::nat)))) \<longrightarrow> ((((x0 + (1::nat)) * x1) * (x2 ^ x0)) \<le> ((x1 ^ (x0 + (1::nat))) + ((x0 * x2) * (x2 ^ x0))))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
 end
