@@ -15,7 +15,7 @@ jobs:
       - name: Configure upstream CTest against the official release
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgmp-dev libuv1-dev libssl-dev zstd ninja-build
+          sudo apt-get install -y libgmp-dev libuv1-dev libssl-dev zstd ninja-build libc++-dev libc++abi-dev llvm
           export CC=clang CXX=clang++
           dest="$PWD/build/release/stage1"
           cmake -S src -B "$dest" -DSTAGE=1 -DUSE_MIMALLOC=OFF -DCMAKE_BUILD_TYPE=Release
@@ -23,6 +23,14 @@ jobs:
           echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  $RUNNER_TEMP/lean.tar.zst" | sha256sum -c
           tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$dest" --strip-components=1
           "$dest/bin/lean" --version | grep 6be762c4573d
+          # Recreate the source-tree layout used by stage1 server tests.
+          mv "$dest/src/lean" "$RUNNER_TEMP/release-sources"
+          ln -s "$PWD/src" "$dest/src/lean"
+          sed -i "s|^LEAN_AR = .*|LEAN_AR = $(command -v llvm-ar)|" "$dest/share/lean/lean.mk"
+          echo "$RUNNER_TEMP/elan/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso "$RUNNER_TEMP/elan.tar.gz" https://github.com/leanprover/elan/releases/latest/download/elan-x86_64-unknown-linux-gnu.tar.gz
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          ELAN_HOME="$RUNNER_TEMP/elan" "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
           ctest --test-dir "$dest" -N | tail -5
       - name: Run all registered stage1 tests
         run: |
