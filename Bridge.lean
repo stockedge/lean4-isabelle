@@ -160,6 +160,23 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``id 2 then return ← steps e.appArg!
     none
 
+-- Only unfold definitions in this input. Never delta-reduce library primitives
+-- or interpret an opaque declaration by consulting executable code.
+def translateType (env : Environment) (input : Expr) : Except String String := do
+  let mut term := input
+  for _ in [:12] do
+    if let .ok result := emit term then return result
+    let next := term.replace fun e => do
+      let .const n levels := e.getAppFn | none
+      let some (.defnInfo d) := env.constants.map₂.find? n | none
+      guard (d.safety == .safe)
+      let value := d.value.instantiateLevelParams d.levelParams levels
+      return (mkAppN value e.getAppArgs).headBeta
+    if next == term then break
+    if next.approxDepth > 512 then throw "local definition expansion too deep"
+    term := next
+  emit term
+
 def render (env : Environment) (survey : Bool) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -172,9 +189,10 @@ def render (env : Environment) (survey : Bool) : CoreM String := do
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
-    let .ok prop := emit info.type | do
-      unless survey do throwError "{n}: {repr (emit info.type)}"
-      IO.println s!"REJECT unsupported {n} {(repr (emit info.type)).pretty.take 160}"
+    let translated := translateType env info.type
+    let .ok prop := translated | do
+      unless survey do throwError "{n}: {repr translated}"
+      IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
       continue
     let proof := match steps info.value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"

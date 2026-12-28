@@ -158,4 +158,8 @@ lemma l50: "(\<forall>x0::nat. ((x0 ^ (2::nat)) = (x0 * x0)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l51: "(\<forall>x0::nat. ((Some x0) \<noteq> (None::nat option)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l52: "(\<forall>x0::nat. (((x0 + x0) + (x0 + x0)) = ((x0 + x0) + (x0 + x0))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l53: "(\<forall>x0::nat. (x0 = x0))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end

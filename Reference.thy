@@ -57,6 +57,8 @@ in
   val _ = check @{thm Replay.l49} @{prop "ALL xs::nat list. rev (rev xs) = xs"}
   val _ = check @{thm Replay.l50} @{prop "ALL n::nat. n^2 = n*n"}
   val _ = check @{thm Replay.l51} @{prop "ALL n::nat. Some n ~= None"}
+  val _ = check @{thm Replay.l52} @{prop "ALL n::nat. (n+n)+(n+n) = n+n+(n+n)"}
+  val _ = check @{thm Replay.l53} @{prop "ALL n::nat. n=n"}
 end
 \<close>
 end

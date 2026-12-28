@@ -24,3 +24,8 @@ theorem zz_list_nil (xs : List Nat) : xs ++ [] = xs := by simp
 theorem zz_list_one (x : Nat) : [x].length = 1 := rfl
 theorem zz_option_some (x : Nat) : some x ≠ none := by simp
 theorem zz_nat_pow (x : Nat) : x^2 = x*x := by simp [Nat.pow_succ]
+def twice (a : Nat) := a + a
+def fourTimes (a : Nat) := twice (twice a)
+def identityLocal {α : Type} (a : α) := a
+theorem zzz_four (x : Nat) : fourTimes x = x + x + (x + x) := rfl
+theorem zzz_id (x : Nat) : identityLocal x = x := rfl
