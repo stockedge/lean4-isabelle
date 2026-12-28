@@ -83,6 +83,9 @@ in
   val _ = check @{thm Replay.l75} @{prop "ALL n::nat. n < 2^8 --> (n + 0 mod 2^8) mod 2^8 = n"}
   val _ = check @{thm Replay.l76} @{prop "ALL n::nat. n < 2^8 --> (n * (1 mod 2^8)) mod 2^8 = n"}
   val _ = check @{thm Replay.l77} @{prop "ALL n::nat. n < 2^8 --> (n + 2^8 - n) mod 2^8 = 0 mod 2^8"}
+  val _ = check @{thm Replay.l78} @{prop "ALL n::nat. (if n = 0 then 1 else 1 :: nat) = 1"}
+  val _ = check @{thm Replay.l79} @{prop "ALL n::nat. nat (int n) = n"}
+  val _ = check @{thm Replay.l80} @{prop "nat (-3) = 0"}
 end
 \<close>
 end

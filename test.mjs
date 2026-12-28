@@ -26,7 +26,7 @@ writeFileSync('build/All.lean',input)
 writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==78) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==81) throw Error('missing lemmas')
 const verify=()=>execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=100','-D','build'],
   {stdio:'inherit', shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 verify()
@@ -59,4 +59,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 26 upstream examples, 52 local lemmas, 5 rejection tests, 78 reference statements and 1 mutation')
+console.log('PASS: 26 upstream examples, 55 local lemmas, 5 rejection tests, 81 reference statements and 1 mutation')

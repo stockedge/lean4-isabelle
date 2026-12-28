@@ -95,7 +95,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
+    if let [x] := as then
+      if fn == ``Int.toNat then return s!"(nat {← emit x ctx})"
+      if fn == ``Int.ofNat then return s!"(int {← emit x ctx})"
     if let [_,p,_,a,b] := as then
+      if fn == ``dite then
+        if let .lam _ _ yes _ := a then
+          if let .lam _ _ no _ := b then
+            unless yes.hasLooseBVar 0 || no.hasLooseBVar 0 do
+              return s!"(if {← emit p ctx} then {← emit yes (none :: ctx)} else {← emit no (none :: ctx)})"
       if fn == ``ite then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
     if let [t,p,a,b] := as then
       if fn == ``cond then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"

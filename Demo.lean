@@ -64,3 +64,6 @@ theorem zzzzzzzzzzz_testVec (x : BitVec 8) : x + 0 = x := by simp
 theorem zzzzzzzzzzz_testOverflow : (255#8 + 1#8).toNat = 0 := rfl
 theorem zzzzzzzzzzz_testVecMul (x : BitVec 8) : x * 1 = x := by simp
 theorem zzzzzzzzzzz_testVecSub (x : BitVec 8) : x - x = 0 := by simp
+theorem zzzzzzzzzzzz_cond (n : Nat) : (if _h : n = 0 then 1 else 1 : Nat) = 1 := by split <;> rfl
+theorem zzzzzzzzzzzz_round (n : Nat) : (Int.ofNat n).toNat = n := rfl
+theorem zzzzzzzzzzzz_zero : (-3 : Int).toNat = 0 := rfl

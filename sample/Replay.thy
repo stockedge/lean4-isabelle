@@ -242,4 +242,10 @@ lemma l76: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 * ((1::
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l77: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 + (2 ^ (8::nat)) - x0) mod (2 ^ (8::nat))) = ((0::nat) mod (2 ^ (8::nat)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l78: "(\<forall>x0::nat. ((if (x0 = (0::nat)) then (1::nat) else (1::nat)) = (1::nat)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l79: "(\<forall>x0::nat. ((nat (int x0)) = x0))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l80: "((nat (- (3::int))) = (0::nat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end
