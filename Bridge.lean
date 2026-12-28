@@ -35,6 +35,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Not then return s!"(\\<not> {← emit a ctx})"
       if fn == ``Nat.succ then return s!"(Suc {← emit a ctx})"
     if let [t,inst,x] := as then
+      if fn == ``Neg.neg && t.isConstOf ``Int && inst.isConstOf ``Int.instNegInt then
+        return s!"(- {← emit x ctx})"
       if fn == ``Nat.cast && t.isConstOf ``Int && inst.isConstOf ``instNatCastInt then
         return s!"(int {← emit x ctx})"
     if let [t,n,inst] := as then
@@ -43,12 +45,19 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``OfNat.ofNat && t.isConstOf ``Nat && inst.getAppFn.isConstOf ``instOfNatNat then
         return ← emit n ctx
     if let [t,u,v,inst,a,b] := as then
+      if t.isAppOfArity ``Fin 1 && t == u && t == v then
+        for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``Fin.instAdd,"+"),
+            (``HMul.hMul,``instHMul,``Fin.instMul,"*"), (``HMod.hMod,``instHMod,``Fin.instMod,"mod")] do
+          if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isAppOfArity base 1 then
+            let body := s!"({← emit a ctx} {op} {← emit b ctx})"
+            if op == "mod" then return body
+            return s!"({body} mod {← emit t.appArg! ctx})"
       if [t,u,v].all (·.isConstOf ``Int) then
         for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``Int.instAdd,"+"),
             (``HMul.hMul,``instHMul,``Int.instMul,"*"), (``HSub.hSub,``instHSub,``Int.instSub,"-"),
-            (``HDiv.hDiv,``instHDiv,``Int.instDiv,"div")] do
+            (``HDiv.hDiv,``instHDiv,``Int.instDiv,"div"), (``HMod.hMod,``instHMod,``Int.instMod,"mod")] do
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
-            if op == "div" then
+            if op == "div" || op == "mod" then
               unless b.isAppOfArity ``OfNat.ofNat 3 && b.appFn!.appArg!.rawNatLit?.getD 0 > 0 do
                 throw "expected positive literal divisor"
             return s!"({← emit a ctx} {op} {← emit b ctx})"
@@ -59,6 +68,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,inst,a,b] := as then
+      if t.isAppOfArity ``Fin 1 then
+        for (k,base,op) in [(``LT.lt,``instLTFin,"<"),(``LE.le,``instLEFin,"\\<le>")] do
+          if fn == k && inst.isAppOfArity base 1 then
+            return s!"({← emit a ctx} {op} {← emit b ctx})"
       if t.isConstOf ``Int then
         for (k,base,op) in [(``LT.lt,``Int.instLTInt,"<"),(``LE.le,``Int.instLEInt,"\\<le>"),
             (``GE.ge,``Int.instLEInt,"\\<ge>"),(``GT.gt,``Int.instLTInt,">")] do
@@ -78,7 +91,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if fn == k then return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,a,b] := as then
       if fn == ``Eq || fn == ``Ne then
-        let _ ← ty t
+        unless t.isAppOfArity ``Fin 1 do
+          let _ ← ty t
         let op := if fn == ``Eq then "=" else "\\<noteq>"
         return s!"({← emit a ctx} {op} {← emit b ctx})"
     throw s!"unsupported expression {e}"
