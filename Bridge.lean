@@ -302,7 +302,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
     term := next
   emit (ds.lower (lowerEnums env term))
 
-def render (env : Environment) (survey : Bool) : CoreM String := do
+def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
@@ -314,7 +314,17 @@ def render (env : Environment) (survey : Bool) : CoreM String := do
   out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
     let some (.thmInfo info) := env.find? n | continue
-    if n.isInternal then continue
+    if let some lines := wanted then
+      let some ranges ← findDeclarationRangesCore? n | do
+        IO.println s!"UNMAPPED {n}"
+        continue
+      let line := ranges.selectionRange.pos.line
+      let start := ranges.range.pos.line
+      unless lines.contains line || lines.contains start do
+        IO.println s!"UNMAPPED {n}"
+        continue
+      IO.println s!"SOURCE {if lines.contains line then line else start} {n}"
+    else if n.isInternal then continue
     let parent := n.getPrefix
     let generated := (env.isConstructor parent && [parent ++ `inj, parent ++ `injEq, parent ++ `sizeOf_spec].contains n) ||
         (n == parent.getPrefix ++ `brecOn.eq)
@@ -352,11 +362,16 @@ end Bridge
 
 unsafe def main (args : List String) : IO Unit := do
   let survey := args.head? == some "--survey"
-  let [file,dest] := (if survey then args.drop 1 else args)
-    | throw (IO.userError "expected [--survey] INPUT.lean OUTPUT.thy")
+  let (file,dest,wanted) ← match args with
+    | ["--survey",file,dest,manifest] => do
+      let lines := (← IO.FS.readFile manifest).splitOn ","
+      let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
+      pure (file,dest,some ns.toArray)
+    | ["--survey",file,dest] | [file,dest] => pure (file,dest,none)
+    | _ => throw (IO.userError "expected [--survey] INPUT.lean OUTPUT.thy [survey-lines]")
   enableInitializersExecution
   initSearchPath (← findSysroot)
   let some env ← Elab.runFrontend (← IO.FS.readFile file) {} file `ReplayInput
     | throw (IO.userError "Lean rejected input")
-  let (result,_) ← (Bridge.render env survey).toIO {fileName := file, fileMap := default} {env}
+  let (result,_) ← (Bridge.render env survey wanted).toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result

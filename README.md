@@ -71,3 +71,5 @@ node report.mjs artifacts
 This inventory does not measure semantic preservation or the upstream CTest pass rate.
 
 The survey uses the diagnostic `--survey` mode. It can produce a partial theory when individual declarations are unsupported or use forbidden axioms. Such files are marked partial-checked only when the expected declaration count is accounted for and Isabelle verifies the emitted subset. They still fail the overall coverage gate. Normal command-line translation rejects the whole input on these errors.
+
+Survey runs after f223844 use Lean declaration ranges to pair candidate lines with elaborated theorems. Each input candidate must match exactly once for file-level credit. Declarations without a matching source location are recorded under `unmapped` for review. This includes compiler-generated equations. The normal CLI is independent of the survey line manifest.
