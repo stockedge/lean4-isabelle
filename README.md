@@ -63,6 +63,8 @@ Inventory matches are heuristic. Comments, diagnostics, custom commands, modules
 
 The current line scanner skips nested block comments, including expected diagnostic text. It remains a heuristic. The historical baseline below used the earlier scanner. Large theories are partitioned into groups of up to 48 declarations with the same preamble. Each part retains the original lemma IDs. Only successful Isabelle builds contribute entries to the checked mapping. The JSONL results include each part and its status. A file needs every part and no rejected declarations to pass.
 
+Use `gh workflow run survey.yml -f scope=arithmetic` for the four numbered `tests/bench/lia_oss_verify_*.lean` benchmark files alone. These artifacts have the prefix `arithmetic-` and cannot substitute for a full coverage report. The default `all` also includes the separate failing benchmark.
+
 ### Measured baseline
 
 [Survey run 52331209029](https://github.com/stockedge/lean4-isabelle/actions/runs/52331209029) at 885673b was incomplete. Of 2,557 candidate files, 312 passed file-level replay and 248 had a checked subset. Across those files 270 scripts were proof-guided and 2,208 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:

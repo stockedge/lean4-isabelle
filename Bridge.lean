@@ -429,7 +429,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       continue
     let proof := match steps value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
-      | none => if prop.contains "else f z = undefined" then "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
+      | none =>
+        if prop.contains "else f z = undefined" then
+          if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
+            "  by (intro allI impI; (linarith | (simp add: algebra_simps; linarith?)))"
+          else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?)"
