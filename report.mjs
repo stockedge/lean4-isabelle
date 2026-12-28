@@ -4,10 +4,10 @@ const list = []
 for(let i=0;i<4;i++){
  const src=readFileSync(root+'/survey-'+i+'/survey/results.jsonl','utf8')
  for(const line of src.trim().split('\n')){
-   const {file,status,possibleDeclarations,mapping=[],theory,rejected=[]}=JSON.parse(line)
+   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[]}=JSON.parse(line)
    const passed=status==='batch-checked'||status==='partial-checked'
    const directed=mapping.filter(x=>x.endsWith(' true')).length
-   list.push({file,status,possibleDeclarations,theory,rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
+   list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
  }
 }
 const expected=JSON.parse(readFileSync(root+'/survey-0/inventory.json','utf8')).rows.filter(x=>x.candidates.length)

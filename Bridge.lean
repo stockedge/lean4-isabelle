@@ -347,7 +347,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       ds := ext
   out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
-    let some (.thmInfo info) := env.find? n | continue
+    let some info := env.find? n | continue
+    let namedExample := wanted.isSome && info.isDefinition &&
+      (match n with | .str _ s => s.startsWith "SurveyExample" | _ => false)
+    unless info.isTheorem || namedExample do continue
+    let some value := info.value? true | continue
     if let some lines := wanted then
       let some ranges ← findDeclarationRangesCore? n | do
         IO.println s!"UNMAPPED {n}"
@@ -359,6 +363,18 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         continue
       IO.println s!"SOURCE {if lines.contains line then line else start} {n}"
     else if n.isInternal then continue
+    if namedExample then
+      let .ok sort := Kernel.check env {} info.type | do
+        IO.println s!"REJECT unsupported {n} cannot infer example sort"
+        continue
+      match Kernel.isDefEq env {} sort (mkSort .zero) with
+      | .ok true => pure ()
+      | .ok false =>
+        IO.println s!"PROGRAM {n}"
+        continue
+      | .error _ =>
+        IO.println s!"REJECT unsupported {n} cannot decide example sort"
+        continue
     let parent := n.getPrefix
     let generated := (env.isConstructor parent && [parent ++ `inj, parent ++ `injEq, parent ++ `sizeOf_spec].contains n) ||
         (n == parent.getPrefix ++ `brecOn.eq)
@@ -370,7 +386,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       if let some (.ctorInfo c) := env.find? ctor then
         if (enumSize? env c.induct).isSome && info.type.isAppOfArity ``Eq 3 &&
             info.type.appFn!.appArg!.isAppOfArity ``SizeOf.sizeOf 3 &&
-            info.type.appFn!.appArg!.appArg!.isConstOf ctor && !info.value.hasSorry &&
+            info.type.appFn!.appArg!.appArg!.isConstOf ctor && !value.hasSorry &&
             (Kernel.isDefEq env {} info.type.appFn!.appArg! info.type.appArg!).toOption == some true then
           IO.println s!"AUX {n} (enum size metadata)"
           continue
@@ -384,10 +400,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
       continue
-    let proof := match steps info.value with
+    let proof := match steps value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none => if prop.contains "else f z = undefined" then "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)" else "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)"
-    IO.println s!"l{count} {n} {axs} {(steps info.value).isSome}"
+    IO.println s!"l{count} {n} {axs} {(steps value).isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
