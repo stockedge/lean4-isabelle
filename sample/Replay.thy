@@ -266,4 +266,20 @@ lemma l88: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. (((((int x2
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
 lemma l89: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. (((((int x2) ^ (x0 + (1::nat))) + (((int (x0 + (1::nat))) * ((int x2) ^ ((x0 + (1::nat)) - (1::nat)))) * ((int x1) - (int x2)))) \<le> (((int x2) + ((int x1) - (int x2))) ^ (x0 + (1::nat)))) \<longrightarrow> ((((x0 + (1::nat)) * x1) * (x2 ^ x0)) \<le> ((x1 ^ (x0 + (1::nat))) + ((x0 * x2) * (x2 ^ x0))))))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
+lemma l90: "((sgn (- (7::int)) * sgn (3::int) * (abs (- (7::int)) div abs (3::int))) = (- (2::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l91: "((sgn (- (7::int)) * (abs (- (7::int)) mod abs (3::int))) = (- (1::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l92: "((sgn (7::int) * (abs (7::int) mod abs (0::int))) = (7::int))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l93: "((nat (abs (- (7::int)))) = (7::nat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l94: "((min (3::int) (- (1::int))) = (- (1::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l95: "((max (- (2::int)) (- (1::int))) = (- (1::int)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l96: "((min (4::nat) (2::nat)) = (2::nat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l97: "((max (4::nat) (2::nat)) = (4::nat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end

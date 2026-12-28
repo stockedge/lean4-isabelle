@@ -8,10 +8,39 @@ const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',max
 const commit=git('rev-parse','HEAD').trim()
 if(commit!=='6be762c4573d467cf3159beda61a8e74cc269a36') throw Error('expected Lean 4.37.1')
 const files=git('ls-files','-z','tests','doc/examples').split('\0').filter(p=>p.endsWith('.lean'))
+// Skip nested Lean block comments while retaining original source positions.
+// Strings and quoted identifiers can contain comment delimiters.
+function codeLines(text) {
+  let depth=0, quote='', hashes=''
+  return text.split(/\r?\n/).map(line=>{
+    let code=''
+    for(let i=0;i<line.length;){
+      const c=line[i], pair=line.slice(i,i+2)
+      if(quote){
+        if(quote==='"' && c==='\\'){i+=2;continue}
+        if(line.startsWith(quote,i)){i+=quote.length;quote='';continue}
+        i++;continue
+      }
+      if(pair==='/-'){depth++;i+=2;continue}
+      if(depth){
+        if(pair==='-/'){depth--;i+=2;code+=' '}
+        else i++
+        continue
+      }
+      if(pair==='--') break
+      const raw=c==='r' && line.slice(i).match(/^r(#+)"/)
+      if(raw){hashes=raw[1];quote='"'+hashes;i+=raw[0].length;code+='X';continue}
+      if(c==='"'||c==='«'){quote=c==='«'?'»':'"';code+='X';i++;continue}
+      if(c==="'" && line[i+2]==="'"){code+='X';i+=3;continue}
+      code+=c;i++
+    }
+    return code
+  })
+}
 const rows=[]
 for(const file of files){
   const text=readFileSync(join(root,file),'utf8')
-  const lines=text.split(/\r?\n/)
+  const lines=codeLines(text)
   const candidates=[]
   for(const [i,line] of lines.entries()){
     const match=line.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|local|unsafe)\s+)*(theorem|lemma|example)\b/)

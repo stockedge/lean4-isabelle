@@ -74,3 +74,11 @@ theorem zzzzzzzzzzzzz_d : Int.fmod 5 (-2) = -1 := rfl
 theorem zzzzzzzzzzzzz_e : (-2 : Int) ^ 3 = -8 := rfl
 theorem zzzzzzzzzzzzz_f (x : Int) : x / 0 = 0 := by simp
 theorem zzzzzzzzzzzzz_g (x : Int) : x % 0 = x := by simp
+theorem zzzzzzzzzzzzzzz_a : Int.tdiv (-7) 3 = -2 := rfl
+theorem zzzzzzzzzzzzzzz_b : Int.tmod (-7) 3 = -1 := rfl
+theorem zzzzzzzzzzzzzzz_c : Int.tmod 7 0 = 7 := rfl
+theorem zzzzzzzzzzzzzzz_d : Int.natAbs (-7) = 7 := rfl
+theorem zzzzzzzzzzzzzzz_e : min (3 : Int) (-1) = -1 := rfl
+theorem zzzzzzzzzzzzzzz_f : max (-2 : Int) (-1) = -1 := rfl
+theorem zzzzzzzzzzzzzzz_g : min (4 : Nat) 2 = 2 := rfl
+theorem zzzzzzzzzzzzzzz_h : max (4 : Nat) 2 = 4 := rfl

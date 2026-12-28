@@ -97,6 +97,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let as := e.getAppArgs.toList
     if let [x] := as then
       if fn == ``Int.toNat then return s!"(nat {← emit x ctx})"
+      if fn == ``Int.natAbs then return s!"(nat (abs {← emit x ctx}))"
       if fn == ``Int.ofNat then return s!"(int {← emit x ctx})"
     if let [_,p,_,a,b] := as then
       if fn == ``dite then
@@ -106,6 +107,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
               return s!"(if {← emit p ctx} then {← emit yes (none :: ctx)} else {← emit no (none :: ctx)})"
       if fn == ``ite then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
     if let [t,p,a,b] := as then
+      for (k,natInst,intInst,op) in [(``Min.min,``instMinNat,``Int.instMin,"min"),
+          (``Max.max,``Nat.instMax,``Int.instMax,"max")] do
+        if fn == k && ((t.isConstOf ``Nat && p.isConstOf natInst) ||
+            (t.isConstOf ``Int && p.isConstOf intInst)) then
+          return s!"({op} {← emit a ctx} {← emit b ctx})"
       if fn == ``cond then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
       if fn == ``Prod.mk then return s!"({← emit a ctx}, {← emit b ctx})"
       if fn == ``BEq.beq && t.isConstOf ``Nat && p.isAppOfArity ``instBEqOfDecidableEq 2 &&
@@ -116,6 +122,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
     if let [w,x] := as then
+      if fn == ``Int.tmod then return s!"(sgn {← emit w ctx} * (abs {← emit w ctx} mod abs {← emit x ctx}))"
+      if fn == ``Int.tdiv then return s!"(sgn {← emit w ctx} * sgn {← emit x ctx} * (abs {← emit w ctx} div abs {← emit x ctx}))"
       if fn == ``Int.fdiv then return s!"({← emit w ctx} div {← emit x ctx})"
       if fn == ``Int.fmod then return s!"({← emit w ctx} mod {← emit x ctx})"
       if fn == ``BitVec.toNat then return ← emit x ctx
@@ -167,9 +175,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Nat.cast && t.isConstOf ``Int && inst.isConstOf ``instNatCastInt then
         return s!"(int {← emit x ctx})"
     if let [t,n,inst] := as then
-      if fn == ``OfNat.ofNat && t.isConstOf ``Int && inst.getAppFn.isConstOf ``instOfNat then
+      if fn == ``OfNat.ofNat && t.consumeMData.isConstOf ``Int && inst.getAppFn.isConstOf ``instOfNat then
         if let some k := n.rawNatLit? then return s!"({k}::int)"
-      if fn == ``OfNat.ofNat && t.isConstOf ``Nat && inst.getAppFn.isConstOf ``instOfNatNat then
+      if fn == ``OfNat.ofNat && t.consumeMData.isConstOf ``Nat && inst.getAppFn.isConstOf ``instOfNatNat then
         return ← emit n ctx
     if let [t,u,v,inst,a,b] := as then
       if t.isAppOfArity ``Fin 1 && t == u && t == v then

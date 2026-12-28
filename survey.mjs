@@ -29,7 +29,10 @@ for (const [i,r] of candidates.entries()){
   // Conservative naming pass. If a fixture cannot be elaborated in isolation
   // with these names, no theorem from it gets credit.
   let n=0
-  writeFileSync(input,raw.replace(/^([ \t]*)example\b/gm,(_,ws)=>ws+'noncomputable def SurveyExample'+(++n)))
+  const examples=new Set(r.candidates.filter(([,kind])=>kind==='example').map(([line])=>line))
+  writeFileSync(input,raw.split('\n').map((line,i)=>examples.has(i+1)
+    ? line.replace(/^([ \t]*)example\b/,(_,ws)=>ws+'noncomputable def SurveyExample'+(++n))
+    : line).join('\n'))
   const manifest=base+'/lines'
   const lines=r.candidates.map(([line])=>line)
   writeFileSync(manifest,lines.join(','))
@@ -56,7 +59,31 @@ for (const [i,r] of candidates.entries()){
   }
   const name='Survey'+i
   writeFileSync(base+'/'+name+'.thy',thy.replace(/^theory Replay /,'theory '+name+' '))
-  scripts.push({r,name,map})
+  // All generated declarations precede the lemmas. Each proof is independent.
+  // Retain original lemma IDs across parts so the log maps back to Lean names.
+  const blocks=thy.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+  const header=blocks.shift()
+  if(blocks.length!==map.length || blocks.some((b,j)=>!b.startsWith('lemma l'+j+':') || !map[j].startsWith('l'+j+' ')))
+    throw Error('inconsistent theory mapping: '+r.file)
+  const parts=[]
+  for(let start=0;start<map.length;start+=48){
+    const part=map.length<=48?name:name+'P'+parts.length
+    if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+48).join('')+'end\n')
+    parts.push({r,name:part,map:map.slice(start,start+48)})
+  }
+  for(const part of parts)scripts.push({...part,parts,original:name})
+}
+function record(s,status){
+  const part=s.parts.find(p=>p.name===s.name)
+  if(part.status)throw Error('duplicate result '+s.name)
+  part.status=status
+  if(s.parts.some(p=>!p.status))return
+  const checked=s.parts.filter(p=>p.status==='batch-checked')
+  const mapping=checked.flatMap(p=>p.map)
+  const final=s.parts.length===1 && !checked.length?status:
+    !checked.length?'batch-unconfirmed':
+    checked.length!==s.parts.length || s.r.rejected.length?'partial-checked':'batch-checked'
+  report(s.r,final,{theory:s.original,mapping,parts:s.parts.map(({name,status,map})=>({name,status,map}))})
 }
 let attempt=0
 function check(group){
@@ -67,7 +94,7 @@ function check(group){
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
   writeFileSync(base+'/session'+(attempt++)+'.log',log)
   if(p.status===0){
-    for(const s of group)report(s.r,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':s.r.rejected.length?'partial-checked':'batch-checked',{theory:s.name,mapping:s.map})
+    for(const s of group)record(s,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':'batch-checked')
     return
   }
   const failed=group.filter(s=>log.includes('/'+s.name+'.thy'))
@@ -79,7 +106,7 @@ function check(group){
         s.r.file==='tests/lake/tests/'+test+'/Solution.lean')
       const rejected=negative && readFileSync(base+'/'+s.name+'.thy','utf8').includes('lemma l0: "False"') &&
         log.split('\n').some(line=>line.includes('/'+s.name+'.thy') && line.includes('Failed to apply initial proof method (line 5 '))
-      report(s.r,rejected?'expected-hol-rejection':'batch-unconfirmed',{theory:s.name,mapping:s.map})
+      record(s,rejected?'expected-hol-rejection':'batch-unconfirmed')
     }
     if(failed.length && failed.length<group.length)check(group.filter(s=>!failed.includes(s)))
   }else if(log.includes('Timeout') || log.includes('exception Size raised') || p.error?.code==='ETIMEDOUT'){
@@ -89,7 +116,15 @@ function check(group){
   }else throw Error('Isabelle infrastructure failure: '+log.slice(-500))
 }
 scripts.sort((a,b)=>a.map.length-b.map.length)
-for(let i=0;i<scripts.length;i+=20)check(scripts.slice(i,i+20))
+let batch=[]
+for(const script of scripts){
+  if(batch.length===20 || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
+    check(batch)
+    batch=[]
+  }
+  batch.push(script)
+}
+if(batch.length)check(batch)
 console.log(counts)
 writeFileSync(base+'/summary.json',JSON.stringify(counts,null,2))
 if(!scripts.length || Object.keys(counts).some(k=>k!=='batch-checked' && k!=='expected-hol-rejection')) process.exitCode=1

@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52341721167) passed 81 reference checks, five rejection cases a mutation test and two additional let-sharing proofs from issue 15938.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52342435689) passed 90 reference checks, five rejection cases a mutation test and two additional let-sharing proofs from issue 15938.
 * [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
@@ -24,7 +24,7 @@ The test downloads five pinned [Lean upstream fixtures](https://github.com/leanp
 | [16108](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16108.lean) | 3 | independent bounded arithmetic reproof |
 | [omega_examples](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/omega_examples.lean) | 13 | independent integer and natural arithmetic reproof |
 | [grind_11539](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/grind_11539.lean) | 2 | mixed integer and natural inequalities |
-| Demo.lean | 62 | integer conversions, modular arithmetic, pairs, proof rules, structure projections, recursive datatypes, enumerations, abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
+| Demo.lean | 70 | integer conversions, modular arithmetic, pairs, proof rules, structure projections, recursive datatypes, enumerations, abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
 | Local rejection checks | 5 | sorry, foreign axiom, unsupported type, custom addition, no theorems |
 
 These passed locally on Windows. See [sample output](sample/Replay.thy). The upstream [test runner](https://github.com/leanprover/lean4/blob/v4.37.1/tests/README.md) also tests diagnostics, runtime and other features. The five fixtures are a smoke test only.
@@ -43,13 +43,13 @@ The output log lists the generated name, source name, Lean axiom dependencies an
 
 ## Trust boundary
 
-The translator reads non-internal local theorem declarations from Lean's elaborator. It handles a fragment of propositions, simple functions, existentials and arithmetic (Nat, Int, bounded Fin quantifiers, integer powers with natural exponents, Euclidean and floor division), rejects unknown expressions, and permits only propext, Quot.sound and Classical.choice as source axioms. HOL proofs use Main with no generated axioms. Safe local definitions can be inlined for up to 12 rounds. Separate HOL definitions are not emitted. Anonymous examples require naming. Simple Type binders are represented by universally quantified sets in HOL. Element quantifiers are restricted to those sets so empty carriers remain possible. Lists use the induced list set. Functions map domain members into the codomain and take a fixed value outside the domain. Nullary enumeration constructors map to their ordinal in a bounded natural domain. Generated enum size metadata is reported separately. First-order local monomorphic inductives with a nonrecursive constructor and supported fields can generate native HOL datatype declarations. Single-constructor types expose HOL field selectors. Constructor order determines the generated names. Automatic constructor and recursion metadata is reported separately. BitVec values use natural-number bounds and modular addition, subtraction and multiplication. Simple product types and conditional expressions are supported. General dependent types, arbitrary inductives, universes and Mathlib are unsupported.
+The translator reads non-internal local theorem declarations from Lean's elaborator. It handles a fragment of propositions, simple functions, existentials and arithmetic (Nat, Int, bounded Fin quantifiers, integer powers with natural exponents, Euclidean, truncating and floor division, minima, maxima and absolute values), rejects unknown expressions, and permits only propext, Quot.sound and Classical.choice as source axioms. HOL proofs use Main with no generated axioms. Safe local definitions can be inlined for up to 12 rounds. Separate HOL definitions are not emitted. Anonymous examples require naming. Simple Type binders are represented by universally quantified sets in HOL. Element quantifiers are restricted to those sets so empty carriers remain possible. Lists use the induced list set. Functions map domain members into the codomain and take a fixed value outside the domain. Nullary enumeration constructors map to their ordinal in a bounded natural domain. Generated enum size metadata is reported separately. First-order local monomorphic inductives with a nonrecursive constructor and supported fields can generate native HOL datatype declarations. Single-constructor types expose HOL field selectors. Constructor order determines the generated names. Automatic constructor and recursion metadata is reported separately. BitVec values use natural-number bounds and modular addition, subtraction and multiplication. Simple product types and conditional expressions are supported. General dependent types, arbitrary inductives, universes and Mathlib are unsupported.
 
 The rule generator uses the structure of the proof term but Isabelle may select a different matching hypothesis. Reproof checks the generated statement. Neither method certifies the translation itself. Inspect the statement correspondence independently. The independently installed Isabelle kernel checks derivability in HOL.
 
 ## Checking statement fidelity
 
-[Reference.thy](Reference.thy) contains separately written expected propositions for the 90 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
+[Reference.thy](Reference.thy) contains separately written expected propositions for the 98 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
 
 ## Coverage
 
@@ -60,6 +60,8 @@ Three manual Actions workflows separate different questions.
 * [Survey](.github/workflows/survey.yml) scans the pinned tests and doc/examples directories, names anonymous examples, and attempts translation in isolation. Run only in a disposable environment without secrets. Use `node audit.mjs upstream`, then `node survey.mjs upstream`. Add a filename substring as a final argument to limit the survey. Reports appear under build/survey. CI splits the files into four shards.
 
 Inventory matches are heuristic. Comments, diagnostics, custom commands, modules, implicit imports and expected failures can affect counts. Only matching file-level counts and successful HOL session builds receive batch-checked status. The survey separates reported failures from other files and bisects groups on timeout. A nonzero survey exit flags incomplete coverage. Survey files lack the independent statement oracles used for the regression set.
+
+The current line scanner skips nested block comments, including expected diagnostic text. It remains a heuristic. The historical baseline below used the earlier scanner. Large theories are partitioned into groups of up to 48 declarations with the same preamble. Each part retains the original lemma IDs. Only successful Isabelle builds contribute entries to the checked mapping. The JSONL results include each part and its status. A file needs every part and no rejected declarations to pass.
 
 ### Measured baseline
 

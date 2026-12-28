@@ -96,6 +96,14 @@ in
   val bound = @{prop "ALL n a b :: nat. (int b)^(n+1) + int (n+1) * (int b)^(n+1-1) * (int a - int b) <= (int b + (int a - int b))^(n+1) --> (n+1)*a*b^n <= a^(n+1) + n*b*b^n"}
   val _ = check @{thm Replay.l88} bound
   val _ = check @{thm Replay.l89} bound
+  val _ = check @{thm Replay.l90} @{prop "sgn (-7) * sgn 3 * (abs (-7) div abs 3) = (-2::int)"}
+  val _ = check @{thm Replay.l91} @{prop "sgn (-7) * (abs (-7) mod abs 3) = (-1::int)"}
+  val _ = check @{thm Replay.l92} @{prop "sgn 7 * (abs 7 mod abs 0) = (7::int)"}
+  val _ = check @{thm Replay.l93} @{prop "nat (abs (-7)) = 7"}
+  val _ = check @{thm Replay.l94} @{prop "min (3::int) (-1) = -1"}
+  val _ = check @{thm Replay.l95} @{prop "max (-2::int) (-1) = -1"}
+  val _ = check @{thm Replay.l96} @{prop "min (4::nat) 2 = 2"}
+  val _ = check @{thm Replay.l97} @{prop "max (4::nat) 2 = 4"}
 end
 \<close>
 end
