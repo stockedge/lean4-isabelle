@@ -82,7 +82,7 @@ function check(group){
       report(s.r,rejected?'expected-hol-rejection':'batch-unconfirmed',{theory:s.name,mapping:s.map})
     }
     if(failed.length && failed.length<group.length)check(group.filter(s=>!failed.includes(s)))
-  }else if(log.includes('Timeout') || p.error?.code==='ETIMEDOUT'){
+  }else if(log.includes('Timeout') || log.includes('exception Size raised') || p.error?.code==='ETIMEDOUT'){
     const half=Math.floor(group.length/2)
     check(group.slice(0,half))
     check(group.slice(half))

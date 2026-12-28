@@ -66,7 +66,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   | .lam _ t b _ =>
     let x := s!"x{ctx.length}"
     return s!"(\\<lambda>{x}::{← ty t}. {← emit b (some x :: ctx)})"
-  | .letE _ _ v b _ => emit (b.instantiate1 v) ctx
+  | .letE _ t v b _ =>
+    if let .ok kind := ty t then
+      let x := s!"x{ctx.length}"
+      return s!"(let {x} = ({← emit v ctx} :: {kind}) in {← emit b (some x :: ctx)})"
+    emit (b.instantiate1 v) ctx
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
