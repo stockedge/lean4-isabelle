@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52325560220) passed 70 reference checks, five rejection cases and a mutation test.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52331182505) passed 78 reference checks, five rejection cases and a mutation test.
 * [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
@@ -12,6 +12,7 @@ Install Lean 4.37.1 via elan, Isabelle2025-2 (command `isabelle`), Node.js 24 an
 
 ```sh
 node test.mjs
+node sharing.mjs
 ```
 
 The test downloads four pinned [Lean upstream fixtures](https://github.com/leanprover/lean4/tree/v4.37.1/tests/elab), verifies Git blob IDs, runs Lean on the originals, then gives their anonymous examples names to retain proof terms. Only use trusted Lean input: elaboration can execute code.

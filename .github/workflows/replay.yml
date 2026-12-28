@@ -30,6 +30,7 @@ jobs:
           isabelle version
           node test.mjs
           diff -u sample/Replay.thy build/Replay.thy
+          node sharing.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
