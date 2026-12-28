@@ -63,6 +63,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   | .letE _ _ v b _ => emit (b.instantiate1 v) ctx
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
+    if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
+      unless e.getAppNumArgs == 1 do throw "invalid projection"
+      return s!"(bridge_field{i}_{j} {← emit e.appArg! ctx})"
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "ctor"⟩ := e.getAppFn then
       let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
       return "(" ++ String.intercalate " " (s!"BridgeC{i}_{j}" :: args) ++ ")"
@@ -223,9 +226,19 @@ structure DataEnv where
   count : Nat := 0
 
 def DataEnv.lower (ds : DataEnv) (e : Expr) : Expr :=
-  e.replace fun node => do
+  let marked := e.replace fun node => do
     let .const n _ := node | none
     ds.symbols.find? n
+  Id.run do
+    let mut term := marked
+    for _ in [:32] do
+      let next := term.replace fun node => do
+        let .proj n j obj := node | none
+        let some (.fvar ⟨.str (.num .anonymous i) "datatype"⟩) := ds.symbols.find? n | none
+        return mkApp (mkFVar ⟨.str (.num (.num .anonymous i) j) "field"⟩) obj
+      if next == term then break
+      term := next
+    return term
 
 -- Only first-order, monomorphic datatypes with an inhabited base case.
 -- Never interpolate a user-supplied identifier into the target grammar.
@@ -244,7 +257,7 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
     let mut t := c.type
     let mut recursive := false
     let mut fields := ""
-    for _ in [:c.numFields] do
+    for j in [:c.numFields] do
       let .forallE _ a b _ := t | none
       guard (!b.hasLooseBVars && !a.isForall)
       if a.isConstOf n then
@@ -252,7 +265,10 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
         fields := fields ++ s!" bridge_data{i}"
       else
         let field ← (ty (ds.lower a)).toOption
-        fields := fields ++ " \"" ++ field ++ "\""
+        if d.ctors.length == 1 then
+          fields := fields ++ s!" (bridge_field{i}_{j}: \"{field}\")"
+        else
+          fields := fields ++ " \"" ++ field ++ "\""
       t := b
     guard (t.isConstOf n)
     base := base || !recursive

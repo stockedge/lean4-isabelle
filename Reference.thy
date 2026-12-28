@@ -69,6 +69,8 @@ in
   val _ = check @{thm Replay.l61} @{prop "(0::nat) ~= 1"}
   val _ = check @{thm Replay.l62} @{prop "ALL x::nat. ALL a b::bridge_data0. BridgeC0_0 x ~= BridgeC0_1 a b"}
   val _ = check @{thm Replay.l63} @{prop "ALL x y::nat. BridgeC0_0 x = BridgeC0_0 y --> x = y"}
+  val _ = check @{thm Replay.l64} @{prop "ALL p::bridge_data1. BridgeC1_0 (bridge_field1_0 p) (bridge_field1_1 p) = p"}
+  val _ = check @{thm Replay.l65} @{prop "ALL a b::nat. bridge_field1_0 (BridgeC1_0 a b) = a"}
 end
 \<close>
 end

@@ -2,6 +2,7 @@ theory Replay imports Main begin
 lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x :: nat
   by (metis mod_mod_cancel mod_less_eq_dividend)
 datatype bridge_data0 = BridgeC0_0 "nat" | BridgeC0_1 bridge_data0 bridge_data0
+datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: "nat") (bridge_field1_1: "nat")
 lemma l0: "(\<forall>x0::nat. (\<forall>x1::nat. ((x0 + x1) = (x1 + x0))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l1: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::nat. x2 < x0 \<longrightarrow> ((x1 mod x2) = (x1 mod x2)))))"
@@ -182,5 +183,9 @@ lemma l61: "((0::nat) \<noteq> (1::nat))"
 lemma l62: "(\<forall>x0::nat. (\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((BridgeC0_0 x0) \<noteq> (BridgeC0_1 x1 x2)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l63: "(\<forall>x0::nat. (\<forall>x1::nat. (((BridgeC0_0 x0) = (BridgeC0_0 x1)) \<longrightarrow> (x0 = x1))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l64: "(\<forall>x0::bridge_data1. ((BridgeC1_0 (bridge_field1_0 x0) (bridge_field1_1 x0)) = x0))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l65: "(\<forall>x0::nat. (\<forall>x1::nat. ((bridge_field1_0 (BridgeC1_0 x0 x1)) = x0)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end
