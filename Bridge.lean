@@ -9,6 +9,9 @@ partial def ty (e : Expr) : Except String String := do
   if e == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
+  if e.isConstOf ``Bool then return "bool"
+  if e.isAppOfArity ``List 1 then return s!"({← ty e.appArg!} list)"
+  if e.isAppOfArity ``Option 1 then return s!"({← ty e.appArg!} option)"
   throw s!"unsupported type {e}"
 
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
@@ -43,6 +46,28 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
+    if e.isConstOf ``Bool.true then return "True"
+    if e.isConstOf ``Bool.false then return "False"
+    if let [a] := as then
+      if fn == ``Bool.not then return s!"(\\<not> {← emit a ctx})"
+      if fn == ``List.nil then return s!"([]::{← ty a} list)"
+      if fn == ``Option.none then return s!"(None::{← ty a} option)"
+    if let [a,b] := as then
+      if fn == ``Bool.and then return s!"({← emit a ctx} \\<and> {← emit b ctx})"
+      if fn == ``Bool.or then return s!"({← emit a ctx} \\<or> {← emit b ctx})"
+      if fn == ``List.reverse then return s!"(rev {← emit b ctx})"
+      if fn == ``List.length then return s!"(length {← emit b ctx})"
+      if fn == ``Option.some then return s!"(Some {← emit b ctx})"
+    if let [_,a,b] := as then
+      if fn == ``List.cons then return s!"({← emit a ctx} # {← emit b ctx})"
+    if let [t,u,v,inst,a,b] := as then
+      if fn == ``HAppend.hAppend && t == u && u == v && t.isAppOfArity ``List 1 &&
+          inst.isAppOfArity ``instHAppendOfAppend 2 && inst.appArg!.isAppOfArity ``List.instAppend 1 then
+        return s!"({← emit a ctx} @ {← emit b ctx})"
+      if fn == ``HPow.hPow && [t,u,v].all (·.isConstOf ``Nat) &&
+          inst.isAppOfArity ``instHPow 3 && inst.appArg!.isAppOfArity ``instPowNat 2 &&
+          inst.appArg!.appArg!.isConstOf ``instNatPowNat then
+        return s!"({← emit a ctx} ^ {← emit b ctx})"
     if e.isConstOf ``True then return "True"
     if e.isConstOf ``False then return "False"
     if e.isConstOf ``Nat.zero then return "(0::nat)"
@@ -127,7 +152,7 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``Or.inr 3 then return "rule disjI2" :: (← steps e.appArg!)
     if e.isAppOfArity ``And.intro 4 then
       return "rule conjI" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
-    if e.isAppOfArity ``Eq.refl 2 then return ["rule refl"]
+    if e.isAppOfArity ``Eq.refl 2 then return ["rule refl | simp"]
     if e.isAppOfArity ``True.intro 0 then return ["rule TrueI"]
     if e.isAppOfArity ``id 1 then return ["rule impI", "assumption"]
     if e.isAppOfArity ``And.left 3 then return ["erule conjunct1"]
@@ -149,7 +174,7 @@ def render (env : Environment) : CoreM String := do
     let .ok prop := emit info.type | throwError "{n}: {repr (emit info.type)}"
     let proof := match steps info.value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
-      | none => "  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)"
+      | none => "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)"
     IO.println s!"l{count} {n} {axs} {(steps info.value).isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
@@ -165,3 +190,4 @@ unsafe def main (args : List String) : IO Unit := do
     | throw (IO.userError "Lean rejected input")
   let (result,_) ← (Bridge.render env).toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result
+

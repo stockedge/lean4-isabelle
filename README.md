@@ -18,7 +18,7 @@ The test downloads four pinned [Lean upstream fixtures](https://github.com/leanp
 | [impLambdaTac](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/impLambdaTac.lean) | 9 | proof-directed replay |
 | [16108](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16108.lean) | 3 | independent bounded arithmetic reproof |
 | [omega_examples](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/omega_examples.lean) | 13 | independent integer and natural arithmetic reproof |
-| Demo.lean | 18 | logic, higher-order functions and arithmetic |
+| Demo.lean | 26 | lists, options, booleans, logic, higher-order functions and arithmetic |
 | Local rejection checks | 5 | sorry, foreign axiom, unsupported type, custom addition, no theorems |
 
 These passed locally on Windows. See [sample output](sample/Replay.thy). The upstream [test runner](https://github.com/leanprover/lean4/blob/v4.37.1/tests/README.md) also tests diagnostics, runtime and other features. The four fixtures are a smoke test only.
@@ -43,7 +43,7 @@ The rule generator uses the structure of the proof term but Isabelle may select 
 
 ## Checking statement fidelity
 
-[Reference.thy](Reference.thy) contains separately written expected propositions for the 44 regression cases. Isabelle compares their typed terms with the actual theorem propositions up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
+[Reference.thy](Reference.thy) contains separately written expected propositions for the 52 regression cases. Isabelle compares their typed terms with the actual theorem propositions up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
 
 ## Coverage
 

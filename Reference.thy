@@ -49,6 +49,14 @@ in
   val _ = check @{thm Replay.l41} @{prop "ALL P::nat => bool. ALL n. P n --> (EX x. P x)"}
   val _ = check @{thm Replay.l42} @{prop "ALL p q::bool. (p | q) --> q | p"}
   val _ = check @{thm Replay.l43} @{prop "ALL f::nat => nat. ALL a. EX b. b = f a"}
+  val _ = check @{thm Replay.l44} @{prop "ALL a b::bool. (a & b) = (b & a)"}
+  val _ = check @{thm Replay.l45} @{prop "ALL a::bool. (a | ~ a) = True"}
+  val _ = check @{thm Replay.l46} @{prop "ALL xs ys::nat list. length (xs @ ys) = length xs + length ys"}
+  val _ = check @{thm Replay.l47} @{prop "ALL xs::nat list. xs @ [] = xs"}
+  val _ = check @{thm Replay.l48} @{prop "ALL n::nat. length [n] = 1"}
+  val _ = check @{thm Replay.l49} @{prop "ALL xs::nat list. rev (rev xs) = xs"}
+  val _ = check @{thm Replay.l50} @{prop "ALL n::nat. n^2 = n*n"}
+  val _ = check @{thm Replay.l51} @{prop "ALL n::nat. Some n ~= None"}
 end
 \<close>
 end

@@ -16,3 +16,11 @@ theorem z_higher (P : Nat → Prop) : (∀ x, P x) → P 0 := fun h => h 0
 theorem z_left (p q : Prop) : p → p ∨ q := Or.inl
 theorem z_swapOr (p q : Prop) : p ∨ q → q ∨ p := Or.symm
 theorem z_idnat : (fun a : Nat => a) = (fun b => b) := rfl
+theorem zz_bool_and (p q : Bool) : (p && q) = (q && p) := by cases p <;> cases q <;> rfl
+theorem zz_bool_or (p : Bool) : (p || !p) = true := by cases p <;> rfl
+theorem zz_list_rev (xs : List Nat) : xs.reverse.reverse = xs := List.reverse_reverse xs
+theorem zz_list_app (xs ys : List Nat) : (xs ++ ys).length = xs.length + ys.length := by simp
+theorem zz_list_nil (xs : List Nat) : xs ++ [] = xs := by simp
+theorem zz_list_one (x : Nat) : [x].length = 1 := rfl
+theorem zz_option_some (x : Nat) : some x ≠ none := by simp
+theorem zz_nat_pow (x : Nat) : x^2 = x*x := by simp [Nat.pow_succ]
