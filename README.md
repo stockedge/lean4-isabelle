@@ -57,10 +57,10 @@ Inventory matches are heuristic. Comments, diagnostics, custom commands, modules
 
 ### Measured baseline
 
-[Survey run 52308462311](https://github.com/stockedge/lean4-isabelle/actions/runs/52308462311) at 8c95a54 was incomplete. Of 2,557 candidate files, 195 passed file-level replay (125 proof-guided scripts and 343 independent reprovals). Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
+[Survey run 52314070836](https://github.com/stockedge/lean4-isabelle/actions/runs/52314070836) at 40bbfd4 was incomplete. Of 2,557 candidate files, 196 passed file-level replay and 147 had a checked subset. Across those files 226 scripts were proof-guided and 1,135 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
 
 ```sh
-gh run download 52308462311 -D artifacts
+gh run download 52314070836 -D artifacts
 node report.mjs artifacts
 ```
 
