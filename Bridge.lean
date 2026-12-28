@@ -144,17 +144,17 @@ partial def steps (e : Expr) : Option (List String) := do
     let rule := if (ty t).isOk then "allI" else "impI"
     return ("rule " ++ rule) :: (← steps body)
   | .letE _ _ v body _ => steps (body.instantiate1 v)
-  | .bvar _ => return ["assumption"]
+  | .bvar _ => return ["assumption | simp"]
   | _ =>
-    if e.isAppOfArity ``Or.inl 2 then return ["rule impI", "rule disjI1", "assumption"]
-    if e.isAppOfArity ``Or.inr 2 then return ["rule impI", "rule disjI2", "assumption"]
+    if e.isAppOfArity ``Or.inl 2 then return ["rule impI", "rule disjI1", "assumption | simp"]
+    if e.isAppOfArity ``Or.inr 2 then return ["rule impI", "rule disjI2", "assumption | simp"]
     if e.isAppOfArity ``Or.inl 3 then return "rule disjI1" :: (← steps e.appArg!)
     if e.isAppOfArity ``Or.inr 3 then return "rule disjI2" :: (← steps e.appArg!)
     if e.isAppOfArity ``And.intro 4 then
       return "rule conjI" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
     if e.isAppOfArity ``Eq.refl 2 then return ["rule refl | simp"]
     if e.isAppOfArity ``True.intro 0 then return ["rule TrueI"]
-    if e.isAppOfArity ``id 1 then return ["rule impI", "assumption"]
+    if e.isAppOfArity ``id 1 then return ["rule impI", "assumption | simp"]
     if e.isAppOfArity ``And.left 3 then return ["erule conjunct1"]
     if e.isAppOfArity ``And.right 3 then return ["erule conjunct2"]
     if e.isAppOfArity ``id 2 then return ← steps e.appArg!

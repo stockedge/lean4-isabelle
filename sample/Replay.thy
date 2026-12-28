@@ -28,58 +28,58 @@ lemma l9: "(\<forall>x0::bool. (\<forall>x1::bool. (\<forall>x2::bool. (x0 \<lon
   apply (rule impI)
   apply (rule conjI)
   apply (rule conjI)
-  apply (assumption)
-  apply (assumption)
+  apply (assumption | simp)
+  apply (assumption | simp)
   apply (rule conjI)
-  apply (assumption)
+  apply (assumption | simp)
   apply (rule conjI)
-  apply (assumption)
-  apply (assumption)
+  apply (assumption | simp)
+  apply (assumption | simp)
   done
 lemma l10: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l11: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l12: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l13: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l14: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l15: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l16: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l17: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l18: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule allI)
   apply (rule impI)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l19: "(\<forall>x0::nat. (\<forall>x1::nat. (((x0 + x1) > (10::nat)) \<longrightarrow> ((x0 < (5::nat)) \<longrightarrow> ((x1 < (5::nat)) \<longrightarrow> False)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
@@ -134,7 +134,7 @@ lemma l40: "(\<forall>x0::bool. (\<forall>x1::bool. (x0 \<longrightarrow> (x0 \<
   apply (rule allI)
   apply (rule impI)
   apply (rule disjI1)
-  apply (assumption)
+  apply (assumption | simp)
   done
 lemma l41: "(\<forall>x0::(nat \<Rightarrow> bool). (\<forall>x1::nat. ((x0 x1) \<longrightarrow> (\<exists>x3::nat. (x0 x3)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)

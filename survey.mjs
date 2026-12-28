@@ -48,15 +48,40 @@ for (const [i,r] of candidates.entries()){
   writeFileSync(base+'/'+name+'.thy',thy.replace(/^theory Replay /,'theory '+name+' '))
   scripts.push({r,name,map})
 }
-for(let j=0;j<scripts.length;j+=20){
-  const group=scripts.slice(j,j+20)
+let attempt=0
+function check(group){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o','timeout=90','-D','build/survey'],
+  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o','timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
-  writeFileSync(base+'/session'+j+'.log',(p.stdout||'')+'\n'+(p.stderr||''))
-  for(const s of group) report(s.r,p.status===0?'batch-checked':'batch-unconfirmed',{theory:s.name,mapping:s.map})
+  const log = (p.stdout||'')+'\n'+(p.stderr||'')
+  writeFileSync(base+'/session'+(attempt++)+'.log',log)
+  if(p.status===0){
+    for(const s of group)report(s.r,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':'batch-checked',{theory:s.name,mapping:s.map})
+    return
+  }
+  const failed=group.filter(s=>log.includes('/'+s.name+'.thy'))
+  if(failed.length || group.length===1){
+    for(const s of (failed.length?failed:group)){
+      // Both Lake harnesses require rejection. Only count a specific HOL proof
+      // failure at the false proposition, never timeouts or infrastructure errors.
+      const negative = ['challenge-olean-issue','check-audit-reject'].some(test=>
+        s.r.file==='tests/lake/tests/'+test+'/Solution.lean')
+      const rejected=negative && readFileSync(base+'/'+s.name+'.thy','utf8').includes('lemma l0: "False"') &&
+        log.split('\n').some(line=>line.includes('/'+s.name+'.thy') && line.includes('Failed to apply initial proof method (line 5 '))
+      report(s.r,rejected?'expected-hol-rejection':'batch-unconfirmed',{theory:s.name,mapping:s.map})
+    }
+    if(failed.length && failed.length<group.length)check(group.filter(s=>!failed.includes(s)))
+  }else if(log.includes('Timeout') || p.error?.code==='ETIMEDOUT'){
+    const half=Math.floor(group.length/2)
+    check(group.slice(0,half))
+    check(group.slice(half))
+  }else throw Error('Isabelle infrastructure failure: '+log.slice(-500))
 }
+scripts.sort((a,b)=>a.map.length-b.map.length)
+for(let i=0;i<scripts.length;i+=20)check(scripts.slice(i,i+20))
 console.log(counts)
 writeFileSync(base+'/summary.json',JSON.stringify(counts,null,2))
-if(!scripts.length || Object.keys(counts).some(k=>k!=='batch-checked')) process.exitCode=1
+if(!scripts.length || Object.keys(counts).some(k=>k!=='batch-checked' && k!=='expected-hol-rejection')) process.exitCode=1
+
+
