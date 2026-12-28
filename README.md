@@ -25,10 +25,12 @@ These passed locally on Windows. See [sample output](sample/Replay.thy). The ups
 
 ## Translate trusted named theorems
 
-After running the tests to create build/ROOT:
+For a standalone theory:
 
 ```sh
-lean --run Bridge.lean Demo.lean build/Replay.thy && isabelle build -o quick_and_dirty=false -D build
+mkdir -p standalone
+echo "session Standalone = HOL + theories Replay" > standalone/ROOT
+lean --run Bridge.lean Demo.lean standalone/Replay.thy && isabelle build -o quick_and_dirty=false -D standalone
 ```
 
 The output log lists the generated name, source name, Lean axiom dependencies and a flag indicating whether the source proof guided the script. False means independent reproof. Check exit codes to avoid using stale output.
@@ -39,5 +41,16 @@ The translator reads non-internal local theorem declarations from Lean's elabora
 
 The rule generator uses the structure of the proof term but Isabelle may select a different matching hypothesis. Reproof checks the generated statement. Neither method certifies the translation itself. Inspect the statement correspondence independently. The independently installed Isabelle kernel checks derivability in HOL.
 
+## Checking statement fidelity
 
+[Reference.thy](Reference.thy) contains separately written expected propositions for the 38 regression cases. Isabelle compares their typed terms with the actual theorem propositions up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
 
+## Coverage
+
+Three manual Actions workflows separate different questions.
+
+* [Upstream suite](.github/workflows/upstream.yml) builds the pinned Lean source tree and runs the registered stage1 CTest suite under its default configuration without a test-name filter. It does not exercise the translator.
+* [Replay](.github/workflows/replay.yml) runs the regression set and compares the generated theory with the checked-in sample.
+* [Survey](.github/workflows/survey.yml) scans the pinned tests and doc/examples directories, names anonymous examples, and attempts translation in isolation. Run only in a disposable environment without secrets. Use `node audit.mjs upstream`, then `node survey.mjs upstream`. Add a filename substring as a final argument to limit the survey. Reports appear under build/survey. CI splits the files into four shards.
+
+Inventory matches are heuristic. Comments, diagnostics, custom commands, modules, implicit imports and expected failures can affect counts. Only matching file-level counts and successful HOL session builds receive batch-checked status. A failing group leaves every member unconfirmed. A nonzero survey exit flags incomplete coverage. Survey files lack the independent statement oracles used for the regression set.

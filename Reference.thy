@@ -1,0 +1,48 @@
+theory Reference imports Replay begin
+ML \<open>
+local
+  fun check th expected =
+    if Thm.prop_of th aconv expected then ()
+    else error ("statement mismatch: " ^ fst (Thm.get_name_hint th))
+in
+  val _ = check @{thm Replay.l0} @{prop "ALL a b::nat. a + b = b + a"}
+  val _ = check @{thm Replay.l1} @{prop "ALL n::nat. ALL a::nat. a<n --> (ALL b::nat. b<n --> a mod b = a mod b)"}
+  val _ = check @{thm Replay.l2} @{prop "ALL n::nat. ALL a::nat. a<n --> (ALL b::nat. b<n --> (a*b) mod n = (a*b) mod n)"}
+  val _ = check @{thm Replay.l3} @{prop "ALL n::nat. ALL a::nat. a<n --> (ALL b::nat. b<n --> ((a <= b) = (a <= b)))"}
+  val _ = check @{thm Replay.l4} @{prop "ALL n::nat. ALL a::nat. a<n --> (ALL b::nat. b<n --> ((a < b) = (a < b)))"}
+  val _ = check @{thm Replay.l5} @{prop "ALL n::nat. ALL a::nat. a<n --> (ALL b::nat. b<n --> (a+b) mod n = (a+b) mod n)"}
+  val _ = check @{thm Replay.l6} @{prop "ALL i::nat. i<100 --> i+0=i"}
+  val _ = check @{thm Replay.l7} @{prop "ALL i::nat. i<100 --> i+0=i"}
+  val _ = check @{thm Replay.l8} @{prop "ALL i::nat. i<150 --> i+0=i"}
+  val _ = check @{thm Replay.l9} @{prop "ALL p q r::bool. p --> q --> r --> (p & q) & q & r & p"}
+  val _ = check @{thm Replay.l10} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l11} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l12} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l13} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l14} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l15} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l16} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l17} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l18} @{prop "ALL P::bool. P --> P"}
+  val _ = check @{thm Replay.l19} @{prop "ALL x y::nat. x+y>10 --> x<5 --> y<5 --> False"}
+  val _ = check @{thm Replay.l20} @{prop "ALL a b c d e::int. 2*a+b+c+d+e=4 --> a+2*b+c+d+e=5 --> a+b+2*c+d+e=6 --> a+b+c+2*d+e=7 --> a+b+c+d+2*e=8 --> e=3"}
+  val _ = check @{thm Replay.l21} @{prop "ALL a b c d e::int. 2*a+b+c+d+e=4 --> a+2*b+c+d+e=5 --> a+b+2*c+d+e=6 --> a+b+c+2*d+e=7 --> (a+b+c+d+2*e=8 | e=3) --> e=3"}
+  val _ = check @{thm Replay.l22} @{prop "ALL x::int. x>0 --> (x-2 <= x div 3 + x div 2 + x div 2 & x div 3 + x div 4 + x div 5 <= x)"}
+  val _ = check @{thm Replay.l23} @{prop "ALL x::int. 0 <= 2*x+1 --> 2*x+1 <= 0 --> False"}
+  val _ = check @{thm Replay.l24} @{prop "ALL x y::nat. x+y>10 --> 2*x<11 --> y<5 --> False"}
+  val _ = check @{thm Replay.l25} @{prop "ALL x y::nat. 2*x+4*y=5 --> False"}
+  val _ = check @{thm Replay.l26} @{prop "ALL x y::nat. 6*x+7*y=5 --> False"}
+  val _ = check @{thm Replay.l27} @{prop "ALL x y z::nat. x-y-z=0 --> x>y+z --> False"}
+  val _ = check @{thm Replay.l28} @{prop "ALL x y::nat. x div 2 - y div 3 < 1 --> 3*x >= 2*y+4 --> False"}
+  val _ = check @{thm Replay.l29} @{prop "ALL x::nat. 1 < (1 + int (x+1) + 2) div 2"}
+  val _ = check @{thm Replay.l30} @{prop "ALL x::nat. 10000 dvd x --> (~ 100 dvd x) --> False"}
+  val _ = check @{thm Replay.l31} @{prop "ALL x::nat. x mod 1024 - x mod 2048 = 0"}
+  val _ = check @{thm Replay.l32} @{prop "ALL x y::nat. x<y --> x<=y"}
+  val _ = check @{thm Replay.l33} @{prop "ALL x y::nat. x*y-0=y*x"}
+  val _ = check @{thm Replay.l34} @{prop "ALL x::nat. max x x=x"}
+  val _ = check @{thm Replay.l35} @{prop "ALL x::int. (-x) mod 3 >= 0"}
+  val _ = check @{thm Replay.l36} @{prop "ALL n::nat. Suc n ~= 0"}
+  val _ = check @{thm Replay.l37} @{prop "ALL p q::bool. p & q --> q & p"}
+end
+\<close>
+end

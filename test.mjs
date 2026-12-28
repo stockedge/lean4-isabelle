@@ -23,11 +23,29 @@ for (const [name,[sha,count]] of Object.entries(fixtures)) {
   if(n!==count) throw Error('example count mismatch')
 }
 writeFileSync('build/All.lean',input)
-writeFileSync('build/ROOT','session LeanReplay = HOL + theories Replay\n')
+writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
+writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
 if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==38) throw Error('missing lemmas')
-execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=100','-D','build'],
+const verify=()=>execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=100','-D','build'],
   {stdio:'inherit', shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
+verify()
+const original=readFileSync(target,'utf8')
+const changed=original.replace('x0 < (100::nat)','x0 < (99::nat)')
+if(original===changed) throw Error('mutation missed')
+try {
+  writeFileSync(target,changed)
+  let mismatch=false
+  try {
+    execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=100','-D','build'],
+      {shell:process.platform==='win32',stdio:'pipe',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
+  } catch(e) {
+    mismatch=(String(e.stdout)+String(e.stderr)).includes('statement mismatch: Replay.l6')
+    if(!mismatch) throw e
+  }
+  if(!mismatch) throw Error('statement mutation was accepted')
+} finally {writeFileSync(target,original)}
+verify()
 for (const [src,reason] of [
   ['theorem hole : False := by sorry','forbidden axiom'],
   ['axiom fake : False\ntheorem bad : False := fake','forbidden axiom'],
@@ -41,4 +59,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 26 upstream examples, 12 local lemmas, 5 rejection tests')
+console.log('PASS: 26 upstream examples, 12 local lemmas, 5 rejection tests, 38 reference statements and 1 mutation')
