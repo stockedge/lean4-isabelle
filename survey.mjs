@@ -14,7 +14,7 @@ writeFileSync(resultPath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
-  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,...extra})+'\n')
+  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,...extra})+'\n')
 }
 const scripts=[]
 for (const [i,r] of candidates.entries()){
@@ -30,8 +30,9 @@ for (const [i,r] of candidates.entries()){
   // with these names, no theorem from it gets credit.
   let n=0
   writeFileSync(input,raw.replace(/^([ \t]*)example\b/gm,(_,ws)=>ws+'theorem SurveyExample'+(++n)))
-  const p=spawnSync('lean',['--run',bridge,input,output],{cwd:base,timeout:45000,maxBuffer:4000000,encoding:'utf8'})
+  const p=spawnSync('lean',['--run',bridge,'--survey',input,output],{cwd:base,timeout:45000,maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
+  r.rejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
   if(p.status!==0 || !existsSync(output)){
     const status=p.error?'resource-error':log.includes('forbidden axiom')?'axiom-rejected':
       log.includes('unsupported')?'unsupported':log.includes('no named theorems')?'no-theorems':'frontend-or-driver-error'
@@ -41,7 +42,7 @@ for (const [i,r] of candidates.entries()){
   const thy=readFileSync(output,'utf8')
   const statements=thy.match(/^lemma l\d+:/gm)||[]
   const map=log.split(/\r?\n/).filter(s=>/^l\d+ .* (true|false)$/.test(s))
-  if(statements.length!==r.candidates.length || statements.length!==map.length){
+  if(statements.length+r.rejected.length!==r.candidates.length || statements.length!==map.length){
     report(r,'count-mismatch',{emitted:statements.length});continue
   }
   const name='Survey'+i
@@ -57,7 +58,7 @@ function check(group){
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
   writeFileSync(base+'/session'+(attempt++)+'.log',log)
   if(p.status===0){
-    for(const s of group)report(s.r,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':'batch-checked',{theory:s.name,mapping:s.map})
+    for(const s of group)report(s.r,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':s.r.rejected.length?'partial-checked':'batch-checked',{theory:s.name,mapping:s.map})
     return
   }
   const failed=group.filter(s=>log.includes('/'+s.name+'.thy'))
@@ -83,5 +84,6 @@ for(let i=0;i<scripts.length;i+=20)check(scripts.slice(i,i+20))
 console.log(counts)
 writeFileSync(base+'/summary.json',JSON.stringify(counts,null,2))
 if(!scripts.length || Object.keys(counts).some(k=>k!=='batch-checked' && k!=='expected-hol-rejection')) process.exitCode=1
+
 
 

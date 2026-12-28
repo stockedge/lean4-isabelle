@@ -65,3 +65,5 @@ node report.mjs artifacts
 ```
 
 This inventory does not measure semantic preservation or the upstream CTest pass rate.
+
+The survey uses the diagnostic `--survey` mode. It can produce a partial theory when individual declarations are unsupported or use forbidden axioms. Such files are marked partial-checked only when the expected declaration count is accounted for and Isabelle verifies the emitted subset. They still fail the overall coverage gate. Normal command-line translation rejects the whole input on these errors.

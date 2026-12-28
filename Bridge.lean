@@ -160,7 +160,7 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``id 2 then return ← steps e.appArg!
     none
 
-def render (env : Environment) : CoreM String := do
+def render (env : Environment) (survey : Bool) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
@@ -168,10 +168,14 @@ def render (env : Environment) : CoreM String := do
     let some (.thmInfo info) := env.find? n | continue
     if n.isInternal then continue
     let axs ← collectAxioms n
-    for ax in axs do
-      unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
-        throwError "{n}: forbidden axiom {ax}"
-    let .ok prop := emit info.type | throwError "{n}: {repr (emit info.type)}"
+    if let some ax := axs.find? (fun a => ![``propext, ``Classical.choice, ``Quot.sound].contains a) then
+      unless survey do throwError "{n}: forbidden axiom {ax}"
+      IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
+      continue
+    let .ok prop := emit info.type | do
+      unless survey do throwError "{n}: {repr (emit info.type)}"
+      IO.println s!"REJECT unsupported {n} {(repr (emit info.type)).pretty.take 160}"
+      continue
     let proof := match steps info.value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none => "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)"
@@ -183,11 +187,13 @@ def render (env : Environment) : CoreM String := do
 end Bridge
 
 unsafe def main (args : List String) : IO Unit := do
-  let [file,dest] := args | throw (IO.userError "expected INPUT.lean OUTPUT.thy")
+  let survey := args.head? == some "--survey"
+  let [file,dest] := (if survey then args.drop 1 else args)
+    | throw (IO.userError "expected [--survey] INPUT.lean OUTPUT.thy")
   enableInitializersExecution
   initSearchPath (← findSysroot)
   let some env ← Elab.runFrontend (← IO.FS.readFile file) {} file `ReplayInput
     | throw (IO.userError "Lean rejected input")
-  let (result,_) ← (Bridge.render env).toIO {fileName := file, fileMap := default} {env}
+  let (result,_) ← (Bridge.render env survey).toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result
 
