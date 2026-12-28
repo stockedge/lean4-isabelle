@@ -43,6 +43,12 @@ in
   val _ = check @{thm Replay.l35} @{prop "ALL x::int. (-x) mod 3 >= 0"}
   val _ = check @{thm Replay.l36} @{prop "ALL n::nat. Suc n ~= 0"}
   val _ = check @{thm Replay.l37} @{prop "ALL p q::bool. p & q --> q & p"}
+  val _ = check @{thm Replay.l38} @{prop "ALL P::nat => bool. (ALL n. P n) --> P 0"}
+  val _ = check @{thm Replay.l39} @{prop "(\<lambda>x::nat. x) = (\<lambda>y. y)"}
+  val _ = check @{thm Replay.l40} @{prop "ALL p q::bool. p --> p | q"}
+  val _ = check @{thm Replay.l41} @{prop "ALL P::nat => bool. ALL n. P n --> (EX x. P x)"}
+  val _ = check @{thm Replay.l42} @{prop "ALL p q::bool. (p | q) --> q | p"}
+  val _ = check @{thm Replay.l43} @{prop "ALL f::nat => nat. ALL a. EX b. b = f a"}
 end
 \<close>
 end

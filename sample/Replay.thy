@@ -125,4 +125,21 @@ lemma l37: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<and> x1) \<longrighta
   apply (erule conjunct2)
   apply (erule conjunct1)
   done
+lemma l38: "(\<forall>x0::(nat \<Rightarrow> bool). ((\<forall>x1::nat. (x0 x1)) \<longrightarrow> (x0 (0::nat))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l39: "((\<lambda>x0::nat. x0) = (\<lambda>x0::nat. x0))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l40: "(\<forall>x0::bool. (\<forall>x1::bool. (x0 \<longrightarrow> (x0 \<or> x1))))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule disjI1)
+  apply (assumption)
+  done
+lemma l41: "(\<forall>x0::(nat \<Rightarrow> bool). (\<forall>x1::nat. ((x0 x1) \<longrightarrow> (\<exists>x3::nat. (x0 x3)))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l42: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<or> x1) \<longrightarrow> (x1 \<or> x0))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l43: "(\<forall>x0::(nat \<Rightarrow> nat). (\<forall>x1::nat. (\<exists>x2::nat. (x2 = (x0 x1)))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
 end

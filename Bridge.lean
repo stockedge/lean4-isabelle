@@ -3,7 +3,9 @@ import Lean.Util.CollectAxioms
 open Lean
 
 namespace Bridge
-def ty (e : Expr) : Except String String := do
+partial def ty (e : Expr) : Except String String := do
+  if let .forallE _ a b _ := e then
+    unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
   if e == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
@@ -23,9 +25,22 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let x := s!"x{ctx.length}"
       return s!"(\\<forall>{x}::{t}. {← emit b (some x :: ctx)})"
     return s!"({← emit a ctx} \\<longrightarrow> {← emit b (none :: ctx)})"
+  | .lam _ t b _ =>
+    let x := s!"x{ctx.length}"
+    return s!"(\\<lambda>{x}::{← ty t}. {← emit b (some x :: ctx)})"
   | .letE _ _ v b _ => emit (b.instantiate1 v) ctx
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
+    if e.isApp && (e.getAppFn.isBVar || e.getAppFn.isLambda) then
+      return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
+    if e.isAppOfArity ``Exists 2 then
+      let a := e.appFn!.appArg!
+      let x := s!"x{ctx.length}"
+      let b := e.appArg!.liftLooseBVars 0 1
+      let body := (mkApp b (mkBVar 0)).headBeta
+      if a.isAppOfArity ``Fin 1 then
+        return s!"(\\<exists>{x}::nat. {x} < {← emit a.appArg! ctx} \\<and> {← emit body (some x :: ctx)})"
+      return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
     if e.isConstOf ``True then return "True"
@@ -106,6 +121,10 @@ partial def steps (e : Expr) : Option (List String) := do
   | .letE _ _ v body _ => steps (body.instantiate1 v)
   | .bvar _ => return ["assumption"]
   | _ =>
+    if e.isAppOfArity ``Or.inl 2 then return ["rule impI", "rule disjI1", "assumption"]
+    if e.isAppOfArity ``Or.inr 2 then return ["rule impI", "rule disjI2", "assumption"]
+    if e.isAppOfArity ``Or.inl 3 then return "rule disjI1" :: (← steps e.appArg!)
+    if e.isAppOfArity ``Or.inr 3 then return "rule disjI2" :: (← steps e.appArg!)
     if e.isAppOfArity ``And.intro 4 then
       return "rule conjI" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
     if e.isAppOfArity ``Eq.refl 2 then return ["rule refl"]
