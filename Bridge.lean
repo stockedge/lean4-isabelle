@@ -1,9 +1,11 @@
 import Lean.Elab.Frontend
 import Lean.Util.CollectAxioms
+import Lean.AutoDecl
 open Lean
 
 namespace Bridge
 partial def ty (e : Expr) : Except String String := do
+  if let .fvar ⟨.str (.num .anonymous i) "datatype"⟩ := e then return s!"bridge_data{i}"
   if let .forallE _ a b _ := e then
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
   if e == mkSort .zero then return "bool"
@@ -61,6 +63,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   | .letE _ _ v b _ => emit (b.instantiate1 v) ctx
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
+    if let .fvar ⟨.str (.num (.num .anonymous i) j) "ctor"⟩ := e.getAppFn then
+      let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
+      return "(" ++ String.intercalate " " (s!"BridgeC{i}_{j}" :: args) ++ ")"
     if e.isApp && (e.getAppFn.isBVar || e.getAppFn.isLambda) then
       return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Exists 2 then
@@ -212,12 +217,57 @@ def lowerEnums (env : Environment) (e : Expr) : Expr :=
     let _ ← enumSize? env c.induct
     return mkRawNatLit c.cidx
 
+structure DataEnv where
+  symbols : NameMap Expr := {}
+  declarations : String := ""
+  count : Nat := 0
+
+def DataEnv.lower (ds : DataEnv) (e : Expr) : Expr :=
+  e.replace fun node => do
+    let .const n _ := node | none
+    ds.symbols.find? n
+
+-- Only first-order, monomorphic datatypes with an inhabited base case.
+-- Never interpolate a user-supplied identifier into the target grammar.
+def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
+  let some (.inductInfo d) := env.constants.map₂.find? n | none
+  let .sort (.succ _) := d.type | none
+  guard (d.numParams == 0 && d.numIndices == 0 && d.all.length == 1 && !d.isUnsafe)
+  guard (enumSize? env n).isNone
+  let i := ds.count
+  let key := Name.num .anonymous i
+  let mut symbols := ds.symbols.insert n (mkFVar ⟨.str key "datatype"⟩)
+  let mut cases := #[]
+  let mut base := false
+  for k in d.ctors do
+    let some (.ctorInfo c) := env.find? k | none
+    let mut t := c.type
+    let mut recursive := false
+    let mut fields := ""
+    for _ in [:c.numFields] do
+      let .forallE _ a b _ := t | none
+      guard (!b.hasLooseBVars && !a.isForall)
+      if a.isConstOf n then
+        recursive := true
+        fields := fields ++ s!" bridge_data{i}"
+      else
+        let field ← (ty (ds.lower a)).toOption
+        fields := fields ++ " \"" ++ field ++ "\""
+      t := b
+    guard (t.isConstOf n)
+    base := base || !recursive
+    cases := cases.push (s!"BridgeC{i}_{c.cidx}" ++ fields)
+    symbols := symbols.insert k (mkFVar ⟨.str (.num key c.cidx) "ctor"⟩)
+  guard base
+  let line := s!"datatype bridge_data{i} = " ++ String.intercalate " | " cases.toList
+  return ⟨symbols, ds.declarations ++ line ++ "\n", i+1⟩
+
 -- Only unfold definitions in this input. Never delta-reduce library primitives
 -- or interpret an opaque declaration by consulting executable code.
-def translateType (env : Environment) (input : Expr) : Except String String := do
+def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except String String := do
   let mut term := input
   for _ in [:12] do
-    if let .ok result := emit (lowerEnums env term) then return result
+    if let .ok result := emit (ds.lower (lowerEnums env term)) then return result
     let next := term.replace fun e => do
       let .const n levels := e.getAppFn | none
       let some (.defnInfo d) := env.constants.map₂.find? n | none
@@ -227,15 +277,28 @@ def translateType (env : Environment) (input : Expr) : Except String String := d
     if next == term then break
     if next.approxDepth > 512 then throw "local definition expansion too deep"
     term := next
-  emit (lowerEnums env term)
+  emit (ds.lower (lowerEnums env term))
 
 def render (env : Environment) (survey : Bool) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
+  let mut ds : DataEnv := {}
+  for n in names.mergeSort Name.lt do
+    if let some ext := ds.extend env n then
+      IO.println s!"DATA {n} bridge_data{ds.count}"
+      ds := ext
+  out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
     let some (.thmInfo info) := env.find? n | continue
     if n.isInternal then continue
+    let parent := n.getPrefix
+    let generated := (env.isConstructor parent && [parent ++ `inj, parent ++ `injEq, parent ++ `sizeOf_spec].contains n) ||
+        (n == parent.getPrefix ++ `brecOn.eq)
+    if generated && (ds.symbols.contains parent || ds.symbols.contains parent.getPrefix) &&
+        (← isAutoDeclOrPrivate_Internal n) then
+      IO.println s!"AUX {n} (datatype metadata)"
+      continue
     if let .str ctor "sizeOf_spec" := n then
       if let some (.ctorInfo c) := env.find? ctor then
         if (enumSize? env c.induct).isSome && info.type.isAppOfArity ``Eq 3 &&
@@ -249,7 +312,7 @@ def render (env : Environment) (survey : Bool) : CoreM String := do
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
-    let translated := translateType env info.type
+    let translated := translateType env ds info.type
     let .ok prop := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"

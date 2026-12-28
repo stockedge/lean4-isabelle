@@ -67,6 +67,8 @@ in
   val _ = check @{thm Replay.l59} @{prop "ALL A::'a0 set. ALL B::'a1 set. ALL f. f \<in> {g. ALL x. if x \<in> A then g x \<in> B else g x = undefined} --> (ALL a. a \<in> A --> (EX b. b \<in> B & b = f a))"}
   val _ = check @{thm Replay.l60} @{prop "ALL n::nat. n < 3 --> n = 0 | n = 1 | n = 2"}
   val _ = check @{thm Replay.l61} @{prop "(0::nat) ~= 1"}
+  val _ = check @{thm Replay.l62} @{prop "ALL x::nat. ALL a b::bridge_data0. BridgeC0_0 x ~= BridgeC0_1 a b"}
+  val _ = check @{thm Replay.l63} @{prop "ALL x y::nat. BridgeC0_0 x = BridgeC0_0 y --> x = y"}
 end
 \<close>
 end

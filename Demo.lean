@@ -42,3 +42,8 @@ inductive Light where
   | red | green | amber
 theorem zzzzzzz_light : Light.red ≠ Light.green := by simp
 theorem zzzzzzz_cases (x : Light) : x = .red ∨ x = .green ∨ x = .amber := by cases x <;> simp
+inductive Tree where
+  | leaf (n : Nat)
+  | branch (a b : Tree)
+theorem zzzzzzzz_leaf (x y : Nat) (h : Tree.leaf x = Tree.leaf y) : x = y := by injection h
+theorem zzzzzzzz_branch (x : Nat) (a b : Tree) : Tree.leaf x ≠ Tree.branch a b := by simp
