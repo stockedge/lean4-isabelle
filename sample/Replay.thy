@@ -170,4 +170,8 @@ lemma l56: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarr
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l57: "(\<not> (\<forall>A0::'a0 set. (\<exists>x1::'a0. x1 \<in> A0 \<and> True)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l58: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 list). x1 \<in> (lists A0) \<longrightarrow> ((x1 @ ([]::'a0 list)) = x1)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l59: "(\<forall>A0::'a0 set. (\<forall>A1::'a1 set. (\<forall>x2::('a0 \<Rightarrow> 'a1). x2 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> A1 else f z = undefined)}) \<longrightarrow> (\<forall>x3::'a0. x3 \<in> A0 \<longrightarrow> (\<exists>x4::'a1. x4 \<in> A1 \<and> (x4 = (x2 x3)))))))"
+  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)
 end

@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52316810020) passed 54 reference checks, five rejection cases and a mutation test.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52322627914) passed 58 reference checks, five rejection cases and a mutation test.
 * [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
@@ -22,7 +22,7 @@ The test downloads four pinned [Lean upstream fixtures](https://github.com/leanp
 | [impLambdaTac](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/impLambdaTac.lean) | 9 | proof-directed replay |
 | [16108](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16108.lean) | 3 | independent bounded arithmetic reproof |
 | [omega_examples](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/omega_examples.lean) | 13 | independent integer and natural arithmetic reproof |
-| Demo.lean | 32 | abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
+| Demo.lean | 34 | abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
 | Local rejection checks | 5 | sorry, foreign axiom, unsupported type, custom addition, no theorems |
 
 These passed locally on Windows. See [sample output](sample/Replay.thy). The upstream [test runner](https://github.com/leanprover/lean4/blob/v4.37.1/tests/README.md) also tests diagnostics, runtime and other features. The four fixtures are a smoke test only.
@@ -41,13 +41,13 @@ The output log lists the generated name, source name, Lean axiom dependencies an
 
 ## Trust boundary
 
-The translator reads non-internal local theorem declarations from Lean's elaborator. It handles a fragment of propositions, simple functions, existentials and arithmetic (Nat, Int, bounded Fin quantifiers, positive constant integer divisors), rejects unknown expressions, and permits only propext, Quot.sound and Classical.choice as source axioms. HOL proofs use Main with no generated axioms. Safe local definitions can be inlined for up to 12 rounds. Separate HOL definitions are not emitted. Anonymous examples require naming. Simple Type binders are represented by universally quantified sets in HOL. Element quantifiers are restricted to those sets so empty carriers remain possible. General dependent types, arbitrary inductives, universes and Mathlib are unsupported.
+The translator reads non-internal local theorem declarations from Lean's elaborator. It handles a fragment of propositions, simple functions, existentials and arithmetic (Nat, Int, bounded Fin quantifiers, positive constant integer divisors), rejects unknown expressions, and permits only propext, Quot.sound and Classical.choice as source axioms. HOL proofs use Main with no generated axioms. Safe local definitions can be inlined for up to 12 rounds. Separate HOL definitions are not emitted. Anonymous examples require naming. Simple Type binders are represented by universally quantified sets in HOL. Element quantifiers are restricted to those sets so empty carriers remain possible. Lists use the induced list set. Functions map domain members into the codomain and take a fixed value outside the domain. General dependent types, arbitrary inductives, universes and Mathlib are unsupported.
 
 The rule generator uses the structure of the proof term but Isabelle may select a different matching hypothesis. Reproof checks the generated statement. Neither method certifies the translation itself. Inspect the statement correspondence independently. The independently installed Isabelle kernel checks derivability in HOL.
 
 ## Checking statement fidelity
 
-[Reference.thy](Reference.thy) contains separately written expected propositions for the 58 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
+[Reference.thy](Reference.thy) contains separately written expected propositions for the 60 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
 
 ## Coverage
 

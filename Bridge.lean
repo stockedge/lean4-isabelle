@@ -16,7 +16,20 @@ partial def ty (e : Expr) : Except String String := do
 
 -- Fresh free variables replace Lean type binders during translation only.
 -- A HOL set can be empty even though the surrounding HOL type is inhabited.
-def carrier? (a : Expr) : Option (String × String) := do
+partial def carrier? (a : Expr) : Option (String × String) := do
+  if a.isAppOfArity ``List 1 then
+    let (d,t) ← carrier? a.appArg!
+    return (s!"(lists {d})", s!"({t} list)")
+  if let .forallE _ src dst _ := a then
+    guard (!dst.hasLooseBVars && a.hasFVar)
+    let domain := fun e => carrier? e <|> ((ty e).toOption.map fun t => ("UNIV",t))
+    let (d,s) ← domain src
+    let (r,t) ← domain dst
+    -- Canonical extensions make HOL function equality independent of values
+    -- outside the Lean domain, including when the domain is empty.
+    let set := "({f. (\\<forall>z. if z \\<in> " ++ d ++ " then f z \\<in> " ++ r ++
+      " else f z = undefined)})"
+    return (set, s!"({s} \\<Rightarrow> {t})")
   let .fvar ⟨.num .anonymous i⟩ := a | none
   return (s!"A{i}", s!"'a{i}")
 
@@ -66,7 +79,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isConstOf ``Bool.false then return "False"
     if let [a] := as then
       if fn == ``Bool.not then return s!"(\\<not> {← emit a ctx})"
-      if fn == ``List.nil then return s!"([]::{← ty a} list)"
+      if fn == ``List.nil then
+        if let some (_,t) := carrier? a then return s!"([]::{t} list)"
+        return s!"([]::{← ty a} list)"
       if fn == ``Option.none then return s!"(None::{← ty a} option)"
     if let [a,b] := as then
       if fn == ``Bool.and then return s!"({← emit a ctx} \\<and> {← emit b ctx})"
@@ -213,7 +228,7 @@ def render (env : Environment) (survey : Bool) : CoreM String := do
       continue
     let proof := match steps info.value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
-      | none => "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)"
+      | none => if prop.contains "else f z = undefined" then "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)" else "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)"
     IO.println s!"l{count} {n} {axs} {(steps info.value).isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1

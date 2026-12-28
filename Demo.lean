@@ -36,3 +36,5 @@ theorem zzzzz_empty : ¬ (∀ α : Type, ∃ _ : α, True) := by
   intro h
   obtain ⟨x, _⟩ := h Empty
   exact x.elim
+theorem zzzzzz_list (α : Type) (xs : List α) : xs ++ [] = xs := by simp
+theorem zzzzzz_map (α β : Type) (f : α → β) (a : α) : ∃ b, b = f a := ⟨_,rfl⟩
