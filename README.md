@@ -54,3 +54,14 @@ Three manual Actions workflows separate different questions.
 * [Survey](.github/workflows/survey.yml) scans the pinned tests and doc/examples directories, names anonymous examples, and attempts translation in isolation. Run only in a disposable environment without secrets. Use `node audit.mjs upstream`, then `node survey.mjs upstream`. Add a filename substring as a final argument to limit the survey. Reports appear under build/survey. CI splits the files into four shards.
 
 Inventory matches are heuristic. Comments, diagnostics, custom commands, modules, implicit imports and expected failures can affect counts. Only matching file-level counts and successful HOL session builds receive batch-checked status. The survey separates reported failures from other files and bisects groups on timeout. A nonzero survey exit flags incomplete coverage. Survey files lack the independent statement oracles used for the regression set.
+
+### Measured baseline
+
+[Survey run 52308462311](https://github.com/stockedge/lean4-isabelle/actions/runs/52308462311) at 8c95a54 was incomplete. Of 2,557 candidate files, 195 passed file-level replay (125 proof-guided scripts and 343 independent reprovals). Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
+
+```sh
+gh run download 52308462311 -D artifacts
+node report.mjs artifacts
+```
+
+This inventory does not measure semantic preservation or the upstream CTest pass rate.
