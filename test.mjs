@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 const fixtures = {
   '16108': ['de8aac5406f5db0a9d175cbd1d9c59a430829b34',3],
+  omega_examples: ['8e6603435eea9fac680c74d9a7359154c1879e8d',13],
   and_intros: ['27e7f469014161758f4b0034331828dff2d876cf',1],
   impLambdaTac: ['36f875c72a424bcc0b394c1c5449bb6ea87d52a1',9]
 }
@@ -24,8 +25,8 @@ for (const [name,[sha,count]] of Object.entries(fixtures)) {
 writeFileSync('build/All.lean',input)
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Replay\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma /gm)||[]).length!==19) throw Error('missing lemmas')
-execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-D','build'],
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==32) throw Error('missing lemmas')
+execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=100','-D','build'],
   {stdio:'inherit', shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 for (const [src,reason] of [
   ['theorem hole : False := by sorry','forbidden axiom'],
@@ -40,4 +41,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 13 upstream examples, 6 local lemmas, 5 rejection tests')
+console.log('PASS: 26 upstream examples, 6 local lemmas, 5 rejection tests')

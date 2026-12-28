@@ -1,12 +1,14 @@
 theory Replay imports Main begin
+lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x :: nat
+  by (metis mod_mod_cancel mod_less_eq_dividend)
 lemma l0: "(\<forall>x0::nat. (\<forall>x1::nat. ((x0 + x1) = (x1 + x0))))"
-  by (auto simp: ac_simps; presburger?)
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
 lemma l1: "(\<forall>x0::nat. ((x0 < (100::nat)) \<longrightarrow> ((x0 + (0::nat)) = x0)))"
-  by (auto simp: ac_simps; presburger?)
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
 lemma l2: "(\<forall>x0::nat. x0 < (100::nat) \<longrightarrow> ((x0 + (0::nat)) = x0))"
-  by (auto simp: ac_simps; presburger?)
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
 lemma l3: "(\<forall>x0::nat. ((x0 < (150::nat)) \<longrightarrow> ((x0 + (0::nat)) = x0)))"
-  by (auto simp: ac_simps; presburger?)
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
 lemma l4: "(\<forall>x0::bool. (\<forall>x1::bool. (\<forall>x2::bool. (x0 \<longrightarrow> (x1 \<longrightarrow> (x2 \<longrightarrow> ((x0 \<and> x1) \<and> (x1 \<and> (x2 \<and> x0)))))))))"
   apply (rule allI)
   apply (rule allI)
@@ -69,15 +71,41 @@ lemma l13: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
   apply (rule impI)
   apply (assumption)
   done
-lemma l14: "(\<forall>x0::nat. (\<forall>x1::nat. ((x0 < x1) \<longrightarrow> (x0 \<le> x1))))"
-  by (auto simp: ac_simps; presburger?)
-lemma l15: "(\<forall>x0::nat. (\<forall>x1::nat. (((x0 * x1) - (0::nat)) = (x1 * x0))))"
-  by (auto simp: ac_simps; presburger?)
-lemma l16: "(\<forall>x0::nat. ((max x0 x0) = x0))"
-  by (auto simp: ac_simps; presburger?)
-lemma l17: "(\<forall>x0::nat. ((Suc x0) \<noteq> (0::nat)))"
-  by (auto simp: ac_simps; presburger?)
-lemma l18: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<and> x1) \<longrightarrow> (x1 \<and> x0))))"
+lemma l14: "(\<forall>x0::nat. (\<forall>x1::nat. (((x0 + x1) > (10::nat)) \<longrightarrow> ((x0 < (5::nat)) \<longrightarrow> ((x1 < (5::nat)) \<longrightarrow> False)))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l15: "(\<forall>x0::int. (\<forall>x1::int. (\<forall>x2::int. (\<forall>x3::int. (\<forall>x4::int. ((((((((2::int) * x0) + x1) + x2) + x3) + x4) = (4::int)) \<longrightarrow> ((((((x0 + ((2::int) * x1)) + x2) + x3) + x4) = (5::int)) \<longrightarrow> ((((((x0 + x1) + ((2::int) * x2)) + x3) + x4) = (6::int)) \<longrightarrow> ((((((x0 + x1) + x2) + ((2::int) * x3)) + x4) = (7::int)) \<longrightarrow> ((((((x0 + x1) + x2) + x3) + ((2::int) * x4)) = (8::int)) \<longrightarrow> (x4 = (3::int))))))))))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l16: "(\<forall>x0::int. (\<forall>x1::int. (\<forall>x2::int. (\<forall>x3::int. (\<forall>x4::int. ((((((((2::int) * x0) + x1) + x2) + x3) + x4) = (4::int)) \<longrightarrow> ((((((x0 + ((2::int) * x1)) + x2) + x3) + x4) = (5::int)) \<longrightarrow> ((((((x0 + x1) + ((2::int) * x2)) + x3) + x4) = (6::int)) \<longrightarrow> ((((((x0 + x1) + x2) + ((2::int) * x3)) + x4) = (7::int)) \<longrightarrow> (((((((x0 + x1) + x2) + x3) + ((2::int) * x4)) = (8::int)) \<or> (x4 = (3::int))) \<longrightarrow> (x4 = (3::int))))))))))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l17: "(\<forall>x0::int. ((x0 > (0::int)) \<longrightarrow> (((x0 - (2::int)) \<le> (((x0 div (3::int)) + (x0 div (2::int))) + (x0 div (2::int)))) \<and> ((((x0 div (3::int)) + (x0 div (4::int))) + (x0 div (5::int))) \<le> x0))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l18: "(\<forall>x0::int. (((0::int) \<le> (((2::int) * x0) + (1::int))) \<longrightarrow> (((((2::int) * x0) + (1::int)) \<le> (0::int)) \<longrightarrow> False)))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l19: "(\<forall>x0::nat. (\<forall>x1::nat. (((x0 + x1) > (10::nat)) \<longrightarrow> ((((2::nat) * x0) < (11::nat)) \<longrightarrow> ((x1 < (5::nat)) \<longrightarrow> False)))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l20: "(\<forall>x0::nat. (\<forall>x1::nat. (((((2::nat) * x0) + ((4::nat) * x1)) = (5::nat)) \<longrightarrow> False)))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l21: "(\<forall>x0::nat. (\<forall>x1::nat. (((((6::nat) * x0) + ((7::nat) * x1)) = (5::nat)) \<longrightarrow> False)))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l22: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. ((((x0 - x1) - x2) = (0::nat)) \<longrightarrow> ((x0 > (x1 + x2)) \<longrightarrow> False)))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l23: "(\<forall>x0::nat. (\<forall>x1::nat. ((((x0 div (2::nat)) - (x1 div (3::nat))) < (1::nat)) \<longrightarrow> ((((3::nat) * x0) \<ge> (((2::nat) * x1) + (4::nat))) \<longrightarrow> False))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l24: "(\<forall>x0::nat. ((1::int) < ((((1::int) + (int (x0 + (1::nat)))) + (2::int)) div (2::int))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l25: "(\<forall>x0::nat. (((10000::nat) dvd x0) \<longrightarrow> ((\<not> ((100::nat) dvd x0)) \<longrightarrow> False)))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l26: "(\<forall>x0::nat. (((x0 mod (1024::nat)) - (x0 mod (2048::nat))) = (0::nat)))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l27: "(\<forall>x0::nat. (\<forall>x1::nat. ((x0 < x1) \<longrightarrow> (x0 \<le> x1))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l28: "(\<forall>x0::nat. (\<forall>x1::nat. (((x0 * x1) - (0::nat)) = (x1 * x0))))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l29: "(\<forall>x0::nat. ((max x0 x0) = x0))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l30: "(\<forall>x0::nat. ((Suc x0) \<noteq> (0::nat)))"
+  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)
+lemma l31: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<and> x1) \<longrightarrow> (x1 \<and> x0))))"
   apply (rule allI)
   apply (rule allI)
   apply (rule impI)

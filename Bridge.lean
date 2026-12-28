@@ -6,6 +6,7 @@ namespace Bridge
 def ty (e : Expr) : Except String String := do
   if e == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
+  if e.isConstOf ``Int then return "int"
   throw s!"unsupported type {e}"
 
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
@@ -33,18 +34,39 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [a] := as then
       if fn == ``Not then return s!"(\\<not> {← emit a ctx})"
       if fn == ``Nat.succ then return s!"(Suc {← emit a ctx})"
+    if let [t,inst,x] := as then
+      if fn == ``Nat.cast && t.isConstOf ``Int && inst.isConstOf ``instNatCastInt then
+        return s!"(int {← emit x ctx})"
     if let [t,n,inst] := as then
+      if fn == ``OfNat.ofNat && t.isConstOf ``Int && inst.getAppFn.isConstOf ``instOfNat then
+        if let some k := n.rawNatLit? then return s!"({k}::int)"
       if fn == ``OfNat.ofNat && t.isConstOf ``Nat && inst.getAppFn.isConstOf ``instOfNatNat then
         return ← emit n ctx
     if let [t,u,v,inst,a,b] := as then
+      if [t,u,v].all (·.isConstOf ``Int) then
+        for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``Int.instAdd,"+"),
+            (``HMul.hMul,``instHMul,``Int.instMul,"*"), (``HSub.hSub,``instHSub,``Int.instSub,"-"),
+            (``HDiv.hDiv,``instHDiv,``Int.instDiv,"div")] do
+          if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
+            if op == "div" then
+              unless b.isAppOfArity ``OfNat.ofNat 3 && b.appFn!.appArg!.rawNatLit?.getD 0 > 0 do
+                throw "expected positive literal divisor"
+            return s!"({← emit a ctx} {op} {← emit b ctx})"
       if [t,u,v].all (·.isConstOf ``Nat) then
         for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``instAddNat,"+"),
+            (``HDiv.hDiv,``instHDiv,``Nat.instDiv,"div"), (``HMod.hMod,``instHMod,``Nat.instMod,"mod"),
             (``HMul.hMul,``instHMul,``instMulNat,"*"), (``HSub.hSub,``instHSub,``instSubNat,"-")] do
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,inst,a,b] := as then
+      if t.isConstOf ``Int then
+        for (k,base,op) in [(``LT.lt,``Int.instLTInt,"<"),(``LE.le,``Int.instLEInt,"\\<le>"),
+            (``GE.ge,``Int.instLEInt,"\\<ge>"),(``GT.gt,``Int.instLTInt,">")] do
+          if fn == k && inst.isConstOf base then
+            return s!"({← emit a ctx} {op} {← emit b ctx})"
       if t.isConstOf ``Nat then
-        for (k,base,op) in [(``LT.lt,``instLTNat,"<"),(``LE.le,``instLENat,"\\<le>")] do
+        for (k,base,op) in [(``Dvd.dvd,``Nat.instDvd,"dvd"), (``GE.ge,``instLENat,"\\<ge>"),
+            (``GT.gt,``instLTNat,">"), (``LT.lt,``instLTNat,"<"),(``LE.le,``instLENat,"\\<le>")] do
           if fn == k && inst.isConstOf base then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
         if fn == ``Max.max && inst.isConstOf ``Nat.instMax then
@@ -81,11 +103,12 @@ partial def steps (e : Expr) : Option (List String) := do
     none
 
 def render (env : Environment) : CoreM String := do
-  let mut out := "theory Replay imports Main begin\n"
+  let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
   for n in names.mergeSort Name.lt do
     let some (.thmInfo info) := env.find? n | continue
+    if n.isInternal then continue
     let axs ← collectAxioms n
     for ax in axs do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
@@ -93,7 +116,7 @@ def render (env : Environment) : CoreM String := do
     let .ok prop := emit info.type | throwError "{n}: {repr (emit info.type)}"
     let proof := match steps info.value with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
-      | none => "  by (auto simp: ac_simps; presburger?)"
+      | none => "  by (auto simp: ac_simps intro: residue_mono; (linarith | presburger)?)"
     IO.println s!"l{count} {n} {axs} {(steps info.value).isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
