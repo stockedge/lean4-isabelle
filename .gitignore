@@ -1,0 +1,4 @@
+build/
+hs_err_*.log
+Check.lean
+*.olean
