@@ -208,6 +208,7 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (
 -- Structural instances compare by equality only if each component does.
 -- A DecidableEq instance supplies evidence for equality or its negation.
 partial def standardBEq (t p : Expr) : Bool := Id.run do
+  if let .fvar ⟨.str (.num .anonymous _) "lawfulBEq"⟩ := p then return true
   if p.isAppOfArity ``instBEqOfDecidableEq 2 then return true
   for (k,inst) in [(``List,``List.instBEq),(``Array,``Array.instBEq),(``Option,``instBEqOption)] do
     if t.isAppOfArity k 1 && p.isAppOfArity inst 2 then
@@ -235,7 +236,29 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return x
   | .forallE _ a b _ =>
     if a.isAppOfArity ``Decidable 1 then return ← emit b (none :: ctx)
+    -- Only discharge the pair when the law concerns this exact dictionary.
+    -- Keep both slots for de Bruijn references to the surrounding scope.
+    if a.isAppOfArity ``BEq 1 then
+      if let .forallE _ law _ _ := b then
+        if law.isAppOfArity ``LawfulBEq 2 && law.appArg! == mkBVar 0 &&
+            law.appFn!.appArg! == a.appArg!.liftLooseBVars 0 1 then
+          let tag := mkFVar ⟨.str (.num .anonymous ctx.length) "lawfulBEq"⟩
+          let inner := (b.instantiate1 tag).liftLooseBVars 0 1
+          let .forallE _ _ rest _ := inner | throw "missing equality law"
+          return ← emit rest (none :: none :: ctx)
     if carrierBinder a then
+      -- Eliminate a quantified type constrained by equality to an outer
+      -- type. The second binder is proof irrelevant. Preserve both slots.
+      if let .forallE _ eq _ _ := b then
+        if eq.isAppOfArity ``Eq 3 && eq.appFn!.appFn!.appArg! == a then
+          let lhs := eq.appFn!.appArg!
+          let rhs := eq.appArg!
+          if lhs == mkBVar 0 || rhs == mkBVar 0 then
+            let other := if lhs == mkBVar 0 then rhs else lhs
+            if !other.hasLooseBVar 0 then
+              let body := (b.instantiate1 (other.lowerLooseBVars 1 1)).liftLooseBVars 0 1
+              let .forallE _ _ rest _ := body | throw "missing type equality"
+              return ← emit rest (none :: none :: ctx)
       let i := ctx.length
       let marker := mkFVar ⟨.num .anonymous i⟩
       let body := (b.instantiate1 marker).liftLooseBVars 0 1
@@ -573,6 +596,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           ((container.isAppOfArity ``List 1 && inst.isAppOfArity ``List.instMembership 1) ||
            (container.isAppOfArity ``Array 1 && inst.isAppOfArity ``Array.instMembership 1)) then
         return s!"({← emit x ctx} \\<in> set {← emit xs ctx})"
+    if fn == ``Eq.rec then
+      if let _ :: a :: _ :: value :: b :: _ :: rest := as then
+        if a == b then return ← emit (mkAppN value rest.toArray).headBeta ctx
+    if fn == ``HEq then
+      if let [t,a,u,b] := as then
+        if t == u && (guardedType t || (ty t).isOk) then
+          return s!"({← emit a ctx} = {← emit b ctx})"
     if fn == ``Eq.ndrec_symm || fn == ``Eq.ndrec then
       if let _ :: _ :: motive :: value :: _ :: _ :: rest := as then
         -- Transport across equality is the identity for a constant family.
@@ -757,6 +787,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let (t,_) ← domainGuard (fun v c => emit v c) a "unused" ctx
         return s!"(None::{t} option)"
     if let [a,b] := as then
+      if fn == ``Bool.xor then return s!"({← emit a ctx} \\<noteq> {← emit b ctx})"
       if fn == ``Bool.and then return s!"({← emit a ctx} \\<and> {← emit b ctx})"
       if fn == ``Bool.or then return s!"({← emit a ctx} \\<or> {← emit b ctx})"
       if fn == ``List.reverse then return s!"(rev {← emit b ctx})"
@@ -873,7 +904,7 @@ partial def steps (e : Expr) : Option (List String) := do
   match e with
   | .mdata _ body => steps body
   | .lam _ t body _ =>
-    if t.isAppOfArity ``Decidable 1 then none
+    if t.isAppOfArity ``Decidable 1 || t.isAppOfArity ``BEq 1 then none
     if carrierBinder t then
       -- Replace the type binder by the same marker shape used by emit.
       -- Only carrier recognition is needed here, never a printed set name.

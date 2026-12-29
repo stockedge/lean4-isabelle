@@ -10,6 +10,8 @@ A targeted replay of [Certora2022/ex24.lean](https://github.com/leanprover/lean4
 
 The [literal match regression](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16313.lean) has 13 named theorems. The compiler specializes local recursors at visible constructors using their computation rules, applies branch continuations, and removes equality transport for constant families. The [generated theory](sample/Survey168.thy) retains the literal comparisons and branches for HOL to reprove. Run `node survey.mjs ../upstream /16313.lean` after inventory generation. These 13 checks are separate from the general regression counts.
 
+The [Boolean regression](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/grind_bool_prop.lean) checked all 29 examples locally with `node survey.mjs ../upstream /grind_bool_prop.lean`. The [HOL output](sample/Survey970.thy) includes equality transport after identifying two universally quantified types under an explicit equality premise. A BEq binder followed by LawfulBEq for the same dictionary permits ordinary equality. Structural comparisons require equality on each component. Explicit BEq.mk functions are applied directly, including a constant-false comparator in Cases.lean. These targeted checks are separate from the measured baseline.
+
 ## Reproduce
 
 Install Lean 4.37.1 via elan, Isabelle2025-2 (command `isabelle`), Node.js 24 and curl. Run from the repository root:

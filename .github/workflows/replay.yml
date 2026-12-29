@@ -48,6 +48,11 @@ jobs:
           node survey.mjs upstream /16313.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));require('assert').strictEqual(r.file,'tests/elab/16313.lean');require('assert').strictEqual(r.mapping.length,13)"
           diff -u sample/Survey168.thy build/survey/Survey168.thy
+      - name: Replay Lean Boolean and type equality regression
+        run: |
+          node survey.mjs upstream /grind_bool_prop.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));require('assert').strictEqual(r.file,'tests/elab/grind_bool_prop.lean');require('assert').strictEqual(r.mapping.length,29)"
+          diff -u sample/Survey970.thy build/survey/Survey970.thy
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -61,3 +66,4 @@ jobs:
             build/history/Replay.thy
             build/indexed/Replay.thy
             build/survey/Survey168.thy
+            build/survey/Survey970.thy
