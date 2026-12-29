@@ -126,13 +126,13 @@ Run `node products.mjs upstream` to replay the eight theorems from `grind_prod.l
 
 Run `node list-induction.mjs upstream` with the pinned Lean checkout to regenerate and check 14 list theorems from `grind_list2.lean`. The same script also checks five declarations from `simpHigherOrder.lean`, including four proofs relating right folds to sums. Of the 14 list theorems, six use induction with carrier hypotheses and eight use guarded folds. Isabelle proves that each fold step preserves the accumulator carrier before removing its guards. These are HOL reproving tests. They overlap the full survey and do not measure Lean proof-term replay.
 
-[Run 52568695458](https://github.com/stockedge/lean4-isabelle/actions/runs/52568695458) at fcdaff2 generated all 366 source statements in `tests/elab_bench/grind_list2.lean`. Isabelle checked 289. All 270 previously checked names remained checked and another 19 passed. The other 77 statements lack a confirmed proof. Generation alone does not count as successful verification. [Per-statement results](list-coverage.json) give source lines and theory names. This remains a partial file and is separate from the full survey below.
+[Run 52569938869](https://github.com/stockedge/lean4-isabelle/actions/runs/52569938869) at 7180b45 generated all 366 source statements in `tests/elab_bench/grind_list2.lean`. Isabelle checked 297. All 289 previously checked names remained checked and another 8 passed. The other 69 statements lack a confirmed proof. Generation alone does not count as successful verification. [Per-statement results](list-coverage.json) give source lines and theory names. This remains a partial file and is separate from the full survey below.
 
 The following comparison checks source coverage, exact partition contents, dependency checks and successful mappings. It returns exit code 1 for incomplete coverage after writing the report.
 
 ```sh
-gh run download 52568695458 -D current-lists
-gh run download 52561499683 -D previous-lists
+gh run download 52569938869 -D current-lists
+gh run download 52568695458 -D previous-lists
 node list-report.mjs current-lists previous-lists
 ```
 
