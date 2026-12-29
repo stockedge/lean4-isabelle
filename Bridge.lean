@@ -432,6 +432,61 @@ def orderLaw (e : Expr) (render : Expr → List (Option String) → Except Strin
     laws := laws ++ [s!"({two}{le} oa ob \\<or> {le} ob oa))"]
   return "(" ++ String.intercalate " \\<and> " laws ++ ")"
 
+partial def iterSequence (it inst : Expr) (render : Expr → Except String String) : Except String String := do
+  let fn := it.getAppFn.constName?.getD .anonymous
+  let args := inst.getAppArgs
+  let standard := fun (kind : String) => inst.isAppOf (.str (.str `Std.Iterators.Types kind) "instIterator")
+  if it.isAppOfArity `List.iter 2 || it.isAppOfArity `Array.iter 2 then
+    unless standard (if fn == `List.iter then "ListIterator" else "ArrayIterator") &&
+        args.size == 3 && args[0]!.isConstOf `Id && args[2]!.isAppOfArity `Applicative.toPure 2 &&
+        args[2]!.appArg!.isAppOfArity `Monad.toApplicative 2 &&
+        args[2]!.appArg!.appArg!.isConstOf `Id.instMonad do throw "nonstandard sequence iterator"
+    return ← render it.appArg!
+  if let .str (.str (.str .anonymous "Std") shape) "iter" := fn then
+    let closed := ["Rcc","Roc","Ric"].contains shape
+    let ctor := if closed then `Std.Rxc.instIteratorIteratorIdOfUpwardEnumerableOfDecidableLE
+                else `Std.Rxo.instIteratorIteratorIdOfUpwardEnumerableOfDecidableLT
+    unless (closed || ["Rco","Roo","Rio"].contains shape) && inst.isAppOfArity ctor 4 &&
+        args[0]!.isConstOf `Nat && args[1]!.isConstOf `Std.PRange.instUpwardEnumerableNat &&
+        args[2]!.isConstOf (if closed then `instLENat else `instLTNat) &&
+        args[3]!.isConstOf (if closed then `Nat.decLe else `Nat.decLt) do
+      throw "unsupported range iterator"
+    let initial := ["Rio","Ric"].contains shape
+    let strict := ["Roo","Roc"].contains shape
+    unless it.getAppNumArgs == (if initial || strict then 3 else 2) &&
+        (!initial || it.appFn!.appArg!.isConstOf `Std.PRange.instLeast?Nat) &&
+        (!strict || it.appFn!.appArg!.isConstOf `Std.PRange.instUpwardEnumerableNat) &&
+        it.appArg!.isAppOfArity (.str (.str `Std shape) "mk") (if initial then 2 else 3) do
+      throw "unsupported iterator bounds"
+    let r := it.appArg!
+    let a ← if initial then pure "(0::nat)" else render r.appFn!.appArg!
+    let b ← render r.appArg!
+    let lo := if strict then s!"(Suc {a})" else a
+    let hi := if closed then s!"(Suc {b})" else b
+    return s!"(map (\\<lambda>ri::nat. {lo} + ri) (bridge_indices ({hi} - {lo})))"
+  if let .str (.str (.str .anonymous "Std") "Iter") op := fn then
+    if op == "zip" && standard "Zip" && args.size == 8 && args[7]!.isConstOf `Id.instMonad &&
+        it.getAppNumArgs == 8 && it.getAppArgs[4]! == args[3]! && it.getAppArgs[5]! == args[6]! then
+      let left ← iterSequence it.getAppArgs[6]! args[3]! render
+      let right ← iterSequence it.appArg! args[6]! render
+      return s!"(zip {left} {right})"
+    let simple := ["take","drop","takeWhile","dropWhile"].contains op
+    let mapping := ["map","filter","filterMap"].contains op
+    unless simple || mapping do throw "unsupported iterator combinator"
+    let kind := if op == "filter" then "FilterMap" else op.capitalize
+    let pos := if simple then 4 else if kind == "FilterMap" then 7 else 6
+    let monad := if kind == "FilterMap" then 8 else pos - 1
+    unless standard kind && args.size > max pos monad && args[monad]!.isConstOf `Id.instMonad &&
+        it.getAppNumArgs >= 4 do throw "nonstandard iterator combinator"
+    if mapping || op == "take" then
+      unless it.appFn!.appFn!.appArg! == args[pos]! do throw "inconsistent iterator instances"
+    let xs ← iterSequence it.appArg! args[pos]! render
+    let f ← render it.appFn!.appArg!
+    if op == "filterMap" then
+      return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {f} {xs})))"
+    return s!"({op} {f} {xs})"
+  throw "unsupported iterator source"
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -863,6 +918,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Fin.castLT then return ← emit a ctx
       if fn == ``Fin.castLE || fn == ``Fin.cast then return ← emit b ctx
       if fn == ``Fin.subNat then return s!"({← emit a ctx} - {← emit m ctx})"
+    if [`Std.Iter.toList,`Std.Iter.toArray].contains fn && e.getAppNumArgs == 4 then
+      return ← iterSequence e.appArg! e.appFn!.appArg! (fun x => emit x ctx)
+    if e.isAppOfArity `Std.Iter.fold 8 then
+      let args := e.getAppArgs
+      if args[7]!.isAppOfArity `List.iter 2 && args[4]!.isAppOfArity `Std.Iterators.Types.ListIterator.instIteratorLoop 5 &&
+          args[4]!.getAppArgs[2]!.isConstOf `Id.instMonad && args[4]!.appArg!.isConstOf `Id.instMonad then
+        let xs ← iterSequence args[7]! args[3]! (fun x => emit x ctx)
+        return s!"(foldl {← emit args[5]! ctx} {← emit args[6]! ctx} {xs})"
     if [`Std.Slice.toList,`Std.Slice.toArray,`Std.Slice.size].contains fn then
       return ← sliceView e (fun x => emit x ctx)
     if e.isAppOfArity ``List.map 4 && e.appArg!.isAppOfArity `Std.Slice.toList 6 then
