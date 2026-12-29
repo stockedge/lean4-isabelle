@@ -3020,8 +3020,31 @@ private def tagObligation? (env : Environment) (input : Expr) : Option Expr := d
   guard (!term.hasFVar && (Kernel.check env {} term).toOption == some (mkSort .zero))
   return term
 
-private def treeInduction? (prop : String) : Option String := do
-  guard (prop.contains "(bridge_tree_op" && !prop.contains "BridgeC")
+-- Keep each proof self-contained when the survey bisects a failing theory.
+-- Signatures suggest candidate laws only. HOL must prove each one locally.
+private def treeLaws (ds : DataEnv) (prop : String) (trees : Nat) : String × String := Id.run do
+  if trees < 2 then return ("", "")
+  let mut shift := ""
+  let mut subst := ""
+  for i in [:ds.functions] do
+    let op := s!"bridge_tree_op{i}"
+    if !prop.contains ("(" ++ op ++ " ") then continue
+    let some line := (ds.declarations.splitOn "\n").find? (·.startsWith ("fun " ++ op ++ " :: \"nat ")) | continue
+    match (line.splitOn "\\<Rightarrow>").length with
+    | 3 => shift := op
+    | 4 => subst := op
+    | _ => pure ()
+  if shift.isEmpty || subst.isEmpty || (prop.splitOn ("(" ++ shift ++ " ")).length < 4 && trees < 3 then
+    return ("", "")
+  let comm := s!"  have comm: \"d \\<le> n \\<Longrightarrow> {shift} d ({shift} n t) = {shift} (Suc n) ({shift} d t)\" for d n t\n    by (induction t arbitrary: n d; auto split: if_splits; presburger)\n"
+  if trees == 2 then return (comm, "simp: comm ")
+  let lift := s!"  have lift_sub: \"{subst} (Suc n) ({shift} d t) ({shift} d u) = {shift} d ({subst} n t u)\" if \"d \\<le> n\" for n d t u\n    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)\n"
+  let cancel := s!"  have cancel_sub: \"{subst} n ({shift} n t) u = t\" for n t u\n    by (induction t arbitrary: n u; auto split: if_splits; presburger)\n"
+  return (comm ++ lift ++ cancel, "simp: comm lift_sub cancel_sub ")
+
+private def treeInduction? (ds : DataEnv) (prop : String) : Option String := do
+  guard (prop.contains "(bridge_tree_op")
+  let mut trees := 0
   let head := "(\\<forall>"
   let mut body := prop
   let mut target := ""
@@ -3032,14 +3055,16 @@ private def treeInduction? (prop : String) : Option String := do
     let [name, kind] := decl.splitOn "::" | none
     guard (kind == "nat" || kind.startsWith "bridge_data" || kind.endsWith " set")
     script := script ++ s!"  fix {name} :: \"{kind}\"\n"
+    if kind.startsWith "bridge_data" then trees := trees + 1
     if target.isEmpty && kind.startsWith "bridge_data" then
       target := name
     else if !kind.endsWith " set" then
       others := others.push name
     body := ((body.drop (head.length + decl.length + 2)).dropEnd 1).toString
-  guard (!target.isEmpty)
+  guard (!target.isEmpty && (!prop.contains "BridgeC" || (prop.splitOn "(bridge_tree_op").length >= 5))
+  let (laws, simpArgs) := treeLaws ds prop trees
   let arb := if others.isEmpty then "" else " arbitrary: " ++ String.intercalate " " others.toList
-  return script ++ s!"  show \"{body}\"\n    by (induction {target}{arb}; auto split: if_splits; presburger)\nqed"
+  return script ++ laws ++ s!"  show \"{body}\"\n    by (induction {target}{arb}; auto {simpArgs}split: if_splits; presburger)\nqed"
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
@@ -3147,7 +3172,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else rules
         String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if let some script := treeInduction? prop then script
+        if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
         else if prop.contains "::'key set" then
           "  by blast"
