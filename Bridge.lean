@@ -182,7 +182,20 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (
   let index := mkFVar ⟨`bridgeIndex⟩
   let table := mkFVar ⟨`bridgeTable⟩
   let prior := mkFVar ⟨`bridgePrior⟩
-  let body := (mkApp2 f index table).headBeta
+  let mut body := (mkApp2 f index table).headBeta
+  -- Open trailing parameters before extracting the constructor branches.
+  -- Rebuild their lambdas inside the base and step at different depths.
+  let mut params : Array (Expr × Expr) := #[]
+  while body.isLambda do
+    let t := body.bindingDomain!
+    if t.containsFVar index.fvarId! || t.containsFVar table.fvarId! then
+      throw "dependent accumulator type"
+    let arg := mkFVar ⟨.num `bridgeAccumulator params.size⟩
+    params := params.push (arg,t)
+    body := (body.bindingBody!.instantiate1 arg).headBeta
+  let close := fun (n : Nat) (value : Expr) => params.foldr (init := value) fun (arg,t) inner =>
+    mkLambda .anonymous .default (t.liftLooseBVars 0 n)
+      ((inner.liftLooseBVars 0 1).abstract #[arg])
   unless body.isAppOfArity (if isList then ``List.casesOn else ``Nat.casesOn)
       (if isList then 6 else 5) && body.appArg! == table do
     throw "unsupported course-of-values recursion"
@@ -202,8 +215,8 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (
   if simplified.containsFVar table.fvarId! then
     let history := mkFVar ⟨.str (.num .anonymous depth) "history"⟩
     let stepBody := unfolded.replace fun t => if t == table then some history else none
-    return (base,stepBody,true)
-  return (base,simplified.abstract #[prior],false)
+    return (close 0 base,close args.size stepBody,true)
+  return (close 0 base,close args.size (simplified.abstract #[prior]),false)
 
 -- Structural instances compare by equality only if each component does.
 -- A DecidableEq instance supplies evidence for equality or its negation.
@@ -354,6 +367,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let branch := (mkApp3 (c.appArg!.liftLooseBVars 0 2) (mkBVar 1) (mkBVar 0) table).headBeta.headBeta
       let step ← emit branch (some t :: some k :: ctx)
       return s!"(case {x} of [] \\<Rightarrow> {z} | {k} # {t} \\<Rightarrow> {step})"
+    -- The structural argument may precede accumulators or other inputs.
+    -- Translate the recursor at its own arity before applying those inputs.
+    if (fn == ``List.brecOn && e.getAppNumArgs > 4) ||
+       (fn == ``Nat.brecOn && e.getAppNumArgs > 3) then
+      return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Nat.brecOn 3 || e.isAppOfArity ``List.brecOn 4 then
       let isList := fn == ``List.brecOn
       let .lam _ _ result _ := e.appFn!.appFn!.appArg! | throw "missing recursion motive"
@@ -390,6 +408,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isConstOf ``Unit.unit || e.isConstOf ``PUnit.unit then return "()"
     if let [_,x] := e.getAppArgs.toList then
       if fn == ``id || fn == ``Id.run then return ← emit x ctx
+    -- Sparse Boolean matches pass a continuation to the recursor result.
+    -- Push every trailing application through both branches before emission.
+    if fn == ``Bool.rec && e.getAppNumArgs >= 4 then
+      let args := e.getAppArgs
+      let more := args.extract 4 args.size
+      let left := (mkAppN args[1]! more).headBeta
+      let right := (mkAppN args[2]! more).headBeta
+      return s!"(if {← emit args[3]! ctx} then {← emit right ctx} else {← emit left ctx})"
     if let [_,x,z,f] := e.getAppArgs.toList then
       if fn == ``Bool.casesOn then return s!"(if {← emit x ctx} then {← emit f ctx} else {← emit z ctx})"
       if fn == ``Nat.casesOn then
@@ -510,6 +536,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``String.length then return s!"(length {← emit x ctx})"
       if fn == ``String.isEmpty then return s!"({← emit x ctx} = [])"
       if fn == ``String.singleton then return s!"[{← emit x ctx}]"
+      if fn == ``List.range then
+        if x.isAppOfArity ``OfNat.ofNat 3 && x.appArg!.getAppFn.isConstOf ``instOfNatNat then
+          if let some k := x.appFn!.appArg!.rawNatLit? then
+            if k ≤ 64 then return "([" ++ String.intercalate "," ((List.range k).map toString) ++ "]::nat list)"
+        return s!"[0..<{← emit x ctx}]"
       if fn == ``Char.val then return ← emit x ctx
       if fn == ``Int.negSucc then return s!"(- int (Suc {← emit x ctx}))"
       if [``Char.toLower,``Char.toUpper,``Char.isUpper,``Char.isLower,``Char.isAlpha,
@@ -533,6 +564,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [x,y] := as then
       if fn == ``Nat.gcd then return s!"(gcd {← emit x ctx} {← emit y ctx})"
       if fn == ``Char.ofNatAux then return ← emit x ctx
+      if fn == ``Inhabited.default && x.isConstOf ``Nat && y.isConstOf ``instInhabitedNat then
+        return "(0::nat)"
       if fn == ``Inhabited.default && x.isConstOf ``Char && y.isConstOf ``Char.instInhabited then
         return "(65::nat)"
       if fn == ``Int.bdiv || fn == ``Int.bmod then
