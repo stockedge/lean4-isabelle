@@ -95,6 +95,16 @@ jobs:
           node survey.mjs upstream /grind_ac_2.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_ac_2.lean');eq(r.status,'batch-checked');eq(r.sources.length,24);eq(r.mapping.length,24)"
           diff -u sample/Survey941.thy build/survey/Survey941.thy
+      - name: Replay nested lists and check rejection of admitted laws
+        run: |
+          node survey.mjs upstream /grind_ac_inv_issue_2.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_ac_inv_issue_2.lean');eq(r.status,'batch-checked');eq(r.sources.length,1);eq(r.mapping.length,1)"
+          diff -u sample/Survey946.thy build/survey/Survey946.thy
+          rc=0
+          node survey.mjs upstream /grind_ac_4.lean || rc=$?
+          test "$rc" = 1
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_ac_4.lean');eq(r.status,'partial-checked');eq(r.sources.length,22);eq(r.mapping.length,6);eq(r.rejected.filter(x=>x.endsWith('forbidden axiom sorryAx')).length,16)"
+          diff -u sample/Survey943.thy build/survey/Survey943.thy
       - name: Replay inherited and abstract orders
         run: |
           node survey.mjs upstream /grind_11745
@@ -162,6 +172,8 @@ jobs:
             build/orders/Replay.thy
             build/survey/Survey940.thy
             build/survey/Survey941.thy
+            build/survey/Survey943.thy
+            build/survey/Survey946.thy
             build/survey/Survey872.thy
             build/survey/Survey873.thy
             build/survey/Survey1268.thy

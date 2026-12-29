@@ -2086,7 +2086,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
         else if prop.contains "(bridge_assoc " || prop.contains "(bridge_comm " ||
             prop.contains "(bridge_idem " || prop.contains "(bridge_unit " then
-          r#"  by ((intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+          r#"  by ((intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?; hypsubst; simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_extend, assumption, assumption, assumption, assumption, assumption)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail)
@@ -2117,6 +2118,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if (prop.contains "(last (" && prop.contains " @ " && !prop.contains " ! ") ||
             prop.contains "set ([]::" then
           "  by auto"
+        else if prop.contains "(last (concat " || prop.contains "(hd (concat " then
+          "  by (auto simp: bridge_concat_last bridge_concat_head hd_map last_map hd_rev last_rev)"
         else if prop.contains "(lists " && ["(hd ", "(last ", "(tl ", " ! ", " := "].any (fun op => prop.contains op) then
           "  by (auto simp: hd_map last_map map_tl hd_rev last_rev hd_conv_nth last_conv_nth nth_tl nth_butlast nth_append list_update_append split: if_splits; (linarith | presburger)?)"
         else if prop.contains "(lists A" && prop.contains "else undefined" &&
@@ -2168,6 +2171,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     let proof := if rules?.isNone && proof.startsWith "  by " && prop.contains "(lists " &&
         prop.contains "(map " && (prop.contains "(foldl " || prop.contains "(foldr ") then
         "  by ((intro allI impI; simp add: bridge_folds; fail) | (" ++ (proof.drop 5).toString ++ "))"
+      else proof
+    -- Expand paired factors before right-associating the remaining appends.
+    let proof := if rules?.isNone && proof.startsWith "  by " && prop.contains "(lists " &&
+        prop.contains " @ " && (prop.splitOn " @ ").length >= 5 && (prop.splitOn " = ").length >= 3 then
+        "  by ((intro allI impI; hypsubst?; (simp only: append_Nil2)?; ((drule bridge_append_pair)+)?; simp; fail) | (" ++
+          (proof.drop 5).toString ++ "))"
       else proof
     -- Move carrier hypotheses back into the induction predicate so that
     -- simplification can use membership of both the head and the tail.
@@ -2228,6 +2237,21 @@ lemma bridge_append_acc [simp]:
   by (induction xs) auto
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "bridge_append_pair" then
+    let factors := r#"lemma bridge_append_pair:
+  "a @ b = c @ c \<Longrightarrow> c @ c = a @ b \<and> (\<forall>z. c @ c @ z = a @ b @ z)"
+  by (metis append_assoc)
+"#
+    out := out.replace "lemma l0:" (factors ++ "lemma l0:")
+  if out.contains "bridge_concat_last" then
+    let endpoints := r#"lemma bridge_concat_last:
+  "xs \<noteq> [] \<Longrightarrow> last xs \<noteq> [] \<Longrightarrow> last (concat xs) = last (last xs)"
+  by (cases xs rule: rev_cases) (auto simp: last_append)
+lemma bridge_concat_head:
+  "xs \<noteq> [] \<Longrightarrow> hd xs \<noteq> [] \<Longrightarrow> hd (concat xs) = hd (hd xs)"
+  by (cases xs) (auto simp: hd_append)
+"#
+    out := out.replace "lemma l0:" (endpoints ++ "lemma l0:")
   if out.contains "nth_butlast nth_append" then
     let indexLaw := r#"lemma bridge_last_index [simp]: "length xs - Suc 0 < length xs \<longleftrightarrow> xs \<noteq> []"
   by (cases xs) auto
