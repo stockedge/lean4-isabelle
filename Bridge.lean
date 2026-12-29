@@ -862,6 +862,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
       unless e.getAppNumArgs == 1 do throw "invalid projection"
       return s!"(bridge_field{i}_{j} {← emit e.appArg! ctx})"
+    if let .fvar ⟨.str (.num .anonymous i) "treeRel"⟩ := e.getAppFn then
+      let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
+      return "(" ++ String.intercalate " " (s!"bridge_rel{i}" :: args) ++ ")"
     if let .fvar ⟨.str (.num .anonymous i) "treeOp"⟩ := e.getAppFn then
       let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
       return "(" ++ String.intercalate " " (s!"bridge_tree_op{i}" :: args) ++ ")"
@@ -2208,6 +2211,8 @@ structure DataEnv where
   symbols : NameMap Expr := {}
   phantom : NameMap Expr := {}
   functions : Nat := 0
+  relations : Nat := 0
+  relInfo : Array (String × Nat × String) := #[]
   declarations : String := ""
   count : Nat := 0
 
@@ -2701,6 +2706,62 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
     term := next
   attempt term
 
+-- Translate parameter-free indexed propositions over concrete trees.
+-- Free variables of each introduction rule are implicitly universal in HOL.
+private def DataEnv.addRelation (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
+  let some (.inductInfo ind) := env.constants.map₂.find? n | none
+  guard (!ind.isUnsafe && ind.all == [n] && ind.numParams == 0 && ind.numIndices > 0 &&
+    ind.levelParams.isEmpty && !ind.ctors.isEmpty && (ds.symbols.find? n).isNone)
+  let i := ds.relations
+  let sym := mkFVar ⟨.str (.num .anonymous i) "treeRel"⟩
+  let next := {ds with symbols := ds.symbols.insert n sym, relations := i+1}
+  let lower := fun (e : Expr) => Id.run do
+    let mut t := next.lower e
+    for _ in [:8] do
+      let u := t.replace fun x => do
+        let .const k [] := x.getAppFn | none
+        let some (.defnInfo d) := env.constants.map₂.find? k | none
+        guard (d.safety == .safe && d.levelParams.isEmpty && d.hints == .abbrev)
+        return (mkAppN d.value x.getAppArgs).headBeta
+      if u == t then break
+      t := next.lower u
+    return t
+  let mut t := lower ind.type
+  let mut kinds := #[]
+  while t.isForall do
+    let kind ← (ty t.bindingDomain!).toOption
+    guard (kind.startsWith "bridge_data")
+    kinds := kinds.push kind
+    t := t.bindingBody!
+  guard (t == mkSort .zero && kinds.size == ind.numIndices)
+  let mut rules := #[]
+  for k in ind.ctors do
+    let some (.ctorInfo c) := env.find? k | none
+    let mut goal := lower c.type
+    let mut ctx := []
+    let mut premises := ""
+    let mut vars := #[]
+    while goal.isForall do
+      let dom := goal.bindingDomain!
+      if let some kind := (ty dom).toOption then
+        guard (kind.startsWith "bridge_data" || kind == "nat")
+        vars := vars.push s!"v{ctx.length}"
+        ctx := some s!"v{ctx.length}" :: ctx
+      else
+        guard (!goal.bindingBody!.hasLooseBVar 0)
+        let p ← (emit dom ctx).toOption
+        guard (p.contains "bridge_rel")
+        premises := premises ++ p ++ " \\<Longrightarrow> "
+        ctx := none :: ctx
+      goal := goal.bindingBody!
+    guard (goal.getAppFn == sym && goal.getAppNumArgs == kinds.size)
+    let rule := premises ++ (← (emit goal ctx).toOption)
+    guard (vars.all fun v => rule.contains v)
+    rules := rules.push s!"intro{c.cidx}: \"{rule}\""
+  let typ := String.intercalate " \\<Rightarrow> " (kinds.toList ++ ["bool"])
+  let decl := s!"inductive bridge_rel{i} :: \"{typ}\" where\n  " ++ String.intercalate "\n| " rules.toList ++ "\n"
+  return {next with declarations := ds.declarations ++ decl, relInfo := ds.relInfo.push (kinds[0]!, kinds.size, decl)}
+
 def filterLemmas : String :=
   r#"lemma bridge_filter_le:
   "(\<And>x. x \<in> set xs \<Longrightarrow> P x \<Longrightarrow> Q x) \<Longrightarrow> length (filter P xs) \<le> length (filter Q xs)"
@@ -3057,6 +3118,66 @@ private def treeLaws (ds : DataEnv) (prop : String) (trees : Nat) : String × St
     return (comm ++ cancel ++ maps, "simp: cancel_sub maps nth_Cons' ")
   return (comm ++ lift ++ cancel, "simp: comm lift_sub cancel_sub ")
 
+-- Select tactics by arity, rule dependencies and the translated conclusion.
+-- All candidate auxiliary laws are established inside the current HOL proof.
+private def relationProof? (ds : DataEnv) (prop : String) : Option String := do
+  guard (prop.contains "bridge_rel" && !prop.contains "bridge_tree_op" && !prop.contains "(\\<lambda>")
+  let mut norm := ""
+  let mut step := ""
+  let mut neutral := ""
+  let mut parallel := ""
+  let mut tree := ""
+  for ((kind, arity, decl), i) in ds.relInfo.toList.zipIdx do
+    let name := s!"bridge_rel{i}"
+    let leaf := "BridgeC" ++ (kind.drop 11).toString ++ "_0"
+    if prop.contains (name ++ " ") then tree := kind
+    if arity == 1 && decl.contains "\\<forall>" && prop.contains (name ++ " ") then
+      norm := name
+      for j in [:ds.relations] do
+        let dep := s!"bridge_rel{j}"
+        if i != j && decl.contains ("(" ++ dep ++ " ") then step := dep
+    else if arity == 1 && decl.contains leaf && prop.contains (name ++ " ") then
+      neutral := name
+    else if arity == 2 && prop.contains (name ++ " ") then
+      if decl.contains (name ++ " (" ++ leaf) then parallel := name else step := name
+  guard (!tree.isEmpty)
+  let ctor := "BridgeC" ++ (tree.drop 11).toString ++ "_"
+  let fill := fun (s : String) =>
+    ((((s.replace "@N@" norm).replace "@B@" step).replace "@R@" parallel).replace "@V@" neutral).replace "@C@" ctor |>.replace "@T@" tree
+  if !parallel.isEmpty && !step.isEmpty && norm.isEmpty then return fill r#"proof -
+  have refl: "@R@ t t" for t by (induction t; (assumption | rule @R@.intros)+)
+  show ?thesis by (intro allI impI; erule @B@.induct; (assumption | rule refl | rule @R@.intros)+)
+qed"#
+  if !parallel.isEmpty && step.isEmpty && norm.isEmpty &&
+      prop == s!"(\\<forall>x0::{tree}. ({parallel} x0 x0))" then return fill r#"by (rule allI; rule @T@.induct; (assumption | rule @R@.intros)+)"#
+  guard (!norm.isEmpty && !step.isEmpty)
+  if !neutral.isEmpty && prop.contains (ctor ++ "0") then return fill r#"proof -
+  have no: "\<not> @B@ (@C@0 n) t" for n t by (rule notI; erule @B@.cases; simp)
+  show ?thesis by (simp; meson no @V@.intro0)
+qed"#
+  if !neutral.isEmpty && prop.contains "UNIV" then
+    guard ((prop.splitOn " \\<in> ({f.").length == 2 && !prop.contains "BridgeC")
+    return fill r#"by (rule allI; rule impI; rule impI; elim conjE; assumption)"#
+  if !neutral.isEmpty then return fill r#"proof -
+  have step: "@N@ t \<Longrightarrow> @B@ t u \<Longrightarrow> @N@ u" for t u by (erule @N@.cases; blast)
+  show ?thesis by (intro conjI allI impI; (assumption | rule step, assumption, assumption | rule @N@.intro0, assumption))
+qed"#
+  if prop.contains (ctor ++ "0") then return fill r#"by (intro allI; rule @N@.intro0; intro allI impI; erule @B@.cases; simp)"#
+  if prop.contains (ctor ++ "2") then return fill r#"proof -
+  have aux: "@N@ s \<Longrightarrow> s = @C@2 t u \<Longrightarrow> @N@ t \<and> @N@ u" for s t u
+    by (induction s arbitrary: t u rule: @N@.induct; rule conjI; rule @N@.intro0; blast intro: @B@.intro2 @B@.intro3)
+  show ?thesis by (metis aux)
+qed"#
+  if prop.contains ("longrightarrow> (" ++ norm ++ " (" ++ ctor ++ "1") then return fill r#"by (intro allI impI; erule @N@.induct; rule @N@.intro0; intro allI impI; erule @B@.cases; simp)"#
+  if prop.contains (ctor ++ "1") then return fill r#"proof -
+  have aux: "@N@ s \<Longrightarrow> s = @C@1 t \<Longrightarrow> @N@ t" for s t
+    by (induction s arbitrary: t rule: @N@.induct; rule @N@.intro0; blast intro: @B@.intro1)
+  show ?thesis by (metis aux)
+qed"#
+  if prop.contains ("(" ++ step ++ " ") then
+    return fill r#"by (intro allI impI; erule @N@.cases; blast)"#
+  none
+
 -- The list of successive indices acts as the identity below the bound.
 -- Generalize the starting index before descending under a binder.
 private def treeIdentity? (ds : DataEnv) (prop : String) : Option String := do
@@ -3148,6 +3269,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         if let some ext := ds.addTreeOp eqEnv n then
           IO.println s!"TREE {n}"
           ds := ext
+    for _ in [:3] do
+      for n in names.mergeSort Name.lt do
+        if let some ext := ds.addRelation env n then
+          IO.println s!"REL {n} {ds.relations}"
+          ds := ext
   out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
     let some info := env.find? n | continue
@@ -3209,6 +3335,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
       continue
+    let relProof := relationProof? ds prop
+    if prop.contains "bridge_rel" && relProof.isNone then
+      unless survey do throwError "{n}: no induction scheme for relation"
+      IO.println s!"REJECT unsupported {n} no induction scheme for relation"
+      continue
     -- System.Platform.numBits_eq permits precisely these two cases.
     -- Both are independent HOL obligations, even on a 64-bit build host.
     let portable := prop.contains platformWidth
@@ -3216,7 +3347,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "(bridge_tree_op" then none else steps value
+    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps value
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
@@ -3226,6 +3357,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
           "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
+        else if let some script := relProof then script
         else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"

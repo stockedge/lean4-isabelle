@@ -95,7 +95,7 @@ jobs:
           rc=0
           node survey.mjs upstream tests/elab_bench/cbv_system_f.lean || rc=$?
           test "$rc" = 1
-          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab_bench/cbv_system_f.lean');eq(r.status,'partial-checked');eq(r.sources.length,80);eq(r.mapping.length,39);eq(r.programs.length,1);eq(r.rejected.length,40);eq(r.parts.length,1);eq(r.parts[0].status,'batch-checked')"
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab_bench/cbv_system_f.lean');eq(r.status,'partial-checked');eq(r.sources.length,80);eq(r.mapping.length,51);eq(r.programs.length,1);eq(r.rejected.length,28);eq(r.parts.length,2);for(const part of r.parts)eq(part.status,'batch-checked')"
           diff -u sample/Survey2143.thy build/survey/Survey2143.thy
       - name: Check type selection branches
         run: |
