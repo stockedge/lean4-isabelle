@@ -87,6 +87,8 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay list and array slices
+        run: node slices.mjs upstream
       - name: Replay polymorphic integer ranges
         run: |
           node survey.mjs upstream /rangePolymorphic.lean
@@ -130,6 +132,8 @@ jobs:
             build/survey/Survey73.thy
             build/survey/Survey639.thy
             build/survey/Survey2098.thy
+            build/slices/Replay.thy
+            build/slices/SliceReference.thy
             build/range-results.jsonl
             build/survey/Survey1693*.thy
             build/survey/Survey1837*.thy

@@ -323,6 +323,74 @@ def renderRange? (e : Expr) (render : Expr → Except String String) :
     else if signed then s!"(({lo} + ri + {half}) mod {full})" else s!"({lo} + ri)"
   return some s!"(map (\\<lambda>ri::nat. {decode}) (bridge_indices {count}))"
 
+-- Interpret a slice only through its observable sequence. The backing
+-- storage and offsets are not a representation of equality on raw slices.
+partial def sliceSequence (e : Expr) (render : Expr → Except String String)
+    (shapeOnly : Bool) : Except String String := do
+  if e.isAppOfArity `Subarray.take 3 then
+    let xs ← sliceSequence e.appFn!.appArg! render shapeOnly
+    return s!"(take {← render e.appArg!} {xs})"
+  let .str (.str (.str (.str .anonymous "Std") shape) "Sliceable") "mkSlice" := e.getAppFn.constName?.getD .anonymous
+    | throw "unsupported slice producer"
+  let [src,idx,_,inst,xs,r] := e.getAppArgs.toList | throw "invalid slice application"
+  let shapes := ["Rcc","Rco","Rci","Roc","Roo","Roi","Ric","Rio","Rii"]
+  let i := shapes.idxOf shape
+  unless i < shapes.length && idx.isConstOf ``Nat &&
+      r.isAppOf (.str (.str `Std shape) "mk") do throw "unsupported slice bounds"
+  let (stem,nested) ←
+    if src.isAppOfArity ``Array 1 then pure ("ArrayNatSubarray",false)
+    else if src.isAppOfArity ``List 1 then pure ("ListNatListSlice",false)
+    else if src.isAppOfArity `Subarray 1 then pure ("SubarrayNat",true)
+    else if src.isAppOfArity `ListSlice 1 then pure ("ListSliceNat",true)
+    else throw "unsupported slice input"
+  let suffix := if i == 0 then "" else s!"_{i}"
+  unless inst.isAppOfArity (Name.mkSimple ("instSliceable" ++ stem ++ suffix)) 1 do
+    throw "nonstandard slice instance"
+  let mut seq ← if nested then sliceSequence xs render shapeOnly
+    else if shapeOnly then do
+      -- A constant map over a literal needs only its length. Do not
+      -- interpret arbitrary type-valued elements as HOL data.
+      let mut rest := if xs.isAppOfArity ``List.toArray 2 then xs.appArg! else xs
+      let mut count := 0
+      while rest.isAppOfArity ``List.cons 3 do
+        count := count + 1
+        rest := rest.appArg!
+      unless rest.isAppOfArity ``List.nil 1 do throw "expected literal slice source"
+      pure s!"(replicate {count} ())"
+    else render xs
+  let args := r.getAppArgs
+  if i % 3 != 2 then
+    let hi ← render args.back!
+    let stop := if i % 3 == 0 then s!"(Suc {hi})" else hi
+    seq := s!"(take {stop} {seq})"
+  if i < 6 then
+    let lo ← render args[1]!
+    let start := if i < 3 then lo else s!"(Suc {lo})"
+    seq := s!"(drop {start} {seq})"
+  return seq
+
+def sliceView (e : Expr) (render : Expr → Except String String)
+    (shapeOnly := false) : Except String String := do
+  if e.isAppOfArity `Std.Slice.size 3 then
+    let inst := e.appArg!
+    unless inst.isAppOfArity `Subarray.instSliceSizeSubarrayData 1 ||
+        inst.isAppOfArity `instSliceSizeListSliceData 1 do throw "nonstandard slice size"
+    return s!"(length {← sliceSequence e.appFn!.appArg! render shapeOnly})"
+  let [_,_,_,view,it,xs] := e.getAppArgs.toList | throw "invalid slice view"
+  if view.isAppOfArity `Subarray.instToIterator 1 then
+    unless it.isAppOfArity `instIteratorSubarrayIteratorId 1 do throw "nonstandard array iterator"
+  else if view.isAppOfArity `ListSlice.instToIterator 1 then
+    unless it.isAppOfArity `Std.Iterators.Types.Take.instIterator 5 &&
+        it.appFn!.appArg!.isConstOf `Id.instMonad &&
+        it.appArg!.isAppOfArity `Std.Iterators.Types.ListIterator.instIterator 3 do
+      throw "nonstandard list iterator"
+    let pureInst := it.appArg!.appArg!
+    unless pureInst.isAppOfArity `Applicative.toPure 2 &&
+        pureInst.appArg!.isAppOfArity `Monad.toApplicative 2 &&
+        pureInst.appArg!.appArg!.isConstOf `Id.instMonad do throw "nonstandard iterator monad"
+  else throw "nonstandard slice iterator"
+  sliceSequence xs render shapeOnly
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -631,6 +699,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Fin.castLT then return ← emit a ctx
       if fn == ``Fin.castLE || fn == ``Fin.cast then return ← emit b ctx
       if fn == ``Fin.subNat then return s!"({← emit a ctx} - {← emit m ctx})"
+    if [`Std.Slice.toList,`Std.Slice.toArray,`Std.Slice.size].contains fn then
+      return ← sliceView e (fun x => emit x ctx)
+    if e.isAppOfArity ``List.map 4 && e.appArg!.isAppOfArity `Std.Slice.toList 6 then
+      if let .lam _ t body _ := e.appFn!.appArg! then
+        if t.isSort && !body.hasLooseBVar 0 then
+          let seq ← sliceView e.appArg! (fun x => emit x ctx) true
+          return s!"(replicate (length {seq}) {← emit body (none :: ctx)})"
     if let some result ← renderRange? e (fun x => emit x ctx) then return result
     if e.isConstOf ``System.Platform.numBits then return s!"({platformWidth}::nat)"
     if let .str owner op := fn then
@@ -1932,6 +2007,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
         else if prop.contains "(bridge_digit_char " then
           "  by (auto simp: bridge_digit_char_def split: if_splits; presburger)"
+        else if prop.contains "(take " && (prop.splitOn "(drop ").length >= 3 then
+          "  by ((simp add: take_drop; fail) | auto)"
         else if prop.contains "(bridge_indices " then
           "  by (simp add: upt_conv_Cons)"
         else if portable || native?.isSome then
