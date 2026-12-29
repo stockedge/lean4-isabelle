@@ -68,3 +68,5 @@ theorem list66 : Option.bind (some 4) (fun x => some (x+1)) = some 5 := by decid
 theorem list67 : 3 ∈ some 3 := by decide
 theorem list68 : [none, some 3, some 4].findSome? id = some 3 := by decide
 theorem list69 : [[[1],[2]]].map List.flatten = [[1,2]] := by decide
+theorem list70 : List.zipWith (fun n b => (b,n)) [1,2,3] [true,false] = [(true,1),(false,2)] := by decide
+theorem list71 : List.zipWith (fun n m => n - m) [9,2] [5,4,8] = [4,0] := by decide

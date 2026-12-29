@@ -76,6 +76,8 @@ in
   val _ = check @{thm Replay.l67} @{prop "Some (3::nat) = Some 3"}
   val _ = check @{thm Replay.l68} @{prop "(let zs = filter (\<lambda>v. v \<noteq> None) (map (\<lambda>v::nat option. v) [None,Some 3,Some 4]) in if zs = [] then None else hd zs) = Some 3"}
   val _ = check @{thm Replay.l69} @{prop "map (\<lambda>zs::nat list list. concat zs) [[[1],[2]]] = [[1,2]]"}
+  val _ = check @{thm Replay.l70} @{prop "map (case_prod (\<lambda>n::nat. \<lambda>b::bool. (b,n))) (zip [1,2,3] [True,False]) = [(True,1),(False,2)]"}
+  val _ = check @{thm Replay.l71} @{prop "map (case_prod (\<lambda>n::nat. \<lambda>m::nat. n-m)) (zip [9,2] [5,4,8]) = [4,0]"}
 end
 \<close>
 end

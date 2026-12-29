@@ -440,6 +440,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if let some (r,k) := historyIndex? obj then return s!"({r} ! {k})"
     if e.isAppOfArity ``PProd.fst 3 then
       if let some (r,k) := historyIndex? e.appArg! then return s!"({r} ! {k})"
+    -- The represented value of an attached element is unchanged.
+    -- Keep its membership guard at subtype binders and erase only proofs.
+    if e.isAppOfArity ``List.attach 2 then return ← emit e.appArg! ctx
+    if e.isAppOfArity ``Subtype.casesOn 5 then
+      let args := e.getAppArgs
+      let levels := e.getAppFn.constLevels!.drop 1
+      let project := fun name => mkApp3 (mkConst name levels) args[0]! args[1]! args[3]!
+      return ← emit (mkApp2 args[4]! (project ``Subtype.val) (project ``Subtype.property)).headBeta ctx
     -- A product has one constructor. Substitute both projections into its
     -- branch, keeping any arguments passed to the result of the match.
     if fn == ``Prod.casesOn && e.getAppNumArgs >= 5 then
@@ -775,6 +783,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``List.flatMap then return s!"(concat (map {← emit b ctx} {← emit c ctx}))"
       if fn == ``List.filterMap then
         return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {← emit b ctx} {← emit c ctx})))"
+    if let [_,_,_,f,xs,ys] := as then
+      if fn == ``List.zipWith then
+        return s!"(map (case_prod {← emit f ctx}) (zip {← emit xs ctx} {← emit ys ctx}))"
     if let [_,_,f,z,xs] := as then
       if fn == ``List.foldl then return s!"(foldl {← emit f ctx} {← emit z ctx} {← emit xs ctx})"
       if fn == ``List.foldr then return s!"(foldr {← emit f ctx} {← emit xs ctx} {← emit z ctx})"
@@ -1883,6 +1894,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
     let proof := if rules?.isNone && proof.startsWith "  by " &&
+        prop.contains "(map (case_prod " && prop.contains "(zip " then
+        "  by ((intro allI impI; rule bridge_zip_left; auto; fail) | (" ++ (proof.drop 5).toString ++ "))"
+      else if rules?.isNone && proof.startsWith "  by " && prop.contains "(foldl " &&
+          prop.contains " set " && prop.contains "else undefined" then
+        "  by ((intro allI impI; rule foldl_cong; simp; fail) | (" ++ (proof.drop 5).toString ++ "))"
+      else proof
+    let proof := if rules?.isNone && proof.startsWith "  by " &&
         prop.contains "(foldr " && prop.contains "(sum_list (map " then
         "  by ((intro allI impI; rule bridge_foldr_sum; simp add: add.commute; fail) | (" ++
           (proof.drop 5).toString ++ "))"
@@ -1955,6 +1973,17 @@ lemma bridge_append_acc [simp]:
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
+  if out.contains "rule bridge_zip_left" then
+    let equations := r#"lemma bridge_zip_left:
+  "zs = take (length ys) xs \<Longrightarrow>
+   (\<And>x y. x \<in> set xs \<Longrightarrow> y \<in> set ys \<Longrightarrow> f x y = g x) \<Longrightarrow>
+   map (case_prod f) (zip xs ys) = map g zs"
+  apply (induction xs arbitrary: ys zs)
+   apply simp
+  subgoal for a xs ys zs by (cases ys) auto
+  done
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "rule bridge_foldr_sum" then
     let equations := r#"lemma bridge_foldr_sum:
   "(\<And>x a. f x a = g x + a) \<Longrightarrow> foldr f xs (0::nat) = sum_list (map g xs)"
