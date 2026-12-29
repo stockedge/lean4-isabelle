@@ -3057,6 +3057,36 @@ private def treeLaws (ds : DataEnv) (prop : String) (trees : Nat) : String × St
     return (comm ++ cancel ++ maps, "simp: cancel_sub maps nth_Cons' ")
   return (comm ++ lift ++ cancel, "simp: comm lift_sub cancel_sub ")
 
+-- The list of successive indices acts as the identity below the bound.
+-- Generalize the starting index before descending under a binder.
+private def treeIdentity? (ds : DataEnv) (prop : String) : Option String := do
+  guard (prop.contains "[0..<" && prop.contains "(map " && prop.contains "BridgeC")
+  for j in [:ds.count] do
+    let tree := s!"bridge_data{j}"
+    let ctor := s!"BridgeC{j}_"
+    unless prop.contains (ctor ++ "0") && ds.declarations.contains (ctor ++ "1 " ++ tree) do continue
+    let findOp : List String → Bool → Option String := fun types inGoal => do
+      let sig := " :: \"" ++ String.intercalate " \\<Rightarrow> " types ++ "\" where"
+      let some i := (List.range ds.functions).find? (fun i =>
+        ds.declarations.contains ("fun bridge_tree_op" ++ toString i ++ sig) &&
+        (!inGoal || prop.contains (s!"(bridge_tree_op{i} "))) | none
+      some s!"bridge_tree_op{i}"
+    let size ← findOp [tree,"nat"] true
+    let shift ← findOp ["nat",tree,tree] false
+    let sub ← findOp ["nat",tree,"(" ++ tree ++ " list)",tree] true
+    let script := r#"proof -
+  have lift_ids: "@shift@ 0 \<circ> (\<lambda>i. @ctor@0 (d + i)) = (\<lambda>i. @ctor@0 (Suc d + i))" for d by (auto simp: fun_eq_iff)
+  have ids: "@size@ t \<le> d + n \<Longrightarrow> @sub@ d t (map (\<lambda>i. @ctor@0 (d + i)) [0..<n]) = t" for t d n
+    proof (induction t arbitrary: d n)
+    case (@ctor@1 t)
+    then have "@size@ t \<le> Suc d + n" by simp
+    from @ctor@1.IH[OF this] show ?case by (simp add: lift_ids)
+  qed (auto split: if_splits)
+  show ?thesis by (auto intro: ids simp: ids[where d=0, simplified])
+qed"#
+    return (((script.replace "@ctor@" ctor).replace "@size@" size).replace "@shift@" shift).replace "@sub@" sub
+  none
+
 private def treeInduction? (ds : DataEnv) (prop : String) : Option String := do
   guard (prop.contains "(bridge_tree_op")
   let mut trees := 0
@@ -3196,6 +3226,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
           "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
+        else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
         else if prop.contains "::'key set" then

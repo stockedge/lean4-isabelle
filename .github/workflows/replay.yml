@@ -90,14 +90,13 @@ jobs:
           diff -u sample/TimeChecks.thy build/tchecks/Replay.thy
           echo 'session TimeChecks = HOL + theories Replay' > build/tchecks/ROOT
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/tchecks
-      - name: Reprove twenty System F lemmas
+      - name: Check full System F inventory and all emitted proofs
         run: |
-          mkdir -p build/tree
-          printf '65,129,135,141,155,193,199,207,230,235,241,248,255,292,299,305,310,315,321,1162' > build/tree/lines
-          lean --run Bridge.lean --survey upstream/tests/elab_bench/cbv_system_f.lean build/tree/Replay.thy build/tree/lines
-          diff -u sample/TreeChecks.thy build/tree/Replay.thy
-          echo 'session TreeTest = HOL + theories Replay' > build/tree/ROOT
-          isabelle build -o threads=1 -o quick_and_dirty=false -D build/tree
+          rc=0
+          node survey.mjs upstream tests/elab_bench/cbv_system_f.lean || rc=$?
+          test "$rc" = 1
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab_bench/cbv_system_f.lean');eq(r.status,'partial-checked');eq(r.sources.length,80);eq(r.mapping.length,39);eq(r.programs.length,1);eq(r.rejected.length,40);eq(r.parts.length,1);eq(r.parts[0].status,'batch-checked')"
+          diff -u sample/Survey2143.thy build/survey/Survey2143.thy
       - name: Check type selection branches
         run: |
           mkdir -p build/typecases
