@@ -64,12 +64,24 @@ writeFileSync(full+'Named.lean',named)
 writeFileSync(full+'lines',[...cases.keys()].join(','))
 rmSync(full+'Replay.thy',{force:true})
 const report=execFileSync('lean',['--run','Bridge.lean','--survey',full+'Named.lean',full+'Replay.thy',full+'lines'],{encoding:'utf8'})
+// Compiler-generated auxiliaries have no source declaration in this fixture.
+// Pin the complete list separately so no extra declaration can disappear.
+const auxiliary=new Set([
+  'fixture117._proof_1','fixture125._proof_1','fixture95._proof_1',
+  'toLower_eq_of_not_isUpper._proof_1_8',
+  ...[2,3,4,5,7].map(i=>'toLower_eq_of_not_isUpper._simp_1_'+i),
+  'Char.isUpper.eq_1','Char.toLower.eq_1'
+])
 const seen=new Set()
 const expected=new Set(cases.values())
 const rejected=new Set([...holes].map(n=>cases.get(n)))
 let checked=0
 for(const line of report.split(/\r?\n/)){
   if(!line)continue
+  if(line.startsWith('UNMAPPED ')){
+    assert.ok(auxiliary.delete(line.slice('UNMAPPED '.length)),line)
+    continue
+  }
   let match=line.match(/^SOURCE (\d+) (\S+)$/)
   if(match){
     assert.equal(cases.get(+match[1]),match[2])
@@ -91,6 +103,7 @@ for(const line of report.split(/\r?\n/)){
   }
   assert.doesNotMatch(line,/^(REJECT|PROGRAM|UNMAPPED|SOURCE|l\d+ )/)
 }
+assert.equal(auxiliary.size,0)
 assert.equal(seen.size,240)
 assert.equal(rejected.size,0)
 assert.equal(expected.size,0)
