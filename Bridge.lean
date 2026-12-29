@@ -5,6 +5,8 @@ open Lean
 
 namespace Bridge
 partial def ty (e : Expr) : Except String String := do
+  if let .fvar ⟨.str (.num .anonymous arity) "finFiber"⟩ := e.getAppFn then
+    if e.getAppNumArgs == arity then return "'fiber"
   if e.isAppOfArity ``Sum 2 then
     return s!"({← ty e.appFn!.appArg!} + {← ty e.appArg!})"
   if e.isAppOfArity ``Prod 2 then
@@ -437,21 +439,58 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    -- Check equations in one fiber using arbitrary total extensions of
+    -- the branch functions. The codomain is shared across all indices.
+    if let .forallE _ dom cod _ := a then
+      let arity := if dom.isAppOfArity ``Fin 1 && cod.isSort && cod != mkSort .zero then 1
+        else if dom.isConstOf ``Nat && cod.isForall && cod.bindingDomain!.isAppOfArity ``Fin 1 &&
+            cod.bindingBody!.isSort && cod.bindingBody! != mkSort .zero then 2 else 0
+      if arity != 0 then
+        let marker := mkFVar ⟨.str (.num .anonymous arity) "finFiber"⟩
+        let inner := (b.instantiate1 marker).liftLooseBVars 0 1
+        let inner := inner.replace fun e => if e.isApp && e.getAppFn.isLambda then some e.headBeta else none
+        let inner := inner.replace fun e =>
+          if e.isLambda && arity == 1 && e.bindingBody! == mkApp marker (mkBVar 0) then some marker
+          else if e.isLambda && arity == 2 && e.bindingBody!.isLambda &&
+              e.bindingBody!.bindingBody! == mkApp2 marker (mkBVar 1) (mkBVar 0) then some marker
+          else none
+        let mut goal := inner
+        while goal.isForall do
+          let mut branch := goal.bindingDomain!
+          if (branch.find? (· == marker)).isSome then
+            while branch.isForall do
+              let arg := branch.bindingDomain!
+              unless arg.isConstOf ``Nat || arg.isAppOfArity ``Fin 1 ||
+                  (arg.getAppFn == marker && arg.getAppNumArgs == arity) do
+                throw "unsupported indexed argument"
+              branch := branch.bindingBody!
+            unless branch.getAppFn == marker && branch.getAppNumArgs == arity do
+              throw "unsupported indexed premise"
+          goal := goal.bindingBody!
+        unless goal.isAppOfArity ``Eq 3 && goal.getAppArgs[0]!.getAppFn == marker &&
+            [``Fin.cases, ``Fin.lastCases, ``Fin.addCases, ``Fin.induction, ``Fin.reverseInduction,
+              ``Fin.succRecOn].contains (goal.appFn!.appArg!.getAppFn.constName?.getD .anonymous) do
+          throw "unsupported indexed motive"
+        let erased := inner.replace fun e =>
+          if e.getAppFn == marker && e.getAppNumArgs == arity then
+            some (mkFVar ⟨.str (.num .anonymous 0) "finFiber"⟩)
+          else none
+        return ← emit erased (none :: ctx)
     if a == mkSort .zero && (b.find? (·.isAppOf ``dite)).isSome then
       let i := ctx.length
       let tag := mkFVar ⟨.str (.num .anonymous i) "propParam"⟩
       let inner ← emit ((b.instantiate1 tag).liftLooseBVars 0 1) (none :: ctx)
       return s!"(\\<forall>x{i}::bool. {inner})"
     if let .forallE _ premise dst _ := a then
-      if proofDomain premise && dst.isAppOfArity ``List 1 && !dst.hasLooseBVar 0 then
-        -- A function from a proof to a list is one list when the premise
+      if proofDomain premise && (dst.isAppOfArity ``List 1 || dst.isAppOfArity ``Fin 1) && !dst.hasLooseBVar 0 then
+        -- A function from a proof has one value when the premise
         -- holds. Use a unique unused representative otherwise.
         let i := ctx.length
         let x := s!"choice{i}"
         let (kind,g) ← domainGuard (fun v c => emit v c) (dst.lowerLooseBVars 1 1) x ctx
         let pred ← emit premise ctx
         let guard' := s!"(if {pred} then {g.getD "True"} else {x} = undefined)"
-        let tag := mkFVar ⟨.str (.num .anonymous i) "proofList"⟩
+        let tag := mkFVar ⟨.str (.num .anonymous i) "proofValue"⟩
         let inner ← emit ((b.instantiate1 tag).liftLooseBVars 0 1) (none :: ctx)
         return s!"(\\<forall>{x}::{kind}. {guard'} \\<longrightarrow> {inner})"
     if a.isAppOfArity ``Decidable 1 then return ← emit b (none :: ctx)
@@ -551,7 +590,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
     if let .fvar ⟨.str (.num .anonymous i) "propParam"⟩ := e then return s!"x{i}"
-    if let .app (.fvar ⟨.str (.num .anonymous i) "proofList"⟩) _ := e then
+    if let .app (.fvar ⟨.str (.num .anonymous i) "proofValue"⟩) _ := e then
       return s!"choice{i}"
     if let .fvar ⟨.str (.num (.num .anonymous i) count) "ctorIndex"⟩ := e.getAppFn then
       let args := e.getAppArgs
@@ -576,6 +615,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     -- renderer, including its guards for potentially empty source types.
     let eta := fun (domain : Expr) =>
       mkLambda .anonymous .default domain (mkApp (e.liftLooseBVars 0 1) (mkBVar 0))
+    if e.isAppOfArity ``Fin.cast 3 || e.isAppOfArity ``Fin.castLE 3 ||
+        e.isAppOfArity ``Fin.castAdd 2 || e.isAppOfArity ``Fin.natAdd 2 then
+      return ← emit (eta (mkApp (mkConst ``Fin) e.getAppArgs[0]!)) ctx
     if e.isAppOfArity ``id 1 || e.isAppOfArity ``Option.some 1 ||
         e.isAppOfArity ``List.cons 1 then
       return ← emit (eta e.appArg!) ctx
@@ -625,10 +667,38 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if let some test := g then return s!"(\\<exists>{x}::{t}. {test} \\<and> {out})"
       return s!"(\\<exists>{x}::{t}. {out})"
     if e.isAppOfArity ``Fin.mk 3 then return ← emit e.appFn!.appArg! ctx
+    if let [n,m,z,f,i] := e.getAppArgs.toList then
+      if m == mkFVar ⟨.str (.num .anonymous 1) "finFiber"⟩ then
+        let x ← emit i ctx
+        let base ← emit z ctx
+        let step ← emit f ctx
+        if e.isAppOf ``Fin.cases then
+          return s!"(case {x} of 0 \\<Rightarrow> {base} | Suc j \\<Rightarrow> {step} j)"
+        if e.isAppOf ``Fin.lastCases then
+          return s!"(if {x} = {← emit n ctx} then {base} else {step} {x})"
+        if e.isAppOf ``Fin.induction then return s!"(rec_nat {base} {step} {x})"
+        if e.isAppOf ``Fin.reverseInduction then
+          let k ← emit n ctx
+          return s!"(rec_nat {base} (\\<lambda>j. {step} ({k} - Suc j)) ({k} - {x}))"
+    if e.isAppOfArity ``Fin.addCases 6 then
+      let args := e.getAppArgs
+      if args[2]! == mkFVar ⟨.str (.num .anonymous 1) "finFiber"⟩ then
+        let m ← emit args[0]! ctx
+        let x ← emit args[5]! ctx
+        return s!"(if {x} < {m} then {← emit args[3]! ctx} {x} else {← emit args[4]! ctx} ({x} - {m}))"
+    if e.isAppOfArity ``Fin.succRecOn 5 then
+      let args := e.getAppArgs
+      if args[2]! == mkFVar ⟨.str (.num .anonymous 2) "finFiber"⟩ then
+        let z ← emit args[3]! ctx
+        let f ← emit args[4]! ctx
+        return s!"(rec_nat (\\<lambda>k. {z} (k - 1)) (\\<lambda>j prev k. {f} (k - 1) j (prev (k - 1))) {← emit args[1]! ctx} {← emit args[0]! ctx})"
     if e.isAppOfArity ``Fin.succ 2 then return s!"(Suc {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Subtype.val 3 then return ← emit e.appArg! ctx
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
+    if e.isAppOfArity ``optParam 2 then return ← emit e.appFn!.appArg! ctx
+    if e.isAppOfArity ``Nonempty 1 && e.appArg!.isAppOfArity ``Fin 1 then
+      return s!"((0::nat) < {← emit e.appArg!.appArg! ctx})"
     if e.isAppOfArity ``Nonempty 1 || e.isAppOfArity ``Option.choice 1 then
       let some (domain,t) := carrier? e.appArg! | throw "unsupported choice carrier"
       let empty := "(" ++ domain ++ " = {})"
@@ -782,6 +852,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Fin.castSucc then return ← emit x ctx
     if let [n,a,b] := e.getAppArgs.toList then
       if fn == ``Fin.ofNat then return s!"({← emit b ctx} mod {← emit n ctx})"
+      if fn == ``Fin.modn then return s!"({← emit a ctx} mod {← emit b ctx})"
       if fn == ``Fin.castAdd then return ← emit b ctx
       if fn == ``Fin.addNat || fn == ``Fin.natAdd then return s!"({← emit a ctx} + {← emit b ctx})"
       if fn == ``Fin.pred then return s!"({← emit a ctx} - 1)"
@@ -2330,7 +2401,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else rules
         String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if counts then
+        if prop.contains "(rec_nat " && prop.contains " - Suc j" then
+          "  proof -\n    have d: \"i < (n::nat) \\<Longrightarrow> n-i = Suc (n-Suc i)\" for i n by presburger\n    show ?thesis by (intro allI impI; (subst d, assumption)?; simp)\n  qed"
+        else if counts then
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
         else if prop.contains "(bridge_assoc " || prop.contains "(bridge_comm " ||
             prop.contains "(bridge_idem " || prop.contains "(bridge_unit " then
@@ -2410,7 +2483,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains " of None " && prop.contains "\\<longrightarrow>" then
+          if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
+            "  by ((simp only: mod_mult_left_eq mod_mult_right_eq mult.assoc; simp; fail) | (" ++ standard ++ "))"
+          else if prop.contains " of None " && prop.contains "\\<longrightarrow>" then
             "  by ((auto split: option.splits if_splits; fail) | (" ++ standard ++ "))"
           else if (prop.splitOn " * ((2::int) ^ ").length >= 5 then
             "  by (((rule allI | rule impI)+; drule low_digits; (assumption | simp | blast); fail) | (" ++ standard ++ "))"
