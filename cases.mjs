@@ -22,7 +22,7 @@ function replay(dir,local,fixtures,expected){
   assert.deepEqual(entries.map(m=>m[2]),expected)
   entries.forEach((m,i)=>{
     assert.equal(+m[1],i)
-    assert.equal(m[3],(local==='Cases' && [9,12,14].includes(i) || m[2]==='zzWord')?'false':'true')
+    assert.equal(m[3],(local==='WordOps' || local==='Cases' && [9,12,14].includes(i) || m[2]==='zzWord')?'false':'true')
   })
   copyFileSync(local+'Reference.thy',dir+local+'Reference.thy')
   writeFileSync(dir+'ROOT','session Lean'+local+'Replay = HOL + theories '+local+'Reference\n')
@@ -30,6 +30,7 @@ function replay(dir,local,fixtures,expected){
     {stdio:'inherit',shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 }
 
+replay('build/wordops/','WordOps',[],Array.from({length:22},(_,i)=>'check'+String(i).padStart(2,'0')))
 const dir='build/cases/'
 replay(dir,'Cases',[
   ['269','e4cf1999df1a606586ccb80cc22d96ab5737a943'],
@@ -47,4 +48,4 @@ rmSync(dir+'Reject.thy',{force:true})
 const reject=spawnSync('lean',['--run','Bridge.lean',dir+'Reject.lean',dir+'Reject.thy'],{encoding:'utf8'})
 assert.ok(reject.status && !existsSync(dir+'Reject.thy'))
 assert.match(reject.stdout+reject.stderr,/forbidden axiom unverified/)
-console.log('PASS: 4 upstream and 24 local typed cases, 11 range proofs, unverified recursive base rejected')
+console.log('PASS: 4 upstream and 46 local typed cases, 11 range proofs, unverified recursive base rejected')

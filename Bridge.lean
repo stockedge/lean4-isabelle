@@ -656,6 +656,44 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
     if let [w] := as then
+      if fn == ``BitVec.ofBool then return s!"(if {← emit w ctx} then (1::nat) else 0)"
+      if fn == ``BitVec.intMin || fn == ``BitVec.intMax then
+        let n ← emit w ctx
+        let high := s!"((2::nat) ^ ({n} - 1))"
+        if fn == ``BitVec.intMin then return s!"({high} mod (2 ^ {n}))"
+        return s!"({high} - 1)"
+    if let [w,x] := as then
+      if fn == ``BitVec.twoPow then return s!"(((2::nat) ^ {← emit x ctx}) mod (2 ^ {← emit w ctx}))"
+      if fn == ``BitVec.ofNatClamp then return s!"(min {← emit x ctx} ((2::nat) ^ {← emit w ctx} - 1))"
+      if fn == ``BitVec.fill then return s!"(if {← emit x ctx} then (2::nat) ^ {← emit w ctx} - 1 else 0)"
+      if fn == ``BitVec.negOverflow then
+        let n ← emit w ctx
+        return s!"({signedBits n (← emit x ctx)} = - ((2::int) ^ ({n} - 1)))"
+    if let [w,x,y] := as then
+      if fn == ``BitVec.ofNatLT then return ← emit x ctx
+      if fn == ``BitVec.cons then
+        return s!"((if {← emit x ctx} then (2::nat) ^ {← emit w ctx} else 0) + {← emit y ctx})"
+      if fn == ``BitVec.concat || fn == ``BitVec.shiftConcat then
+        let z := s!"(2 * {← emit x ctx} + (if {← emit y ctx} then (1::nat) else 0))"
+        if fn == ``BitVec.concat then return z
+        return s!"({z} mod (2 ^ {← emit w ctx}))"
+      if fn == ``BitVec.usubOverflow then return s!"({← emit x ctx} < {← emit y ctx})"
+      if fn == ``BitVec.uaddOverflow || fn == ``BitVec.umulOverflow then
+        let op := if fn == ``BitVec.uaddOverflow then "+" else "*"
+        return s!"((2::nat) ^ {← emit w ctx} \\<le> {← emit x ctx} {op} {← emit y ctx})"
+      for (k,op) in [(``BitVec.saddOverflow,"+"),(``BitVec.ssubOverflow,"-"),(``BitVec.smulOverflow,"*")] do
+        if fn == k then
+          let n ← emit w ctx
+          let z := s!"({signedBits n (← emit x ctx)} {op} {signedBits n (← emit y ctx)})"
+          return s!"(let v = {z}; bound = (2::int) ^ ({n} - 1) in bound \\<le> v \\<or> v < - bound)"
+    if let [w,hi,lo,x] := as then
+      if fn == ``BitVec.extractLsb then
+        let start ← emit lo ctx
+        return s!"(({← emit x ctx} div (2 ^ {start})) mod (2 ^ ({← emit hi ctx} - {start} + 1)))"
+      if fn == ``BitVec.sshiftRight' then
+        let n ← emit w ctx
+        return bitsOfInt n s!"({signedBits n (← emit lo ctx)} div (2 ^ {← emit x ctx}))"
+    if let [w] := as then
       if fn == ``BitVec.allOnes then return s!"((2 ^ {← emit w ctx}::nat) - 1)"
     if let [_,_,_,_,inst,a,i,_] := as then
       if fn == ``GetElem.getElem && inst.isAppOfArity ``BitVec.instGetElemNatBoolLt 1 then
@@ -719,7 +757,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``BitVec.extractLsb' then
         return s!"(({← emit x ctx} div (2 ^ {← emit start ctx})) mod (2 ^ {← emit len ctx}))"
     if let [w,v,x] := as then
-      if fn == ``BitVec.setWidth || fn == ``BitVec.zeroExtend then
+      if [``BitVec.setWidth,``BitVec.zeroExtend,``BitVec.truncate].contains fn then
         return s!"({← emit x ctx} mod (2 ^ {← emit v ctx}))"
       if fn == ``BitVec.signExtend then
         return bitsOfInt (← emit v ctx) (signedBits (← emit w ctx) (← emit x ctx))
