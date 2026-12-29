@@ -645,6 +645,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           if let some k := x.appFn!.appArg!.rawNatLit? then
             if k ≤ 64 then return "([" ++ String.intercalate "," ((List.range k).map toString) ++ "]::nat list)"
         return s!"[0..<{← emit x ctx}]"
+      if fn == ``Nat.digitChar then return s!"(bridge_digit_char {← emit x ctx})"
       if fn == ``Char.val then return ← emit x ctx
       if fn == ``Int.negSucc then return s!"(- int (Suc {← emit x ctx}))"
       if [``Char.toLower,``Char.toUpper,``Char.isUpper,``Char.isLower,``Char.isAlpha,
@@ -1850,6 +1851,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if counts then
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
+        else if prop.contains "(bridge_digit_char " then
+          "  by (auto simp: bridge_digit_char_def split: if_splits; presburger)"
         else if portable || native?.isSome then
           "  by ((simp; fail) | auto)"
         else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
@@ -1973,6 +1976,12 @@ lemma bridge_append_acc [simp]:
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
+  if out.contains "(bridge_digit_char " then
+    -- Code points for '0'..'9', 'a'..'f', and '*' outside the hex range.
+    let digit := r#"definition bridge_digit_char :: "nat \<Rightarrow> nat" where
+  "bridge_digit_char n = (if n < 10 then n + 48 else if n < 16 then n + 87 else 42)"
+"#
+    out := out.replace "lemma l0:" (digit ++ "lemma l0:")
   if out.contains "rule bridge_zip_left" then
     let equations := r#"lemma bridge_zip_left:
   "zs = take (length ys) xs \<Longrightarrow>
