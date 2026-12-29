@@ -40,3 +40,19 @@ theorem list38 [BEq Nat] (a b : Nat) : [a].contains b = (b == a) := by cases h :
 theorem list39 [BEq Nat] (a b : Nat) : ([a] == [b]) = (a == b) := by simp
 theorem list40 : [1,2].map ((fun x : Nat => x + 3) ∘ (fun x => x * 2)) = [5,7] := by decide
 theorem list41 (f g : Nat → Nat) (x : Nat) : (f ∘ g) x = f (g x) := by rfl
+theorem list42 : (#[1,2].set 1 7).toList = [1,7] := by decide
+theorem list43 : (#[1,2].set! 1 7).toList = [1,7] := by decide
+theorem list44 : (#[1,2].set! 2 7).toList = [1,2] := by decide
+theorem list45 : [2,3,4].sum = 9 := by decide
+theorem list46 : List.insert 1 [2,1] = [2,1] := by decide
+theorem list47 : List.insert 3 [2,1] = [3,2,1] := by decide
+theorem list48 : (some 4).isSome = true := by decide
+theorem list49 : (none : Option Nat).isNone = true := by decide
+theorem list50 : (some 5).toList = [5] := by decide
+theorem list51 : (none : Option Nat).toArray.toList = [] := by decide
+theorem list52 : (some 6).get (by decide) = 6 := by decide
+theorem list53 : (some 4).or (some 5) = some 4 := by decide
+theorem list54 : (none : Option Nat).or (some 5) = some 5 := by decide
+theorem list55 : Option.all (fun x => x < 2) (none : Option Nat) = true := by decide
+theorem list56 : Option.any (fun x => x < 2) (some 3) = false := by decide
+theorem list57 : Option.map (fun x => x + 2) (some 3) = some 5 := by decide

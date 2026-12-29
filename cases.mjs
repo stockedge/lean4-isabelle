@@ -41,7 +41,7 @@ function replay(dir,local,fixtures,expected){
 }
 
 replay('build/rules/','Rules',[],Array.from({length:11},(_,i)=>'rule'+String(i).padStart(2,'0')))
-replay('build/listops/','ListOps',[],Array.from({length:42},(_,i)=>'list'+String(i).padStart(2,'0')))
+replay('build/listops/','ListOps',[],Array.from({length:58},(_,i)=>'list'+String(i).padStart(2,'0')))
 replay('build/wordops/','WordOps',[],Array.from({length:23},(_,i)=>'check'+String(i).padStart(2,'0')))
 const dir='build/cases/'
 replay(dir,'Cases',[
@@ -60,4 +60,4 @@ rmSync(dir+'Reject.thy',{force:true})
 const reject=spawnSync('lean',['--run','Bridge.lean',dir+'Reject.lean',dir+'Reject.thy'],{encoding:'utf8'})
 assert.ok(reject.status && !existsSync(dir+'Reject.thy'))
 assert.match(reject.stdout+reject.stderr,/forbidden axiom unverified/)
-console.log('PASS: 4 upstream and 100 local typed cases, 11 range proofs, unverified recursive base rejected')
+console.log('PASS: 4 upstream and 116 local typed cases, 11 range proofs, unverified recursive base rejected')

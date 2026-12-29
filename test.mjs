@@ -104,6 +104,8 @@ for (const [src,reason] of [
   ['local instance : Add Nat := ⟨fun _ _ => 0⟩\ntheorem overrideAdd (x : Nat) : x + x = 0 := rfl','unsupported expression'],
   ['local instance : Membership Nat (List Nat) := ⟨fun _ _ => True⟩\ntheorem overrideMem : 1 ∈ ([] : List Nat) := True.intro','unsupported expression'],
   ['axiom disguised._native.native_decide.ax_1 : False\ntheorem disguised : False := disguised._native.native_decide.ax_1','forbidden axiom'],
+  ['theorem customZero : @List.sum Nat instAddNat ⟨9⟩ [] = 9 := rfl','unsupported expression'],
+  ['theorem customPlus : @List.sum Nat ⟨fun _ _ => 4⟩ ⟨0⟩ [1] = 4 := rfl','unsupported expression'],
   ['def foo : Nat := 0','no named theorems']
 ]) {
   writeFileSync('build/Reject.lean',src+'\n')
@@ -112,4 +114,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 112 upstream examples, 132 local lemmas, 7 rejection tests, 244 reference statements and 1 mutation')
+console.log('PASS: 112 upstream examples, 132 local lemmas, 9 rejection tests, 244 reference statements and 1 mutation')

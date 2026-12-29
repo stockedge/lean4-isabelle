@@ -48,6 +48,22 @@ in
   val _ = check @{thm Replay.l39} @{prop "ALL cmp::nat => nat => bool. ALL a b::nat. list_all2 cmp [a] [b] = cmp a b"}
   val _ = check @{thm Replay.l40} @{prop "map (\<lambda>x::nat. x * 2 + 3) [1,2] = [5,7]"}
   val _ = check @{thm Replay.l41} @{prop "ALL f::(nat => nat). ALL g::(nat => nat). ALL x::nat. f (g x) = f (g x)"}
+  val _ = check @{thm Replay.l42} @{prop "list_update [1,2::nat] 1 7 = [1,7]"}
+  val _ = check @{thm Replay.l43} @{prop "list_update [1,2::nat] 1 7 = [1,7]"}
+  val _ = check @{thm Replay.l44} @{prop "list_update [1,2::nat] 2 7 = [1,2]"}
+  val _ = check @{thm Replay.l45} @{prop "sum_list [2,3,4::nat] = 9"}
+  val _ = check @{thm Replay.l46} @{prop "(if (1::nat) \<in> set [2,1] then [2,1] else 1 # [2,1]) = [2,1::nat]"}
+  val _ = check @{thm Replay.l47} @{prop "(if (3::nat) \<in> set [2,1] then [2,1] else 3 # [2,1]) = [3,2,1::nat]"}
+  val _ = check @{thm Replay.l48} @{prop "(Some (4::nat) \<noteq> None) = True"}
+  val _ = check @{thm Replay.l49} @{prop "((None::nat option) = None) = True"}
+  val _ = check @{thm Replay.l50} @{prop "(if Some (5::nat) = None then [] else [the (Some 5)]) = [5::nat]"}
+  val _ = check @{thm Replay.l51} @{prop "(if (None::nat option) = None then [] else [the None]) = ([]::nat list)"}
+  val _ = check @{thm Replay.l52} @{prop "the (Some (6::nat)) = 6"}
+  val _ = check @{thm Replay.l53} @{prop "(if Some (4::nat) = None then Some 5 else Some 4) = Some (4::nat)"}
+  val _ = check @{thm Replay.l54} @{prop "(if (None::nat option) = None then Some 5 else None) = Some (5::nat)"}
+  val _ = check @{thm Replay.l55} @{prop "(if (None::nat option) = None then True else (\<lambda>x::nat. x < 2) (the None)) = True"}
+  val _ = check @{thm Replay.l56} @{prop "(if Some (3::nat) = None then False else (\<lambda>x::nat. x < 2) (the (Some 3))) = False"}
+  val _ = check @{thm Replay.l57} @{prop "map_option (\<lambda>x::nat. x + 2) (Some 3) = Some 5"}
 end
 \<close>
 end

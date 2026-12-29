@@ -553,6 +553,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [_,xs] := as then
       for (k,op) in [(``List.flatten,"concat"),(``List.tail,"tl"),(``List.dropLast,"butlast")] do
         if fn == k then return s!"({op} {← emit xs ctx})"
+      if fn == ``Option.isSome then return s!"({← emit xs ctx} \\<noteq> None)"
+      if fn == ``Option.isNone then return s!"({← emit xs ctx} = None)"
+      if fn == ``Option.toList || fn == ``Option.toArray then
+        let o' ← emit xs ctx
+        return s!"(if {o'} = None then [] else [the {o'}])"
       if fn == ``List.isEmpty then return s!"({← emit xs ctx} = [])"
       if fn == ``List.tail? then
         let l ← emit xs ctx
@@ -566,6 +571,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let op := if fn == ``List.headD then "hd" else if fn == ``List.tailD then "tl" else "last"
         let l ← emit a ctx
         return s!"(if {l} = [] then {← emit b ctx} else {op} {l})"
+      if fn == ``Option.get then return s!"(the {← emit a ctx})"
+      if fn == ``Option.or then
+        let o' ← emit a ctx
+        return s!"(if {o'} = None then {← emit b ctx} else {o'})"
+      if fn == ``Option.any || fn == ``Option.all then
+        let o' ← emit b ctx
+        let fallback := if fn == ``Option.any then "False" else "True"
+        return s!"(if {o'} = None then {fallback} else {← emit a ctx} (the {o'}))"
       if fn == ``Option.getD then
         let o' ← emit a ctx
         return s!"(if {o'} = None then {← emit b ctx} else the {o'})"
@@ -589,6 +602,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let q := if fn == ``List.all then "\\<forall>" else "\\<exists>"
         return s!"({q}{v}\\<in>set {← emit a ctx}. {← emit b ctx} {v})"
     if let [t,a,b,c] := as then
+      if fn == ``Option.map then return s!"(map_option {← emit b ctx} {← emit c ctx})"
+      if fn == ``List.insert then
+        let mem := mkAppN (mkConst ``List.contains e.getAppFn.constLevels!) #[t,a,c,b]
+        let xs ← emit c ctx
+        return s!"(if {← emit mem ctx} then {xs} else {← emit b ctx} # {xs})"
+      if fn == ``List.sum && t.isConstOf ``Nat && a.isConstOf ``instAddNat &&
+          b.isAppOfArity ``Zero.ofOfNat0 2 && b.appArg!.isAppOfArity ``instOfNatNat 1 then
+        return s!"(sum_list {← emit c ctx})"
       if fn == ``List.contains || fn == ``List.elem then
         let (item,xs) := if fn == ``List.contains then (c,b) else (b,c)
         if standardBEq t a then return s!"({← emit item ctx} \\<in> set {← emit xs ctx})"
@@ -625,12 +646,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Vector.mk then return ← emit b ctx
       if fn == ``Array.map || fn == ``List.map then return s!"(map {← emit b ctx} {← emit c ctx})"
       if fn == ``Array.extract then return s!"(drop {← emit b ctx} (take {← emit c ctx} {← emit a ctx}))"
-      if fn == ``Array.setIfInBounds || fn == ``Array.modify then
+      if fn == ``Array.setIfInBounds || fn == ``Array.set! || fn == ``Array.modify then
         let xs ← emit a ctx
         let i ← emit b ctx
         let v ← emit c ctx
         let value := if fn == ``Array.modify then s!"({v} ({xs} ! {i}))" else v
         return s!"(list_update {xs} {i} {value})"
+    if let [_,xs,i,v,_] := as then
+      if fn == ``Array.set then return s!"(list_update {← emit xs ctx} {← emit i ctx} {← emit v ctx})"
     if let [_,_,_,f,xs] := as then
       if fn == ``Vector.map then return s!"(map {← emit f ctx} {← emit xs ctx})"
     if let [_,_,t,_,inst,inh,a,i] := as then

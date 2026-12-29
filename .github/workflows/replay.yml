@@ -74,6 +74,11 @@ jobs:
         run: |
           node survey.mjs upstream /grind_hom_sharing.lean
           node -e "const fs=require('fs'),eq=require('assert').strictEqual,r=JSON.parse(fs.readFileSync('build/survey/results.jsonl','utf8'));eq(r.file,'tests/elab/grind_hom_sharing.lean');eq(r.status,'batch-checked');eq(r.mapping.length,3);const src=fs.readFileSync('build/survey/'+r.theory+'.thy','utf8');eq(src.split('(let ').length-1,27)"
+      - name: Replay array updates with dependent Fin and Vector indices
+        run: |
+          node survey.mjs upstream /grind_array_set_chain.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_array_set_chain.lean');eq(r.status,'batch-checked');eq(r.sources.length,5);eq(r.mapping.length,5)"
+          diff -u sample/Survey954.thy build/survey/Survey954.thy
       - name: Replay Lean count monotonicity examples
         run: |
           node survey.mjs upstream /grind_countP.lean
@@ -92,6 +97,7 @@ jobs:
             build/listops/Replay.thy
             build/rules/Replay.thy
             build/survey/Survey1107.thy
+            build/survey/Survey954.thy
             build/survey/Survey998.thy
             build/history/Replay.thy
             build/indexed/Replay.thy
