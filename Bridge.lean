@@ -723,6 +723,29 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isConstOf ``Unit.unit || e.isConstOf ``PUnit.unit then return "()"
     if let [_,x] := e.getAppArgs.toList then
       if fn == ``id || fn == ``Id.run then return ← emit x ctx
+    -- The match compiler supplies the default branch after the scrutinee.
+    -- Lift each continuation past the new pattern variables before applying it.
+    if (fn == ``Option.rec || fn == ``Option.recOn || fn == ``Option.casesOn ||
+        (fn == ``List.rec && e.getAppNumArgs > 5)) && e.getAppNumArgs >= 5 then
+      let args := e.getAppArgs
+      let recOrder := fn == ``Option.rec || fn == ``List.rec
+      let target ← emit args[if recOrder then 4 else 2]! ctx
+      let more := args.extract 5 args.size
+      let base ← emit (mkAppN args[if recOrder then 2 else 3]! more).headBeta.headBeta ctx
+      let step := args[if recOrder then 3 else 4]!
+      let item := s!"item{ctx.length}"
+      if fn == ``List.rec then
+        let branch := (mkApp2 (step.liftLooseBVars 0 2) (mkBVar 1) (mkBVar 0)).headBeta
+        let .lam _ _ body _ := branch | throw "expected a list recursion binder"
+        if body.hasLooseBVar 0 then throw "recursive list continuation"
+        let applied := mkAppN (body.lowerLooseBVars 1 1) (more.map (·.liftLooseBVars 0 2))
+        let tail := s!"tail{ctx.length}"
+        let rhs ← emit applied.headBeta.headBeta (some tail :: some item :: ctx)
+        return s!"(case {target} of [] \\<Rightarrow> {base} | {item} # {tail} \\<Rightarrow> {rhs})"
+      let branch := mkApp (step.liftLooseBVars 0 1) (mkBVar 0)
+      let applied := mkAppN branch (more.map (·.liftLooseBVars 0 1))
+      let rhs ← emit applied.headBeta.headBeta (some item :: ctx)
+      return s!"(case {target} of None \\<Rightarrow> {base} | Some {item} \\<Rightarrow> {rhs})"
     -- Sparse Boolean matches pass a continuation to the recursor result.
     -- Push every trailing application through both branches before emission.
     if fn == ``Bool.rec && e.getAppNumArgs >= 4 then
@@ -742,10 +765,6 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [_,_,x,z,f] := e.getAppArgs.toList then
       if fn == ``List.recOn then return s!"(rec_list {← emit z ctx} {← emit f ctx} {← emit x ctx})"
       if fn == ``List.rec then return s!"(rec_list {← emit x ctx} {← emit z ctx} {← emit f ctx})"
-      if fn == ``Option.casesOn then
-        let k := s!"item{ctx.length}"
-        let body := (mkApp (f.liftLooseBVars 0 1) (mkBVar 0)).headBeta
-        return s!"(case {← emit x ctx} of None \\<Rightarrow> {← emit z ctx} | Some {k} \\<Rightarrow> {← emit body (some k :: ctx)})"
       if fn == ``List.casesOn then
         let h := s!"item{ctx.length}"
         let t := s!"tail{ctx.length}"
@@ -1124,6 +1143,16 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let family := (mkApp (motive.liftLooseBVars 0 1) (mkBVar 0)).headBeta.headBeta
         unless family.hasLooseBVar 0 do
           return ← emit (mkAppN value rest.toArray).headBeta ctx
+        -- A named discriminant introduces a dependent equality premise.
+        -- Transport leaves the result unchanged when both the proof and
+        -- the transported index disappear from the result type.
+        if let .forallE _ premise result _ := family then
+          if premise.isAppOfArity ``Eq 3 && !rest.isEmpty then
+            let kind := result.headBeta.headBeta
+            if !kind.hasLooseBVar 0 && !kind.hasLooseBVar 1 then
+              if let .lam _ _ rhs _ := value.headBeta then
+                unless rhs.hasLooseBVar 0 do
+                  return ← emit (mkAppN (rhs.lowerLooseBVars 1 1) rest.tail!.toArray).headBeta ctx
     if fn == ``dite || fn == ``ite then
       if let _ :: p :: _ :: a :: b :: rest := as then
         -- Match compilation can leave branch continuations partially applied.

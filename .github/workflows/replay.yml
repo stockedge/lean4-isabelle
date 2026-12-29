@@ -79,9 +79,9 @@ jobs:
           node survey.mjs upstream /grind_array_set_chain.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_array_set_chain.lean');eq(r.status,'batch-checked');eq(r.sources.length,5);eq(r.mapping.length,5)"
           diff -u sample/Survey954.thy build/survey/Survey954.thy
-      - name: Replay structural recursion with trailing arguments and sparse Boolean matches
+      - name: Replay structural recursion, sparse matches and named discriminants
         run: |
-          for case in 1020:2:73 def12:11:639 where1:2:2098; do
+          for case in 1020:2:73 def12:11:639 where1:2:2098 issue15640:5:1455 matchEqnsFromCongrEqns:10:1572; do
             IFS=: read -r src count theory <<< "$case"
             node survey.mjs upstream "/$src.lean"
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
@@ -184,6 +184,8 @@ jobs:
             build/survey/Survey658.thy
             build/survey/Survey903.thy
             build/survey/Survey999.thy
+            build/survey/Survey1455.thy
+            build/survey/Survey1572.thy
             build/survey/Survey1641.thy
             build/survey/Survey1075.thy
             build/survey/Survey940.thy
