@@ -389,6 +389,25 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let list := mkConst ``List [e.getAppFn.constLevels!.head!]
       let t := mkApp list e.getAppArgs[0]!
       return ← emit (eta (if e.isAppOfArity ``List.flatten 1 then mkApp list t else t)) ctx
+    if e.isAppOfArity ``Prod.map 6 || e.isAppOfArity ``Prod.swap 2 ||
+        e.isAppOfArity ``Prod.fst 2 || e.isAppOfArity ``Prod.snd 2 then
+      -- Prod.map orders parameters as source1, target1, source2, target2.
+      let second := if e.isAppOf ``Prod.map then 2 else 1
+      let lv := e.getAppFn.constLevels!
+      let args := e.getAppArgs
+      return ← emit (eta (mkApp2 (mkConst ``Prod [lv[0]!,lv[second]!]) args[0]! args[second]!)) ctx
+    if e.isAppOfArity ``Prod.swap 3 then
+      let pair ← emit e.appArg! ctx
+      return s!"((snd {pair}), (fst {pair}))"
+    if e.isAppOfArity ``Prod.map 7 then
+      let args := e.getAppArgs
+      let lv := e.getAppFn.constLevels!
+      let proj := fun name => mkApp3 (mkConst name [lv[0]!,lv[2]!]) args[0]! args[2]! args[6]!
+      let left ← emit (mkApp args[4]! (proj ``Prod.fst)).headBeta ctx
+      let right ← emit (mkApp args[5]! (proj ``Prod.snd)).headBeta ctx
+      return s!"({left}, {right})"
+    if (e.isAppOf ``Prod.fst || e.isAppOf ``Prod.snd) && e.getAppNumArgs > 3 then
+      return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Function.comp 5 then
       let args := e.getAppArgs
       let g := args[4]!.liftLooseBVars 0 1
@@ -421,6 +440,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if let some (r,k) := historyIndex? obj then return s!"({r} ! {k})"
     if e.isAppOfArity ``PProd.fst 3 then
       if let some (r,k) := historyIndex? e.appArg! then return s!"({r} ! {k})"
+    -- A product has one constructor. Substitute both projections into its
+    -- branch, keeping any arguments passed to the result of the match.
+    if fn == ``Prod.casesOn && e.getAppNumArgs >= 5 then
+      let args := e.getAppArgs
+      let levels := e.getAppFn.constLevels!.drop 1
+      let project := fun name => mkApp3 (mkConst name levels) args[0]! args[1]! args[3]!
+      let branch := mkApp2 args[4]! (project ``Prod.fst) (project ``Prod.snd)
+      return ← emit (mkAppN branch (args.extract 5 args.size)).headBeta.headBeta ctx
     if e.isAppOfArity ``Nat.casesOn 5 || e.isAppOfArity ``List.casesOn 6 then
       let table := e.appArg!
       unless (historyName? table).isSome do throw "unsupported case continuation"
@@ -1835,7 +1862,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     -- simplification can use membership of both the head and the tail.
     let proof := Id.run do
       unless rules?.isNone && proof.startsWith "  by " && prop.contains "(lists " &&
-          (prop.contains "(length (concat " || (prop.splitOn "(filter ").length >= 3 ||
+          (prop.contains "(length (concat " || ((prop.splitOn "(filter ").length >= 3 && !prop.contains "(length (filter ") ||
            (prop.contains "(butlast " && (prop.contains " @ " || prop.contains "(map ")) ||
            (prop.contains "(rev " && (prop.contains "(filter " || prop.contains "(map "))) do
         return proof

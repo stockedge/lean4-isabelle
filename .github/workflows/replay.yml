@@ -91,6 +91,8 @@ jobs:
         run: |
           node survey.mjs upstream /grind_countP.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_countP.lean');eq(r.status,'batch-checked');eq(r.mapping.length,2)"
+      - name: Replay product patterns and higher-order projections
+        run: node products.mjs upstream
       - name: Replay guarded list induction and folds
         run: node list-induction.mjs upstream
       - uses: actions/upload-artifact@v4
@@ -106,6 +108,7 @@ jobs:
             build/wordops/Replay.thy
             build/listops/Replay.thy
             build/list-induction/Replay.thy
+            build/products/Replay.thy
             build/rules/Replay.thy
             build/survey/Survey1107.thy
             build/survey/Survey954.thy

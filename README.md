@@ -120,6 +120,8 @@ node arithmetic-report.mjs arithmetic
 
 ### Focused list survey
 
+Run `node products.mjs upstream` to replay the eight theorems from `grind_prod.lean` and `grind_16168.lean` together with three local tests for function-valued projections and product maps. The script combines the sources into one module and checks the theorem names, proof modes and oracle checks before building the generated theory.
+
 Run `node list-induction.mjs upstream` with the pinned Lean checkout to regenerate and check 14 list theorems from `grind_list2.lean`. Six use induction with carrier hypotheses and eight use guarded folds. Isabelle proves that each fold step preserves the accumulator carrier before removing its guards. These are HOL reproving tests. They overlap the full survey and do not measure Lean proof-term replay.
 
 [Run 52561499683](https://github.com/stockedge/lean4-isabelle/actions/runs/52561499683) at 2091dc7 generated all 366 source statements in `tests/elab_bench/grind_list2.lean`. Isabelle checked 270. All 217 previously checked names remained checked and another 53 passed. The other 96 statements lack a confirmed proof. Generation alone does not count as successful verification. [Per-statement results](list-coverage.json) give source lines and theory names. This remains a partial file and is separate from the full survey below.
