@@ -40,3 +40,4 @@ jobs:
             build/Replay.thy
             build/fins/Replay.thy
             build/bv/Replay.thy
+            build/simprocs/Replay.thy

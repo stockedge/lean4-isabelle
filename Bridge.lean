@@ -312,11 +312,40 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if [``String.toList,``String.ofList,``Char.toNat].contains fn then return ← emit x ctx
       if fn == ``String.length then return s!"(length {← emit x ctx})"
       if fn == ``String.isEmpty then return s!"({← emit x ctx} = [])"
+      if fn == ``String.singleton then return s!"[{← emit x ctx}]"
+      if fn == ``Char.val then return ← emit x ctx
+      if fn == ``Int.negSucc then return s!"(- int (Suc {← emit x ctx}))"
+      if [``Char.toLower,``Char.toUpper,``Char.isUpper,``Char.isLower,``Char.isAlpha,
+          ``Char.isAlphanum,``Char.isDigit,``Char.isWhitespace].contains fn then
+        let c ← emit x ctx
+        let upper := s!"(65 \\<le> {c} \\<and> {c} \\<le> 90)"
+        let lower := s!"(97 \\<le> {c} \\<and> {c} \\<le> 122)"
+        let digit := s!"(48 \\<le> {c} \\<and> {c} \\<le> 57)"
+        if fn == ``Char.toLower then return s!"(if {upper} then {c} + 32 else {c})"
+        if fn == ``Char.toUpper then return s!"(if {lower} then {c} - 32 else {c})"
+        if fn == ``Char.isUpper then return upper
+        if fn == ``Char.isLower then return lower
+        if fn == ``Char.isAlpha then return s!"({upper} \\<or> {lower})"
+        if fn == ``Char.isDigit then return digit
+        if fn == ``Char.isAlphanum then return s!"({upper} \\<or> {lower} \\<or> {digit})"
+        return s!"({c} = 32 \\<or> {c} = 9 \\<or> {c} = 13 \\<or> {c} = 10)"
       if fn == ``Char.ofNat then
         if let some n := x.rawNatLit? then return s!"({(Char.ofNat n).toNat}::nat)"
         let n ← emit x ctx
         return s!"(if {n} \\<in> {scalarSet} then {n} else 0)"
     if let [x,y] := as then
+      if fn == ``Nat.gcd then return s!"(gcd {← emit x ctx} {← emit y ctx})"
+      if fn == ``Char.ofNatAux then return ← emit x ctx
+      if fn == ``Inhabited.default && x.isConstOf ``Char && y.isConstOf ``Char.instInhabited then
+        return "(65::nat)"
+      if fn == ``Int.bdiv || fn == ``Int.bmod then
+        let a ← emit x ctx
+        let m := s!"(int {← emit y ctx})"
+        let r := s!"({a} mod {m})"
+        let q := s!"({a} div {m})"
+        let low := s!"({r} < ({m} + 1) div 2)"
+        if fn == ``Int.bdiv then return s!"(if {m} = 0 then 0 else if {low} then {q} else {q} + 1)"
+        return s!"(if {low} then {r} else {r} - {m})"
       if fn == ``String.push then return s!"({← emit x ctx} @ [{← emit y ctx}])"
       if fn == ``String.append then return s!"({← emit x ctx} @ {← emit y ctx})"
     if let [t,u,v,inst,x,y] := as then
@@ -345,6 +374,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         return s!"(list_update {xs} {i} {value})"
     if let [_,_,_,f,xs] := as then
       if fn == ``Vector.map then return s!"(map {← emit f ctx} {← emit xs ctx})"
+    if let [_,_,t,_,inst,inh,a,i] := as then
+      if fn == ``GetElem?.getElem! && t.isConstOf ``Nat && inh.isConstOf ``instInhabitedNat &&
+          (inst.isAppOfArity ``Array.instGetElem?NatLtSize 1 || inst.isAppOfArity ``List.instGetElem?NatLtLength 1) then
+        let xs ← emit a ctx
+        let index ← emit i ctx
+        return s!"(if {index} < length {xs} then {xs} ! {index} else (0::nat))"
     if let [_,_,_,_,inst,a,i,_] := as then
       if fn == ``GetElem.getElem && (inst.isAppOfArity ``Array.instGetElemNatLtSize 1 ||
           inst.isAppOfArity ``List.instGetElemNatLtLength 1) then return s!"({← emit a ctx} ! {← emit i ctx})"
@@ -409,13 +444,25 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           p.appArg!.appArg!.isAppOfArity ``Std.LinearOrderPackage.toLinearPreorderPackage 2 &&
           ((t.isAppOfArity ``Fin 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``Fin.instLinearOrderPackage 1) ||
            (t.isAppOfArity ``BitVec 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``BitVec.instLinearOrderPackage 1) ||
-          [( ``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
+          [(``UInt8,``instLinearOrderPackageUInt8), (``UInt16,``instLinearOrderPackageUInt16),
+           (``UInt32,``instLinearOrderPackageUInt32), (``UInt64,``instLinearOrderPackageUInt64),
+           (``USize,``instLinearOrderPackageUSize), (``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
            (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
              t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base)) then
         return s!"({← emit a ctx} = {← emit b ctx})"
       if fn == ``BEq.beq && t.isConstOf ``Nat && p.isAppOfArity ``instBEqOfDecidableEq 2 &&
           p.appArg!.isConstOf ``instDecidableEqNat then return s!"({← emit a ctx} = {← emit b ctx})"
     if let [t,n,inst] := as then
+      if fn == ``List.replicate then
+        let mut count ← emit n ctx
+        if n.isAppOfArity ``OfNat.ofNat 3 then
+          if let some k := n.appFn!.appArg!.rawNatLit? then
+            if k ≤ 64 then
+              count := "0"
+              for _ in [:k] do count := s!"(Suc {count})"
+        return s!"(replicate {count} {← emit inst ctx})"
+      if fn == ``ToString.toString && t.isConstOf ``Char && n.isConstOf ``instToStringChar then
+        return s!"[{← emit inst ctx}]"
       if fn == ``Prod.fst then return s!"(fst {← emit inst ctx})"
       if fn == ``Prod.snd then return s!"(snd {← emit inst ctx})"
       if fn == ``OfNat.ofNat && t.isAppOfArity ``Fin 1 && inst.isAppOfArity ``Fin.instOfNat 3 then
@@ -588,7 +635,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           return s!"(({m} - {← emit x ctx}) mod {m})"
       if fn == ``Neg.neg && t.isConstOf ``Int && inst.isConstOf ``Int.instNegInt then
         return s!"(- {← emit x ctx})"
-      if fn == ``Nat.cast && t.isConstOf ``Int && inst.isConstOf ``instNatCastInt then
+      if (fn == ``Nat.cast || fn == ``NatCast.natCast) && t.isConstOf ``Int && inst.isConstOf ``instNatCastInt then
         return s!"(int {← emit x ctx})"
     if let [t,n,inst] := as then
       if fn == ``OfNat.ofNat && t.consumeMData.isConstOf ``Int && inst.getAppFn.isConstOf ``instOfNat then
@@ -958,7 +1005,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       else prop
     let rules? := if portable || native?.isSome then none else steps value
     let proof := match rules? with
-      | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
+      | some rules =>
+        let rules := if prop.contains "(gcd " then
+            rules.map (fun r => if r == "rule refl | simp" then "rule refl | simp add: gcd_non_0_nat" else r)
+          else rules
+        String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
         if portable || native?.isSome then
           "  by ((simp; fail) | auto)"
