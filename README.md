@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52545695525) passed 443 translated statement checks (244 main, 26 Fin, 53 BitVec, 28 cases/recursion, 23 word operations, 58 list, array, option and composition checks and 11 proof-rule checks), eleven additional typed range obligations, ten rejection cases, a mutation test and two additional let-sharing proofs from issue 15938.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52547630378) passed 443 translated statement checks (244 main, 26 Fin, 53 BitVec, 28 cases/recursion, 23 word operations, 58 list, array, option and composition checks and 11 proof-rule checks), eleven additional typed range obligations, ten rejection cases, a mutation test and two additional let-sharing proofs from issue 15938.
 * [Rules.lean](Rules.lean) covers natural-number order, associativity, both directions of logical equivalence and a nested transitivity derivation. The test checks the ordered HOL rule applications in the generated theory. Isabelle checks each proof and compares its typed statement with [RulesReference.thy](RulesReference.thy). The translator still uses HOL assumption matching or simplification to discharge leaves, so these checks do not establish exact preservation of the Lean proof term.
 * [Widened machine integer replay](sample/Survey1107.thy) checked all three examples in [grind_hom_sharing.lean](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/grind_hom_sharing.lean) in the same regression run. Keeping all 27 local bindings reduced the generated theory from 33,220 to 3,044 bytes relative to the measured survey. Isabelle proves the repeated-doubling simplification and checks each resulting theorem for oracle dependencies. This focused result is separate from the survey totals.
 * [Array update replay](sample/Survey954.thy) checked all five [upstream array update chains](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/grind_array_set_chain.lean), including function arguments indexed by the length of an updated array. Run `node survey.mjs upstream /grind_array_set_chain.lean` after inventory generation. Array.set! follows the logical setIfInBounds definition, including unchanged arrays for out-of-range updates. The regression also rejects natural list sums with custom addition or zero.
@@ -116,6 +116,18 @@ Use `gh workflow run survey.yml -f scope=arithmetic` for the four numbered `test
 ```sh
 gh run download 52542491537 -D arithmetic
 node arithmetic-report.mjs arithmetic
+```
+
+### Focused list survey
+
+[Run 52547638720](https://github.com/stockedge/lean4-isabelle/actions/runs/52547638720) at 6f251f8 checked 217 of 366 source statements in `tests/elab_bench/grind_list2.lean`. All 145 previously checked names remained checked. Another 72 passed. Of the remaining 149 statements, 44 were unsupported and 105 generated a theory without a confirmed proof. [Per-statement results](list-coverage.json) give source lines and theory names. This remains a partial file and is separate from the full survey below.
+
+The following comparison checks source coverage, exact partition contents, dependency checks and successful mappings. It returns exit code 1 for incomplete coverage after writing the report.
+
+```sh
+gh run download 52547638720 -D current-lists
+gh run download 52522502659 -D previous-lists
+node list-report.mjs current-lists previous-lists
 ```
 
 ### Measured baseline
