@@ -87,6 +87,13 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay inherited and abstract orders
+        run: |
+          node survey.mjs upstream /grind_11745
+          node -e "const rows=require('fs').readFileSync('build/survey/results.jsonl','utf8').trim().split('\n').map(JSON.parse);const eq=require('assert').strictEqual;eq(rows.length,2);for(const [file,n] of [['grind_11745',4],['grind_11745_extra',13]]){const r=rows.find(x=>x.file==='tests/elab/'+file+'.lean');eq(r.status,'batch-checked');eq(r.sources.length,n);eq(r.mapping.length,n)}"
+          diff -u sample/Survey872.thy build/survey/Survey872.thy
+          diff -u sample/Survey873.thy build/survey/Survey873.thy
+          node orders.mjs upstream
       - name: Replay finite and modular powers
         run: |
           for case in grind_pow_identity:7:1268 lean_nat_powmod:20:1512; do
@@ -144,6 +151,9 @@ jobs:
             build/slices/SliceReference.thy
             build/range-results.jsonl
             build/survey/Survey1693*.thy
+            build/orders/Replay.thy
+            build/survey/Survey872.thy
+            build/survey/Survey873.thy
             build/survey/Survey1268.thy
             build/survey/Survey1512.thy
             build/survey/Survey1837*.thy

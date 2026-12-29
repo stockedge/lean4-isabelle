@@ -391,6 +391,34 @@ def sliceView (e : Expr) (render : Expr → Except String String)
   else throw "nonstandard slice iterator"
   sliceSequence xs render shapeOnly
 
+def orderName? (e : Expr) : Option String := do
+  let .fvar ⟨.str (.num .anonymous i) kind⟩ := e | none
+  guard (kind == "ordLE" || kind == "ordLT")
+  return s!"{kind}{i}"
+
+def orderLaw (e : Expr) (render : Expr → List (Option String) → Except String String)
+    (ctx : List (Option String)) : Except String String := do
+  let cls := e.getAppFn.constName!
+  let some le := orderName? e.appArg! | throw "unsupported order dictionary"
+  let t := e.getAppArgs[0]!
+  let bind := fun (v : String) => do
+    let (kind,g) ← domainGuard render t v ctx
+    let test := g.map (fun p => p ++ " \\<longrightarrow> ") |>.getD ""
+    pure s!"\\<forall>{v}::{kind}. {test}"
+  let one ← bind "oa"
+  let two := one ++ "(" ++ (← bind "ob")
+  if cls == ``Std.LawfulOrderLT then
+    let some lt := orderName? e.appFn!.appArg! | throw "unsupported strict order dictionary"
+    return s!"({two}({lt} oa ob \\<longleftrightarrow> {le} oa ob \\<and> \\<not> {le} ob oa)))"
+  let three := two ++ "(" ++ (← bind "oc")
+  let mut laws := [s!"({one}{le} oa oa)",
+    s!"({three}{le} oa ob \\<longrightarrow> {le} ob oc \\<longrightarrow> {le} oa oc)))"]
+  if cls == ``Std.IsPartialOrder || cls == ``Std.IsLinearOrder then
+    laws := laws ++ [s!"({two}{le} oa ob \\<longrightarrow> {le} ob oa \\<longrightarrow> oa = ob))"]
+  if cls == ``Std.IsLinearPreorder || cls == ``Std.IsLinearOrder then
+    laws := laws ++ [s!"({two}{le} oa ob \\<or> {le} ob oa))"]
+  return "(" ++ String.intercalate " \\<and> " laws ++ ")"
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -426,6 +454,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         | none => inner
         | some test => s!"{test} \\<longrightarrow> {inner}"
       return s!"(\\<forall>{x}::{kind}. {body})"
+    if a.isAppOfArity ``LE 1 || a.isAppOfArity ``LT 1 then
+      let i := ctx.length
+      let (kind,_) ← domainGuard (fun v c => emit v c) a.appArg! "oa" ctx
+      let op := if a.isAppOf ``LE then "ordLE" else "ordLT"
+      let marker := mkFVar ⟨.str (.num .anonymous i) op⟩
+      let body := (b.instantiate1 marker).liftLooseBVars 0 1
+      return s!"(\\<forall>{op}{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if a.isAppOfArity ``LawfulBEq 2 then
       if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := a.appArg! then
         -- The law may follow premises that already mention the comparator.
@@ -706,6 +741,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if t.isSort && !body.hasLooseBVar 0 then
           let seq ← sliceView e.appArg! (fun x => emit x ctx) true
           return s!"(replicate (length {seq}) {← emit body (none :: ctx)})"
+    if e.isAppOfArity ``Std.LawfulOrderLT 3 ||
+        (e.getAppNumArgs == 2 && [``Std.IsPreorder,``Std.IsPartialOrder,``Std.IsLinearPreorder,``Std.IsLinearOrder].contains fn) then
+      return ← orderLaw e (fun v c => emit v c) ctx
     if let some result ← renderRange? e (fun x => emit x ctx) then return result
     if e.isConstOf ``System.Platform.numBits then return s!"({platformWidth}::nat)"
     if let .str owner op := fn then
@@ -1374,6 +1412,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,inst,a,b] := as then
+      if let some rel := orderName? inst then
+        if fn == ``LE.le || fn == ``LT.lt then return s!"({rel} {← emit a ctx} {← emit b ctx})"
+        if fn == ``GE.ge || fn == ``GT.gt then return s!"({rel} {← emit b ctx} {← emit a ctx})"
+      -- An explicit order dictionary may define a different relation.
+      -- Apply the stored function instead of assuming the built-in order.
+      if (fn == ``LE.le && inst.isAppOfArity ``LE.mk 2) ||
+          (fn == ``LT.lt && inst.isAppOfArity ``LT.mk 2) then
+        return ← emit (mkApp2 inst.appArg! a b).headBeta ctx
       if t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
         let (lt,le) := if t.isAppOfArity ``Fin 1 then (``instLTFin,``instLEFin)
           else (``instLTBitVec,``instLEBitVec)
@@ -1396,6 +1442,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Fin.val 2 then return ← emit e.appArg! ctx
     if let [a,b] := as then
       for (k,op) in [(``And,"\\<and>"),(``Or,"\\<or>"),(``Iff,"\\<longleftrightarrow>"),
+          (``Int.le,"\\<le>"),(``Int.lt,"<"),
           (``Nat.add,"+"),(``Nat.mul,"*"),(``Nat.sub,"-"),(``Nat.lt,"<"),(``Nat.le,"\\<le>")] do
         if fn == k then return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,a,b] := as then
@@ -1411,6 +1458,7 @@ partial def steps (e : Expr) : Option (List String) := do
   | .mdata _ body => steps body
   | .lam _ t body _ =>
     if t.isAppOfArity ``Decidable 1 || t.isAppOfArity ``BEq 1 then none
+    if t.isAppOfArity ``LE 1 || t.isAppOfArity ``LT 1 then none
     if carrierBinder t then
       -- Replace the type binder by the same marker shape used by emit.
       -- Only carrier recognition is needed here, never a printed set name.
@@ -1662,6 +1710,15 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
   for _ in [:12] do
     if let .ok result := renderTerm (ds.lower (lowerEnums env term)) then return result
     let next := term.replace fun e => do
+      -- Kernel projection reduction. Constructor parameters precede the
+      -- fields. Preserve applications when the field itself is a function.
+      if let .proj owner i obj := e.getAppFn then
+        let .const ctor _ := obj.getAppFn | none
+        let some (.ctorInfo c) := env.find? ctor | none
+        guard (!c.isUnsafe && c.induct == owner && i < c.numFields)
+        let fields := obj.getAppArgs
+        guard (fields.size == c.numParams + c.numFields)
+        return (mkAppN fields[c.numParams + i]! e.getAppArgs).headBeta
       let .const n levels := e.getAppFn | none
       -- Instantiate the kernel computation rule only on a visible constructor.
       -- Indices and the major premise are consumed, not passed to the minor.
@@ -2018,6 +2075,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if counts then
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
+        else if prop.contains "ordLE" || prop.contains "ordLT" then
+          "  by (intro allI impI; metis)"
         else if prop.contains "(bridge_powmod " then
           "  by simp"
         else if prop.contains "(bridge_digit_char " then
