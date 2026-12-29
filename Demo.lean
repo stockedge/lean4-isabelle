@@ -119,3 +119,9 @@ theorem mk (n : Nat) (h : 0 < n) : (⟨0,h⟩ : {i : Nat // i < n}).val = 0 := r
 theorem nested (n : Nat) (x : {a : {i : Nat // i < n} // 0 < a.val}) : 0 < x.val.val := x.property
 theorem witness (n : Nat) (x : {i : Nat // i < n}) : ∃ y : {i : Nat // i < n}, y = x := ⟨x,rfl⟩
 end zzzzzzzzzzzzzzzzzzzzz_subtype
+
+namespace zzzzzzzzzzzzzzzzzzzzz_typedPi
+theorem bound (f : (i : Nat) → Fin (i + 1)) (n : Nat) : (f n).val < n + 1 := (f n).isLt
+theorem empty (f g : Fin 0 → Nat) : f = g := by funext i; exact Fin.elim0 i
+theorem lam : (fun i : Fin 2 => i.val) = (fun i : Fin 2 => i.val) := rfl
+end zzzzzzzzzzzzzzzzzzzzz_typedPi

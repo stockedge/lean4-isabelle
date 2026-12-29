@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 const fixtures = {
   StringLit: ['4a8db835302f5da1b6e8e48a0a9f2b001402a4f0',2,'pkg/leanchecker/LeanCheckerTests'],
   '16108': ['de8aac5406f5db0a9d175cbd1d9c59a430829b34',3],
+  grind_fin_issues: ['7e84137e1f164634101a0b6d2b284670908f7f19',5],
   omega: ['25b3e90e699c1ea473d1f43f2155c141664f26f0',2],
   omega_examples: ['8e6603435eea9fac680c74d9a7359154c1879e8d',13],
   and_intros: ['27e7f469014161758f4b0034331828dff2d876cf',1],
@@ -21,15 +22,16 @@ for (const [name,[sha,count,dir='elab']] of Object.entries(fixtures)) {
     'https://raw.githubusercontent.com/leanprover/lean4/v4.37.1/tests/'+dir+'/'+name+'.lean'])
   const hash = createHash('sha1').update('blob '+raw.length+'\0').update(raw).digest('hex')
   if (hash !== sha) throw Error('unexpected source '+name)
-  // Run the two standalone subtype examples from the pinned omega suite.
-  if(name==='omega'){
-    const subset=raw.toString().split(/\r?\n/).slice(177,179).join('\n')
-    writeFileSync('build/omega-subtypes.lean',subset+'\n')
-    execFileSync('lean',['build/omega-subtypes.lean'],{stdio:'inherit'})
+  // Extract self-contained examples only after verifying the full file.
+  if(name==='omega' || name==='grind_fin_issues'){
+    const [start,end,suffix]=name==='omega'?[177,179,'subtypeOmega']:[16,32,'typedFin']
+    const subset=raw.toString().split(/\r?\n/).slice(start,end).join('\n')
+    writeFileSync('build/'+name+'-subset.lean',subset+'\n')
+    execFileSync('lean',['build/'+name+'-subset.lean'],{stdio:'inherit'})
     let i=0
-    const ns='zzzzzzzzzzzzzzzzzzzzz_subtypeOmega'
+    const ns='zzzzzzzzzzzzzzzzzzzzz_'+suffix
     input+='\nnamespace '+ns+'\n'+subset.replace(/^example\b/gm,()=> 'theorem t'+(++i))+'\nend '+ns+'\n'
-    if(i!==count)throw Error('omega subtype count mismatch')
+    if(i!==count)throw Error(name+' subset count mismatch')
     continue
   }
   writeFileSync('build/'+name+'.lean',raw)
@@ -49,7 +51,7 @@ writeFileSync('build/All.lean',input)
 writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==144) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==152) throw Error('missing lemmas')
 // Require guided cases to keep their introduction/elimination rules even
 // if fallback automation could also establish the statement.
 const generated = readFileSync(target,'utf8')
@@ -91,4 +93,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 40 upstream examples, 104 local lemmas, 5 rejection tests, 144 reference statements and 1 mutation')
+console.log('PASS: 45 upstream examples, 107 local lemmas, 5 rejection tests, 152 reference statements and 1 mutation')

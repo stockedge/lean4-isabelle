@@ -150,6 +150,15 @@ in
   val _ = check @{thm Replay.l141} @{prop "ALL n i::nat. i < n --> (EX j::nat. j < n & j = i)"}
   val _ = check @{thm Replay.l142} @{prop "ALL x::int. x < 0 & x > 0 --> False"}
   val _ = check @{thm Replay.l143} @{prop "ALL x y::int. x < y --> (ALL z::int. y <= z & z <= x --> False)"}
+  val _ = check @{thm Replay.l144} @{prop "ALL n a::nat. a < n --> (ALL b::nat. b < n --> a = b --> a = b)"}
+  val congr = @{prop "ALL n a::nat. a < n --> (ALL b::nat. b < n --> (ALL f::nat => nat. (ALL z. if z < n then True else f z = undefined) --> a = b --> f a = f b))"}
+  val _ = check @{thm Replay.l145} congr
+  val _ = check @{thm Replay.l146} congr
+  val _ = check @{thm Replay.l147} @{prop "ALL n a::nat. a < n --> (ALL f::nat => nat. (ALL z. if z < n+1 then True else f z = undefined) --> f (Suc a) = (if a+1 < n+1 then f (a+1) else 0))"}
+  val _ = check @{thm Replay.l148} @{prop "ALL n i::nat. i < n --> (ALL f::nat => nat. (ALL z. if z < n then True else f z = undefined) --> min i (n-1) < n --> f (min i (n-1)) = f i)"}
+  val _ = check @{thm Replay.l149} @{prop "ALL f::nat => nat. (ALL i. f i < i+1) --> (ALL n. f n < n+1)"}
+  val _ = check @{thm Replay.l150} @{prop "ALL f::nat => nat. (ALL i. if i < 0 then True else f i = undefined) --> (ALL g::nat => nat. (ALL i. if i < 0 then True else g i = undefined) --> f = g)"}
+  val _ = check @{thm Replay.l151} @{prop "(\<lambda>i::nat. if i < 2 then i else undefined) = (\<lambda>i::nat. if i < 2 then i else undefined)"}
 end
 \<close>
 end

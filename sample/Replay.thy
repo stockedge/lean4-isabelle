@@ -493,4 +493,21 @@ lemma l142: "(\<forall>x0::int. ((x0 < (0::int)) \<and> (x0 > (0::int))) \<longr
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l143: "(\<forall>x0::int. (\<forall>x1::int. ((x0 < x1) \<longrightarrow> (\<forall>x3::int. ((x1 \<le> x3) \<and> (x3 \<le> x0)) \<longrightarrow> False))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l144: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::nat. x2 < x0 \<longrightarrow> ((x1 = x2) \<longrightarrow> (x1 = x2)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l145: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::nat. x2 < x0 \<longrightarrow> (\<forall>x3::(nat \<Rightarrow> nat). (\<forall>z3_0::nat. (if z3_0 < x0 then True else (x3 z3_0) = undefined)) \<longrightarrow> ((x1 = x2) \<longrightarrow> ((x3 x1) = (x3 x2)))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l146: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::nat. x2 < x0 \<longrightarrow> (\<forall>x3::(nat \<Rightarrow> nat). (\<forall>z3_0::nat. (if z3_0 < x0 then True else (x3 z3_0) = undefined)) \<longrightarrow> ((x1 = x2) \<longrightarrow> ((x3 x1) = (x3 x2)))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l147: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::(nat \<Rightarrow> nat). (\<forall>z2_0::nat. (if z2_0 < (x0 + (1::nat)) then True else (x2 z2_0) = undefined)) \<longrightarrow> ((x2 (Suc x1)) = (if ((x1 + (1::nat)) < (x0 + (1::nat))) then (x2 (x1 + (1::nat))) else (0::nat))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l148: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::(nat \<Rightarrow> nat). (\<forall>z2_0::nat. (if z2_0 < x0 then True else (x2 z2_0) = undefined)) \<longrightarrow> (((min x1 (x0 - (1::nat))) < x0) \<longrightarrow> ((x2 (min x1 (x0 - (1::nat)))) = (x2 x1))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l149: "(\<forall>x0::(nat \<Rightarrow> nat). (\<forall>z0_0::nat. (x0 z0_0) < (z0_0 + (1::nat))) \<longrightarrow> (\<forall>x1::nat. ((x0 x1) < (x1 + (1::nat)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l150: "(\<forall>x0::(nat \<Rightarrow> nat). (\<forall>z0_0::nat. (if z0_0 < (0::nat) then True else (x0 z0_0) = undefined)) \<longrightarrow> (\<forall>x1::(nat \<Rightarrow> nat). (\<forall>z1_0::nat. (if z1_0 < (0::nat) then True else (x1 z1_0) = undefined)) \<longrightarrow> (x0 = x1)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l151: "((\<lambda>x0::nat. if x0 < (2::nat) then x0 else undefined) = (\<lambda>x0::nat. if x0 < (2::nat) then x0 else undefined))"
+  apply (rule refl | simp)
+  done
 end
