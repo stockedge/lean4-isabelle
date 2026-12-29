@@ -531,6 +531,35 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         return s!"({← emit x ctx} @ {← emit y ctx})"
     if e.isConstOf ``Nat.succ then return "Suc"
     if let [_,xs] := as then
+      for (k,op) in [(``List.flatten,"concat"),(``List.tail,"tl"),(``List.dropLast,"butlast")] do
+        if fn == k then return s!"({op} {← emit xs ctx})"
+      if fn == ``List.head? || fn == ``List.getLast? then
+        let op := if fn == ``List.head? then "hd" else "last"
+        let l ← emit xs ctx
+        return s!"(if {l} = [] then None else Some ({op} {l}))"
+    if let [_,a,b] := as then
+      if fn == ``List.head then return s!"(hd {← emit a ctx})"
+      if fn == ``List.getLast then return s!"(last {← emit a ctx})"
+      if fn == ``List.filter then return s!"(filter {← emit a ctx} {← emit b ctx})"
+      if fn == ``List.countP then return s!"(length (filter {← emit a ctx} {← emit b ctx}))"
+      if fn == ``List.findIdx then
+        let v := s!"item{ctx.length}"
+        return s!"(length (takeWhile (\\<lambda>{v}. \\<not> ({← emit a ctx} {v})) {← emit b ctx}))"
+      if fn == ``List.all || fn == ``List.any then
+        let v := s!"item{ctx.length}"
+        let q := if fn == ``List.all then "\\<forall>" else "\\<exists>"
+        return s!"({q}{v}\\<in>set {← emit a ctx}. {← emit b ctx} {v})"
+    if let [t,a,b,c] := as then
+      if fn == ``List.count && standardBEq t a then
+        return s!"(count_list {← emit c ctx} {← emit b ctx})"
+      if fn == ``List.set then return s!"({← emit a ctx}[{← emit b ctx} := {← emit c ctx}])"
+      if fn == ``List.flatMap then return s!"(concat (map {← emit b ctx} {← emit c ctx}))"
+      if fn == ``List.filterMap then
+        return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {← emit b ctx} {← emit c ctx})))"
+    if let [_,_,f,z,xs] := as then
+      if fn == ``List.foldl then return s!"(foldl {← emit f ctx} {← emit z ctx} {← emit xs ctx})"
+      if fn == ``List.foldr then return s!"(foldr {← emit f ctx} {← emit xs ctx} {← emit z ctx})"
+    if let [_,xs] := as then
       if [``List.toArray,``Array.toList,``Array.mk].contains fn then return ← emit xs ctx
       if fn == ``Array.size then return s!"(length {← emit xs ctx})"
       if fn == ``Array.reverse then return s!"(rev {← emit xs ctx})"
@@ -1205,6 +1234,23 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
     term := next
   renderTerm (ds.lower (lowerEnums env term))
 
+def filterLemmas : String :=
+  r#"lemma bridge_filter_le:
+  "(\<And>x. x \<in> set xs \<Longrightarrow> P x \<Longrightarrow> Q x) \<Longrightarrow> length (filter P xs) \<le> length (filter Q xs)"
+  by (induction xs) (auto split: if_splits)
+lemma bridge_filter_lt:
+  assumes mono: "\<And>x. x \<in> set xs \<Longrightarrow> P x \<Longrightarrow> Q x"
+      and witness: "y \<in> set xs" "\<not> P y" "Q y"
+  shows "length (filter P xs) < length (filter Q xs)"
+proof -
+  have "filter P (filter Q xs) = filter P xs"
+    by (simp only: filter_filter; rule filter_cong; auto intro: mono)
+  moreover have "length (filter P (filter Q xs)) < length (filter Q xs)"
+    by (rule length_filter_less[of y]) (use witness in auto)
+  ultimately show ?thesis by simp
+qed
+"#
+
 def zeroCountLemmas : String :=
   r#"definition bridge_log :: "nat \<Rightarrow> nat" where
   "bridge_log n = (LEAST k. n < 2 ^ Suc k)"
@@ -1432,6 +1478,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
         else if portable || native?.isSome then
           "  by ((simp; fail) | auto)"
+        else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
+          "  by ((intro allI impI; (rule bridge_filter_le | rule bridge_filter_lt); auto; fail) | auto)"
         else if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
@@ -1461,6 +1509,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       out := out ++ s!"lemma range_{count}_{j}: \"{goal}\"\nproof (intro allI)\n  fix {fixed}\n  show \"{bound}\" by (induction idx) (auto split: if_splits)\nqed\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if out.contains "rule bridge_filter_le" then
+    out := out.replace "lemma l0:" (filterLemmas ++ "lemma l0:")
   if out.contains "bridge_log " || out.contains "bridge_tz " then
     out := out.replace "lemma l0:" (zeroCountLemmas ++ "lemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")

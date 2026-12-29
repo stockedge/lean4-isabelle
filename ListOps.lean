@@ -1,0 +1,21 @@
+theorem list00 : [1,2,3].countP (fun x => x < 3) = 2 := by decide
+theorem list01 : [1,2,3].filter (fun x => x < 3) = [1,2] := by decide
+theorem list02 : [1,2,3].filterMap (fun x => if x = 2 then none else some x) = [1,3] := by decide
+theorem list03 : [1,2].flatMap (fun x => [x,0]) = [1,0,2,0] := by decide
+theorem list04 : [[1,2],[],[3]].flatten = [1,2,3] := by decide
+theorem list05 : [1,2,3].foldl (fun a x => a * 10 + x) 0 = 123 := by decide
+theorem list06 : [1,2,3].foldr (fun x a => a * 10 + x) 0 = 321 := by decide
+theorem list07 : [1,2].all (fun x => x < 3) = true := by decide
+theorem list08 : [1,2].any (fun x => x = 3) = false := by decide
+theorem list09 : [1,2,1].count 1 = 2 := by decide
+theorem list10 : [1,2,3].set 1 4 = [1,4,3] := by decide
+theorem list11 : [1,2].set 3 4 = [1,2] := by decide
+theorem list12 : [1,2].findIdx (fun x => x = 3) = 2 := by decide
+theorem list13 : [1,2].head (by decide) = 1 := by decide
+theorem list14 : [1,2].getLast (by decide) = 2 := by decide
+theorem list15 : [1,2].head? = some 1 := by decide
+theorem list16 : [1,2].getLast? = some 2 := by decide
+theorem list17 : [1,2].tail = [2] := by decide
+theorem list18 : [1,2].dropLast = [1] := by decide
+theorem list19 : ([] : List Nat).head? = none := by decide
+theorem list20 : ([] : List Nat).getLast? = none := by decide
