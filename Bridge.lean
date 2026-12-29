@@ -694,6 +694,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    -- PLift is a one-field wrapper. Retain the carrier guard of its field.
+    if a.isAppOfArity ``PLift 1 then
+      return ← emit (mkForall .anonymous .default a.appArg! b) ctx
     -- Check equations in one fiber using arbitrary total extensions of
     -- the branch functions. The codomain is shared across all indices.
     if let .forallE _ dom cod _ := a then
@@ -1161,6 +1164,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let wrapped := s!"((({k}::int) - {lo}) mod ({hi} - {lo} + 1) + {lo})"
         if fn == `Std.Time.Internal.Bounded.LE.toInt then return wrapped
         return s!"(nat {wrapped})"
+    if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 && e.getAppArgs[0]! == mkSort .zero &&
+        e.getAppArgs[1]!.isConstOf `Std.Internal.Order.instPartialOrderProp then
+      return s!"({← emit e.appFn!.appArg! ctx} \\<longrightarrow> {← emit e.appArg! ctx})"
+    if e.isAppOfArity ``PLift.down 2 || e.isAppOfArity ``PLift.up 2 then
+      return ← emit e.appArg! ctx
     if e.isAppOfArity ``String.map 2 then
       return s!"(map {← emit e.appFn!.appArg! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Rat.ceil 1 then return s!"(ceiling {← emit e.appArg! ctx})"
@@ -2405,6 +2413,19 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
         guard (fields.size == c.numParams + c.numFields)
         return (mkAppN fields[c.numParams + i]! e.getAppArgs).headBeta
       let .const n levels := e.getAppFn | none
+      -- A proposition with precisely the constructor (p : Prop) → p → C p
+      -- is logically equivalent to its parameter. Check the entire shape,
+      -- including the result, before removing the wrapper.
+      if let some (.inductInfo d) := env.constants.map₂.find? n then
+        guard (!d.isUnsafe && !d.isRec && d.numParams == 1 && d.numIndices == 0 &&
+          d.ctors.length == 1 && e.getAppNumArgs == 1 && levels.isEmpty &&
+          d.type.isForall && d.type.bindingDomain! == mkSort .zero && d.type.bindingBody! == mkSort .zero)
+        let some (.ctorInfo c) := env.find? d.ctors.head! | none
+        guard (!c.isUnsafe && c.numFields == 1 && c.numParams == 1 && c.type.isForall)
+        let field := c.type.bindingBody!
+        guard (field.isForall && field.bindingDomain! == mkBVar 0 &&
+          field.bindingBody! == mkApp (mkConst n) (mkBVar 1))
+        return e.appArg!
       -- Instantiate the kernel computation rule only on a visible constructor.
       -- Indices and the major premise are consumed, not passed to the minor.
       if let some (.recInfo r) := env.constants.map₂.find? n then
