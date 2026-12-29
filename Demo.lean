@@ -84,3 +84,13 @@ theorem zzzzzzzzzzzzzzz_g : min (4 : Nat) 2 = 2 := rfl
 theorem zzzzzzzzzzzzzzz_h : max (4 : Nat) 2 = 4 := rfl
 theorem zzzzzzzzzzzzzzzz_a (x : Int) : (x == x) = true := by simp
 theorem zzzzzzzzzzzzzzzz_b (x : Int) : decide (x < x) = false := by simp
+theorem zzzzzzzzzzzzzzzzzz_a : (128#8).toInt = -128 := rfl
+theorem zzzzzzzzzzzzzzzzzz_b : (0#0).msb = false := rfl
+theorem zzzzzzzzzzzzzzzzzz_c : (5#3).getLsbD 2 = true := rfl
+theorem zzzzzzzzzzzzzzzzzz_d : (5#3).getMsbD 3 = false := rfl
+theorem zzzzzzzzzzzzzzzzzz_e : (15#4).signExtend 8 = 255#8 := rfl
+theorem zzzzzzzzzzzzzzzzzz_f : (15#4).zeroExtend 8 = 15#8 := rfl
+theorem zzzzzzzzzzzzzzzzzz_g : (15#4).setWidth 2 = 3#2 := rfl
+theorem zzzzzzzzzzzzzzzzzz_h : (13#4).extractLsb' 1 2 = 2#2 := rfl
+theorem zzzzzzzzzzzzzzzzzz_i : BitVec.ofInt 4 (-2) = 14#4 := rfl
+theorem zzzzzzzzzzzzzzzzzz_j (w : Nat) (v : BitVec w) : BitVec.ofFin v.toFin = v := rfl

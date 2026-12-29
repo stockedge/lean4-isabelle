@@ -381,4 +381,37 @@ lemma l103: "(((6::rat) / (2::rat)) = (3::rat))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l104: "(\<forall>x0::rat. ((x0 = ((3::rat) * (2::rat))) \<longrightarrow> (x0 = (6::rat))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l105: "((let u = (((128::nat) mod (2 ^ (8::nat)))::nat); m = (2 ^ (8::nat)::nat) in if 2 * u < m then int u else int u - int m) = (- (128::int)))"
+  apply (rule refl | simp)
+  done
+lemma l106: "((2 * ((0::nat) mod (2 ^ (0::nat))) \<ge> (2 ^ (0::nat)::nat)) = False)"
+  apply (rule refl | simp)
+  done
+lemma l107: "(((((5::nat) mod (2 ^ (3::nat))) div (2 ^ (2::nat))) mod 2 = (1::nat)) = True)"
+  apply (rule refl | simp)
+  done
+lemma l108: "(((3::nat) < (3::nat) \<and> ((((5::nat) mod (2 ^ (3::nat))) div (2 ^ ((3::nat) - 1 - (3::nat)))) mod 2 = (1::nat))) = False)"
+  apply (rule refl | simp)
+  done
+lemma l109: "((nat ((let u = (((15::nat) mod (2 ^ (4::nat)))::nat); m = (2 ^ (4::nat)::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ (8::nat)::int))) = ((255::nat) mod (2 ^ (8::nat))))"
+  apply (rule refl | simp)
+  done
+lemma l110: "((((15::nat) mod (2 ^ (4::nat))) mod (2 ^ (8::nat))) = ((15::nat) mod (2 ^ (8::nat))))"
+  apply (rule refl | simp)
+  done
+lemma l111: "((((15::nat) mod (2 ^ (4::nat))) mod (2 ^ (2::nat))) = ((3::nat) mod (2 ^ (2::nat))))"
+  apply (rule refl | simp)
+  done
+lemma l112: "(((((13::nat) mod (2 ^ (4::nat))) div (2 ^ (1::nat))) mod (2 ^ (2::nat))) = ((2::nat) mod (2 ^ (2::nat))))"
+  apply (rule refl | simp)
+  done
+lemma l113: "((nat ((- (2::int)) mod (2 ^ (4::nat)::int))) = ((14::nat) mod (2 ^ (4::nat))))"
+  apply (rule refl | simp)
+  done
+lemma l114: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < 2 ^ x0 \<longrightarrow> (x1 = x1)))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule refl | simp)
+  done
 end

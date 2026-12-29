@@ -38,6 +38,17 @@ partial def carrier? (a : Expr) : Option (String × String) := do
   let .fvar ⟨.num .anonymous i⟩ := a | none
   return (s!"A{i}", s!"'a{i}")
 
+-- BitVec and Fin values use their bounded natural representative. The
+-- doubled-value sign test also gives zero the correct meaning at width zero.
+def signedBits (w x : String) : String :=
+  s!"(let u = ({x}::nat); m = (2 ^ {w}::nat) in if 2 * u < m then int u else int u - int m)"
+
+def bitsOfInt (w x : String) : String :=
+  s!"(nat ({x} mod (2 ^ {w}::int)))"
+
+def bitAt (x i : String) : String :=
+  s!"(({x} div (2 ^ {i})) mod 2 = (1::nat))"
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -149,6 +160,20 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Prod.snd then return s!"(snd {← emit inst ctx})"
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
+    if let [_w,start,len,x] := as then
+      if fn == ``BitVec.extractLsb' then
+        return s!"(({← emit x ctx} div (2 ^ {← emit start ctx})) mod (2 ^ {← emit len ctx}))"
+    if let [w,v,x] := as then
+      if fn == ``BitVec.setWidth || fn == ``BitVec.zeroExtend then
+        return s!"({← emit x ctx} mod (2 ^ {← emit v ctx}))"
+      if fn == ``BitVec.signExtend then
+        return bitsOfInt (← emit v ctx) (signedBits (← emit w ctx) (← emit x ctx))
+      if fn == ``BitVec.getLsbD then return bitAt (← emit v ctx) (← emit x ctx)
+      if fn == ``BitVec.getMsbD then
+        let width ← emit w ctx
+        let i ← emit x ctx
+        let bit := bitAt (← emit v ctx) s!"({width} - 1 - {i})"
+        return s!"({i} < {width} \\<and> {bit})"
     if let [w,x] := as then
       -- A Decidable witness gives exactly the truth value of the proposition.
       if fn == ``Decidable.decide then return ← emit w ctx
@@ -156,7 +181,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Int.tdiv then return s!"(sgn {← emit w ctx} * sgn {← emit x ctx} * (abs {← emit w ctx} div abs {← emit x ctx}))"
       if fn == ``Int.fdiv then return s!"({← emit w ctx} div {← emit x ctx})"
       if fn == ``Int.fmod then return s!"({← emit w ctx} mod {← emit x ctx})"
-      if fn == ``BitVec.toNat then return ← emit x ctx
+      if [``BitVec.toNat,``BitVec.toFin,``BitVec.ofFin].contains fn then return ← emit x ctx
+      if fn == ``BitVec.toInt then return signedBits (← emit w ctx) (← emit x ctx)
+      if fn == ``BitVec.ofInt then return bitsOfInt (← emit w ctx) (← emit x ctx)
+      if fn == ``BitVec.msb then return s!"(2 * {← emit x ctx} \\<ge> (2 ^ {← emit w ctx}::nat))"
+      if fn == ``Nat.testBit then return bitAt (← emit w ctx) (← emit x ctx)
       if fn == ``BitVec.ofNat then return s!"({← emit x ctx} mod (2 ^ {← emit w ctx}))"
     if let [t,u,v,inst,a,b] := as then
       if t.isAppOfArity ``BitVec 1 && t == u && u == v then

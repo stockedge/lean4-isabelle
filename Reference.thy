@@ -111,6 +111,16 @@ in
   val _ = check @{thm Replay.l102} @{prop "(3::rat) - 2 = 1"}
   val _ = check @{thm Replay.l103} @{prop "(6::rat) / 2 = 3"}
   val _ = check @{thm Replay.l104} @{prop "ALL x::rat. x = 3 * 2 --> x = 6"}
+  val _ = check @{thm Replay.l105} @{prop "(let u = (128::nat) mod 2^8; m = (2::nat)^8 in if 2*u < m then int u else int u - int m) = -128"}
+  val _ = check @{thm Replay.l106} @{prop "(2 * ((0::nat) mod 2^0) >= 2^0) = False"}
+  val _ = check @{thm Replay.l107} @{prop "(((5::nat) mod 2^3) div 2^2 mod 2 = 1) = True"}
+  val _ = check @{thm Replay.l108} @{prop "((3::nat) < 3 & ((5::nat) mod 2^3) div 2^((3::nat)-1-3) mod 2 = 1) = False"}
+  val _ = check @{thm Replay.l109} @{prop "nat ((let u = (15::nat) mod 2^4; m = (2::nat)^4 in if 2*u < m then int u else int u - int m) mod 2^8) = 255 mod 2^8"}
+  val _ = check @{thm Replay.l110} @{prop "(15::nat) mod 2^4 mod 2^8 = 15 mod 2^8"}
+  val _ = check @{thm Replay.l111} @{prop "(15::nat) mod 2^4 mod 2^2 = 3 mod 2^2"}
+  val _ = check @{thm Replay.l112} @{prop "(13::nat) mod 2^4 div 2^1 mod 2^2 = 2 mod 2^2"}
+  val _ = check @{thm Replay.l113} @{prop "nat ((-2::int) mod 2^4) = 14 mod 2^4"}
+  val _ = check @{thm Replay.l114} @{prop "ALL w v::nat. v < 2^w --> v = v"}
 end
 \<close>
 end
