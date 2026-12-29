@@ -108,12 +108,12 @@ node arithmetic-report.mjs arithmetic
 
 ### Measured baseline
 
-[Survey run 52460792336](https://github.com/stockedge/lean4-isabelle/actions/runs/52460792336) at 200ec77 failed the full coverage gate. Of 2,530 candidate files, 429 passed file-level replay and 346 had a checked subset. Of 6,036 checked propositions, 937 used proof-guided scripts and 5,099 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
+[Survey run 52477938726](https://github.com/stockedge/lean4-isabelle/actions/runs/52477938726) at 0fadf8e failed the full coverage gate. Of 2,530 candidate files, 479 passed file-level replay and 335 had a checked subset. Of 6,091 checked propositions, 961 used proof-guided scripts and 5,130 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
 
-Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52447707158), 24 more files passed and 459 more propositions were checked. The run predates the recursive range proofs and List.concat support. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. To reproduce the report, run
+Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52460792336), all 429 previously passing files retained their status. Another 50 passed, including 21 previously partial, 27 unsupported and two unconfirmed files. The number of checked propositions increased by 55. Unconfirmed files increased from 170 to 202. This run predates the later match, equality, bit-vector and list extensions. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. To reproduce the report, run
 
 ```sh
-gh run download 52460792336 -D artifacts
+gh run download 52477938726 -D artifacts
 node report.mjs artifacts
 ```
 
