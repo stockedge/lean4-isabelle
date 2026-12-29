@@ -2383,12 +2383,20 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             let fallback := if ((prop.splitOn "\\<longrightarrow>").getLast!.splitOn "\\<or>").length > 5 then
                 "presburger"
               else "linarith | (simp add: algebra_simps; linarith?)"
+            -- Derive equality of numeric arguments before applying an
+            -- arbitrary function whose result need not carry an order.
+            let goal := (prop.splitOn "\\<longrightarrow>").getLast!
+            let fallback := if goal.contains ") = (x" then
+                "(rule arg_cong; linarith; fail) | " ++ fallback
+              else fallback
             (focusedArith? prop).getD ("  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))")
           else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if (prop.splitOn " * ((2::int) ^ ").length >= 5 then
+          if prop.contains " of None " && prop.contains "\\<longrightarrow>" then
+            "  by ((auto split: option.splits if_splits; fail) | (" ++ standard ++ "))"
+          else if (prop.splitOn " * ((2::int) ^ ").length >= 5 then
             "  by (((rule allI | rule impI)+; drule low_digits; (assumption | simp | blast); fail) | (" ++ standard ++ "))"
           else if let some (d,vars) := commonModulus? prop then
             let split := String.join (List.replicate vars s!"rule bridge_cases_{d}; ")

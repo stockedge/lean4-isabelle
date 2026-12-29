@@ -12,7 +12,7 @@ lemma l2: "(\<forall>x0::(nat list). x0 \<in> (lists {c::nat. c < 55296 \<or> (5
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l2}) then () else error "oracle dependency: l2"\<close>
 lemma l3: "(\<forall>x0::nat. ((x0 \<noteq> (0::nat)) \<longrightarrow> ((case (Some x0) of None \<Rightarrow> (3::nat) | Some item2 \<Rightarrow> (if (item2 = (0::nat)) then (1::nat) else item2)) = x0)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((auto split: option.splits if_splits; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l3}) then () else error "oracle dependency: l3"\<close>
 lemma l4: "((case (None::nat option) of None \<Rightarrow> (3::nat) | Some item0 \<Rightarrow> (if (item0 = (0::nat)) then (1::nat) else item0)) = (3::nat))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)

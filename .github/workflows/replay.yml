@@ -87,6 +87,16 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay arithmetic congruence and Option normalization
+        run: |
+          for case in grind_cutsat_nat_eq:42:39:1019:sorryAx grind_norm_sym_option:22:21:1235:g_ax; do
+            IFS=: read -r src count verified theory axiom <<< "$case"
+            rc=0
+            node survey.mjs upstream "/$src.lean" || rc=$?
+            test "$rc" = 1
+            node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const a=require('assert/strict');a.equal(r.file,'tests/elab/$src.lean');a.equal(r.status,'partial-checked');a.equal(r.sources.length,$count);a.equal(r.mapping.length,$verified);a.equal(r.rejected.length,$count-$verified);a.ok(r.rejected.every(x=>x.endsWith('forbidden axiom $axiom')))"
+            diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
+          done
       - name: Replay constructor indices and disjoint sums
         run: |
           node survey.mjs upstream /nofun1.lean
@@ -184,6 +194,8 @@ jobs:
             build/survey/Survey658.thy
             build/survey/Survey903.thy
             build/survey/Survey999.thy
+            build/survey/Survey1019.thy
+            build/survey/Survey1235.thy
             build/survey/Survey1243.thy
             build/survey/Survey1375.thy
             build/survey/Survey1455.thy

@@ -111,6 +111,29 @@ function isolate(s){
   s.parts.splice(index,1,...children)
   for(const child of children)check([{...child,parts:s.parts,original:s.original}])
 }
+// A failed multi-lemma build provides no evidence about any sibling.
+// Queue separate theories so that successful ones can share a fresh build.
+// Keep specialized arithmetic campaigns on their existing binary partitions.
+const retries=[]
+function queueLemmas(s){
+  const source=readFileSync(base+'/'+s.name+'.thy','utf8')
+  const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+  const header=blocks.shift()
+  const index=s.parts.findIndex(p=>p.name===s.name)
+  if(index<0 || blocks.length!==s.map.length || !header.startsWith('theory '+s.name+' '))
+    throw Error('invalid partition '+s.name)
+  const children=blocks.map((block,i)=>{
+    // An existing P-number belongs to a chunk of the source file.
+    // Preserve its prefix without colliding with any other chunk.
+    const path=i.toString(2).padStart(Math.ceil(Math.log2(blocks.length)),'0')
+    const name=s.name+(s.name===s.original?'P'+i:path.replaceAll('0','L').replaceAll('1','R'))
+    const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
+    writeFileSync(base+'/'+name+'.thy',prefix+block+'end\n')
+    return {name,r:s.r,map:[s.map[i]]}
+  })
+  s.parts.splice(index,1,...children)
+  for(const child of children)retries.push({...child,parts:s.parts,original:s.original,modularPower:s.modularPower})
+}
 let attempt=0
 function check(group){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
@@ -135,6 +158,10 @@ function check(group){
       const rejected=negative && rejectedFalse(s.name,readFileSync(base+'/'+s.name+'.thy','utf8'),log)
       if(!negative && s.map.length>1 && ['arithmetic','division'].includes(process.env.SCOPE)){
         isolate(s)
+        continue
+      }
+      if(!negative && s.map.length>1){
+        queueLemmas(s)
         continue
       }
       record(s,rejected?'expected-hol-rejection':'batch-unconfirmed')
@@ -162,6 +189,10 @@ for(const script of scripts){
   batch.push(script)
 }
 if(batch.length)check(batch)
+for(let i=0;i<retries.length;i+=20)check(retries.slice(i,i+20))
+for(const script of scripts){
+  if(script.parts.some(p=>!p.status))throw Error('missing result '+script.original)
+}
 console.log(counts)
 writeFileSync(base+'/summary.json',JSON.stringify(counts,null,2))
 if(!scripts.length || Object.keys(counts).some(k=>k!=='batch-checked' && k!=='expected-hol-rejection')) process.exitCode=1
