@@ -737,6 +737,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``List.length then return s!"(length {← emit b ctx})"
       if fn == ``Option.some then return s!"(Some {← emit b ctx})"
     if let [_,a,b] := as then
+      if fn == ``List.concat then return s!"({← emit a ctx} @ [{← emit b ctx}])"
       if fn == ``List.cons then return s!"({← emit a ctx} # {← emit b ctx})"
     if let [t,u,v,inst,a,b] := as then
       if fn == ``HAppend.hAppend && t == u && u == v && t.isAppOfArity ``Array 1 &&

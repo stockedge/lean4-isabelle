@@ -6,6 +6,8 @@ Experimental proof replay. **Partial implementation.** A successful translation 
 * [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52471707592) passed 348 translated statement checks (244 main, 26 Fin, 53 BitVec and 25 cases/recursion), eleven additional typed range obligations, eight rejection cases, a mutation test and two additional let-sharing proofs from issue 15938.
 * [Translation coverage](coverage.json) remains incomplete.
 
+A targeted replay of [Certora2022/ex24.lean](https://github.com/leanprover/lean4/blob/v4.37.1/doc/examples/Certora2022/ex24.lean) checked both examples after adding List.concat. HOL reproves the length equation for appending a singleton under the list and element membership guards. The two Lean induction scripts are not replayed step by step. Run `node survey.mjs ../upstream /Certora2022/ex24.lean` after inventory generation. This result is separate from the earlier full survey.
+
 ## Reproduce
 
 Install Lean 4.37.1 via elan, Isabelle2025-2 (command `isabelle`), Node.js 24 and curl. Run from the repository root:
