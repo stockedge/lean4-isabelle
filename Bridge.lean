@@ -440,7 +440,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``BitVec.cpop || fn == ``BitVec.clz then
         let n ← emit w ctx
         let bit := bitAt (← emit a ctx) "idx"
-        let indices := s!"[0..<{n}]"
+        -- Enumerate short literal ranges directly. Keep the HOL range for
+        -- symbolic or large widths to avoid unbounded theory expansion.
+        let width? := if w.isAppOfArity ``OfNat.ofNat 3 then w.appFn!.appArg!.rawNatLit? else w.rawNatLit?
+        let indices := match width? with
+          | some k => if k ≤ 64 then "[" ++ String.intercalate "," ((List.range k).map toString) ++ "]"
+                      else s!"[0..<{n}]"
+          | none => s!"[0..<{n}]"
         if fn == ``BitVec.cpop then return s!"(length (filter (\\<lambda>idx. {bit}) {indices}))"
         return s!"(length (takeWhile (\\<lambda>idx. \\<not> {bit}) (rev {indices})))"
     if let [w,a,b] := as then
@@ -975,8 +981,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
-  if out.contains "[0..<" then
-    out := out.replace "lemma l0:" ("lemmas bridge_upt[simp] = upt_rec[of 0 \"numeral n\"] for n\nlemma bridge_upt_one[simp]: \"[Suc 0..<numeral n] = (if 1 < numeral n then 1 # [2..<numeral n] else [])\" by (subst upt_rec) simp\nlemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"

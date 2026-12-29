@@ -26,8 +26,8 @@ in
   val _ = check @{thm Replay.l17} @{prop "(nat ((if (5 mod 2^8::nat)=0 then (if (let u = (13 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m)<0 then 1 else -1) else sgn (let u = (13 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * sgn (let u = (5 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * (abs (let u = (13 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) div abs (let u = (5 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m))) mod (2^8::int))) = (2 mod 2^8::nat)"}
   val _ = check @{thm Replay.l18} @{prop "(((13 mod 2^8::nat) div 2^(0) mod 2 = 1)) = True"}
   val _ = check @{thm Replay.l19} @{prop "(0 < (8::nat) & ((13 mod 2^8::nat) div 2^(8-1-0) mod 2 = 1)) = False"}
-  val _ = check @{thm Replay.l20} @{prop "(length (takeWhile (\<lambda>k. ~ ((13 mod 2^8::nat) div 2^(k) mod 2 = 1)) (rev [0..<8]))) = (4 mod 2^8::nat)"}
-  val _ = check @{thm Replay.l21} @{prop "(length (filter (\<lambda>k. ((13 mod 2^8::nat) div 2^(k) mod 2 = 1)) [0..<8])) = (3 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l20} @{prop "(length (takeWhile (\<lambda>k. ~ ((13 mod 2^8::nat) div 2^(k) mod 2 = 1)) (rev [0,1,2,3,4,5,6,7]))) = (4 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l21} @{prop "(length (filter (\<lambda>k. ((13 mod 2^8::nat) div 2^(k) mod 2 = 1)) [0,1,2,3,4,5,6,7])) = (3 mod 2^8::nat)"}
   val _ = check @{thm Replay.l22} @{prop "(((13 mod 2^8::nat) div 2^(0) mod 2 = 1)) = True"}
   val _ = check @{thm Replay.l23} @{prop "(((13 mod 2^8::nat) * 2^1) mod 2^8) = (26 mod 2^8::nat)"}
   val _ = check @{thm Replay.l24} @{prop "((13 mod 2^8::nat) div 2^1) = (6 mod 2^8::nat)"}
