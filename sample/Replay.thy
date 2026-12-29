@@ -1,4 +1,5 @@
 theory Replay imports Main "HOL.Rat" begin
+unbundle bit_operations_syntax
 lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x :: nat
   by (metis mod_mod_cancel mod_less_eq_dividend)
 datatype bridge_data0 = BridgeC0_0 "nat" | BridgeC0_1 bridge_data0 bridge_data0
@@ -510,4 +511,18 @@ lemma l150: "(\<forall>x0::(nat \<Rightarrow> nat). (\<forall>z0_0::nat. (if z0_
 lemma l151: "((\<lambda>x0::nat. if x0 < (2::nat) then x0 else undefined) = (\<lambda>x0::nat. if x0 < (2::nat) then x0 else undefined))"
   apply (rule refl | simp)
   done
+lemma l152: "(\<forall>x0::nat. (\<forall>x1::nat. (((x0 AND x1), ((x0 OR x1), ((x0 XOR x1), ((x0 * (2 ^ x1)), (x0 div (2 ^ x1)))))) = ((x0 AND x1), ((x0 OR x1), ((x0 XOR x1), ((x0 * (2 ^ x1)), (x0 div (2 ^ x1)))))))))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
+lemma l153: "(\<forall>x0::nat. x0 < 2 ^ (4::nat) \<longrightarrow> (\<forall>x1::nat. x1 < 2 ^ (4::nat) \<longrightarrow> (((x0 AND x1), ((x0 OR x1), ((x0 XOR x1), (((2 ^ (4::nat)) - 1 - x0), ((((2 ^ (4::nat)) - x1) mod (2 ^ (4::nat))), (x0 = x1)))))) = ((x0 AND x1), ((x0 OR x1), ((x0 XOR x1), (((2 ^ (4::nat)) - 1 - x0), ((((2 ^ (4::nat)) - x1) mod (2 ^ (4::nat))), (x0 = x1)))))))))"
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule refl | simp)
+  done
+lemma l154: "((((((3::nat) mod (2 ^ (4::nat))) * (2 ^ ((5::nat) mod (2 ^ (3::nat))))) mod (2 ^ (4::nat))), ((((12::nat) mod (2 ^ (4::nat))) div (2 ^ ((2::nat) mod (2 ^ (3::nat))))), (((((9::nat) mod (2 ^ (4::nat))) * (2 ^ (1::nat))) mod (2 ^ (4::nat))), (((15::nat) mod (2 ^ (4::nat))) div (2 ^ (4::nat)))))) = ((0::nat), ((3::nat), ((2::nat), (0::nat)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end

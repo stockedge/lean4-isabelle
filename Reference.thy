@@ -1,4 +1,5 @@
 theory Reference imports Replay begin
+unbundle bit_operations_syntax
 ML \<open>
 local
   fun check th expected =
@@ -159,6 +160,9 @@ in
   val _ = check @{thm Replay.l149} @{prop "ALL f::nat => nat. (ALL i. f i < i+1) --> (ALL n. f n < n+1)"}
   val _ = check @{thm Replay.l150} @{prop "ALL f::nat => nat. (ALL i. if i < 0 then True else f i = undefined) --> (ALL g::nat => nat. (ALL i. if i < 0 then True else g i = undefined) --> f = g)"}
   val _ = check @{thm Replay.l151} @{prop "(\<lambda>i::nat. if i < 2 then i else undefined) = (\<lambda>i::nat. if i < 2 then i else undefined)"}
+  val _ = check @{thm Replay.l152} @{prop "ALL x y::nat. (x AND y, x OR y, x XOR y, x * 2^y, x div 2^y) = (x AND y, x OR y, x XOR y, x * 2^y, x div 2^y)"}
+  val _ = check @{thm Replay.l153} @{prop "ALL x::nat. x < 2^4 --> (ALL y::nat. y < 2^4 --> (x AND y, x OR y, x XOR y, 2^4 - 1 - x, (2^4 - y) mod 2^4, x = y) = (x AND y, x OR y, x XOR y, 2^4 - 1 - x, (2^4 - y) mod 2^4, x = y))"}
+  val _ = check @{thm Replay.l154} @{prop "(((3 mod 2^4) * 2^(5 mod 2^3)) mod 2^4, (12 mod 2^4) div 2^(2 mod 2^3), ((9 mod 2^4) * 2^1) mod 2^4, (15 mod 2^4) div 2^4) = (0::nat,3::nat,2::nat,0::nat)"}
 end
 \<close>
 end

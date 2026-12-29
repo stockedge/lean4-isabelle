@@ -259,9 +259,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           p.isAppOfArity ``Std.PreorderPackage.toBEq 2 &&
           p.appArg!.isAppOfArity ``Std.LinearPreorderPackage.toPreorderPackage 2 &&
           p.appArg!.appArg!.isAppOfArity ``Std.LinearOrderPackage.toLinearPreorderPackage 2 &&
+          ((t.isAppOfArity ``BitVec 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``BitVec.instLinearOrderPackage 1) ||
           [( ``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
            (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
-             t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base) then
+             t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base)) then
         return s!"({← emit a ctx} = {← emit b ctx})"
       if fn == ``BEq.beq && t.isConstOf ``Nat && p.isAppOfArity ``instBEqOfDecidableEq 2 &&
           p.appArg!.isConstOf ``instDecidableEqNat then return s!"({← emit a ctx} = {← emit b ctx})"
@@ -298,6 +299,26 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Nat.testBit then return bitAt (← emit w ctx) (← emit x ctx)
       if fn == ``BitVec.ofNat then return s!"({← emit x ctx} mod (2 ^ {← emit w ctx}))"
     if let [t,u,v,inst,a,b] := as then
+      let bv := t.isAppOfArity ``BitVec 1
+      if t == v && (bv || t.isConstOf ``Nat) then
+        if t == u then
+          for (k,wrap,natOp,bvOp,op) in
+              [(``HAnd.hAnd,``instHAndOfAndOp,``Nat.instAndOp,``BitVec.instAndOp,"AND"),
+               (``HOr.hOr,``instHOrOfOrOp,``Nat.instOrOp,``BitVec.instOrOp,"OR"),
+               (``HXor.hXor,``instHXorOfXorOp,``Nat.instXorOp,``BitVec.instXorOp,"XOR")] do
+            if fn == k && inst.isAppOfArity wrap 2 &&
+                (if bv then inst.appArg!.isAppOfArity bvOp 1 else inst.appArg!.isConstOf natOp) then
+              return s!"({← emit a ctx} {op} {← emit b ctx})"
+        for (k,wrap,natOp,bvNat,bvShift,op) in
+            [(``HShiftLeft.hShiftLeft,``instHShiftLeftOfShiftLeft,``Nat.instShiftLeft,``BitVec.instHShiftLeftNat,``BitVec.instHShiftLeft,"*"),
+             (``HShiftRight.hShiftRight,``instHShiftRightOfShiftRight,``Nat.instShiftRight,``BitVec.instHShiftRightNat,``BitVec.instHShiftRight,"div")] do
+          if fn == k && (if bv then
+                (u.isConstOf ``Nat && inst.isAppOfArity bvNat 1) ||
+                (u.isAppOfArity ``BitVec 1 && inst.isAppOfArity bvShift 2)
+              else t == u && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf natOp) then
+            let shifted := s!"({← emit a ctx} {op} (2 ^ {← emit b ctx}))"
+            if bv && op == "*" then return s!"({shifted} mod (2 ^ {← emit t.appArg! ctx}))"
+            return shifted
       if t.isAppOfArity ``BitVec 1 && t == u && u == v then
         for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``BitVec.instAdd,"+"),
             (``HSub.hSub,``instHSub,``BitVec.instSub,"-"),(``HMul.hMul,``instHMul,``BitVec.instMul,"*")] do
@@ -344,6 +365,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Not then return s!"(\\<not> {← emit a ctx})"
       if fn == ``Nat.succ then return s!"(Suc {← emit a ctx})"
     if let [t,inst,x] := as then
+      if t.isAppOfArity ``BitVec 1 then
+        if fn == ``Complement.complement && inst.isAppOfArity ``BitVec.instComplement 1 then
+          return s!"((2 ^ {← emit t.appArg! ctx}) - 1 - {← emit x ctx})"
+        if fn == ``Neg.neg && inst.isAppOfArity ``BitVec.instNeg 1 then
+          let m := s!"(2 ^ {← emit t.appArg! ctx})"
+          return s!"(({m} - {← emit x ctx}) mod {m})"
       if fn == ``Neg.neg && t.isConstOf ``Int && inst.isConstOf ``Int.instNegInt then
         return s!"(- {← emit x ctx})"
       if fn == ``Nat.cast && t.isConstOf ``Int && inst.isConstOf ``instNatCastInt then
@@ -614,7 +641,7 @@ def focusedArith? (prop : String) : Option String := do
   none
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
-  let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
+  let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
   let mut ds : DataEnv := {}

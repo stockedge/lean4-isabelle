@@ -125,3 +125,12 @@ theorem bound (f : (i : Nat) → Fin (i + 1)) (n : Nat) : (f n).val < n + 1 := (
 theorem empty (f g : Fin 0 → Nat) : f = g := by funext i; exact Fin.elim0 i
 theorem lam : (fun i : Fin 2 => i.val) = (fun i : Fin 2 => i.val) := rfl
 end zzzzzzzzzzzzzzzzzzzzz_typedPi
+
+namespace zzzzzzzzzzzzzzzzzzzzz_word
+theorem a (x y : Nat) : (x &&& y, x ||| y, x ^^^ y, x <<< y, x >>> y) =
+    (x &&& y, x ||| y, x ^^^ y, x <<< y, x >>> y) := rfl
+theorem b (x y : BitVec 4) : ((x &&& y).toNat, (x ||| y).toNat, (x ^^^ y).toNat, (~~~x).toNat, (-y).toNat, x == y) =
+    ((x &&& y).toNat, (x ||| y).toNat, (x ^^^ y).toNat, (~~~x).toNat, (-y).toNat, x == y) := rfl
+theorem c : ((3#4 <<< 5#3).toNat, (12#4 >>> 2#3).toNat, (9#4 <<< 1).toNat, (15#4 >>> 4).toNat) =
+    (0, 3, 2, 0) := by decide
+end zzzzzzzzzzzzzzzzzzzzz_word
