@@ -81,7 +81,7 @@ jobs:
           diff -u sample/Survey954.thy build/survey/Survey954.thy
       - name: Replay structural recursion with trailing arguments and sparse Boolean matches
         run: |
-          for case in 1020:2:73 def12:11:639; do
+          for case in 1020:2:73 def12:11:639 where1:2:2098; do
             IFS=: read -r src count theory <<< "$case"
             node survey.mjs upstream "/$src.lean"
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
@@ -108,6 +108,7 @@ jobs:
             build/survey/Survey954.thy
             build/survey/Survey73.thy
             build/survey/Survey639.thy
+            build/survey/Survey2098.thy
             build/survey/Survey998.thy
             build/history/Replay.thy
             build/indexed/Replay.thy

@@ -2,6 +2,16 @@ theory Survey639 imports Main "HOL.Rat" begin
 unbundle bit_operations_syntax
 lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x :: nat
   by (metis mod_mod_cancel mod_less_eq_dividend)
+lemma bridge_rev_acc [simp]:
+  "xs \<in> lists A \<Longrightarrow> ys \<in> lists A \<Longrightarrow>
+    rec_list (\<lambda>zs. if zs \<in> lists A then zs else undefined)
+      (\<lambda>x _ r zs. if zs \<in> lists A then r (x # zs) else undefined) xs ys = rev xs @ ys"
+  by (induction xs arbitrary: ys) auto
+lemma bridge_append_acc [simp]:
+  "ys \<in> lists A \<Longrightarrow>
+    rec_list (\<lambda>zs. if zs \<in> lists A then zs else undefined)
+      (\<lambda>x _ r zs. if zs \<in> lists A then x # r zs else undefined) xs ys = xs @ ys"
+  by (induction xs) auto
 lemma l0: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarrow> (\<forall>x2::('a0 list). x2 \<in> (lists A0) \<longrightarrow> (\<forall>x3::('a0 list). x3 \<in> (lists A0) \<longrightarrow> (((rec_list (\<lambda>x4::('a0 list). if x4 \<in> (lists A0) then x4 else undefined) (\<lambda>arg4 rest4 prior4. (\<lambda>x7::('a0 list). if x7 \<in> (lists A0) then (arg4 # (prior4 x7)) else undefined)) (x1 # x2)) x3) = (x1 # ((rec_list (\<lambda>x4::('a0 list). if x4 \<in> (lists A0) then x4 else undefined) (\<lambda>arg4 rest4 prior4. (\<lambda>x7::('a0 list). if x7 \<in> (lists A0) then (arg4 # (prior4 x7)) else undefined)) x2) x3)))))))"
   apply (rule allI)
   apply (rule allI)

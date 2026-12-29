@@ -1748,6 +1748,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
   by (metis mult_2 mod_add_eq)
 "#
     out := out.replace "lemma l0:" (doubling ++ "lemma l0:")
+  if out.contains "(rec_list " && out.contains "(lists A" then
+    let equations := r#"lemma bridge_rev_acc [simp]:
+  "xs \<in> lists A \<Longrightarrow> ys \<in> lists A \<Longrightarrow>
+    rec_list (\<lambda>zs. if zs \<in> lists A then zs else undefined)
+      (\<lambda>x _ r zs. if zs \<in> lists A then r (x # zs) else undefined) xs ys = rev xs @ ys"
+  by (induction xs arbitrary: ys) auto
+lemma bridge_append_acc [simp]:
+  "ys \<in> lists A \<Longrightarrow>
+    rec_list (\<lambda>zs. if zs \<in> lists A then zs else undefined)
+      (\<lambda>x _ r zs. if zs \<in> lists A then x # r zs else undefined) xs ys = xs @ ys"
+  by (induction xs) auto
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "(tl " then
     let tails := r#"lemma bridge_tl_update [simp]: "tl (xs[Suc i := a]) = (tl xs)[i := a]"
   by (cases xs) simp_all
