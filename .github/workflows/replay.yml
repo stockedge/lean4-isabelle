@@ -33,6 +33,21 @@ jobs:
           node sharing.mjs
           node fin.mjs
           node cases.mjs
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            doc/examples
+      - name: Replay Lean literal match regression
+        run: |
+          node audit.mjs upstream
+          node survey.mjs upstream /16313.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));require('assert').strictEqual(r.file,'tests/elab/16313.lean');require('assert').strictEqual(r.mapping.length,13)"
+          diff -u sample/Survey168.thy build/survey/Survey168.thy
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -45,3 +60,4 @@ jobs:
             build/cases/Replay.thy
             build/history/Replay.thy
             build/indexed/Replay.thy
+            build/survey/Survey168.thy

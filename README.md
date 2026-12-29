@@ -8,6 +8,8 @@ Experimental proof replay. **Partial implementation.** A successful translation 
 
 A targeted replay of [Certora2022/ex24.lean](https://github.com/leanprover/lean4/blob/v4.37.1/doc/examples/Certora2022/ex24.lean) checked both examples after adding List.concat. HOL reproves the length equation for appending a singleton under the list and element membership guards. The two Lean induction scripts are not replayed step by step. Run `node survey.mjs ../upstream /Certora2022/ex24.lean` after inventory generation. This result is separate from the earlier full survey.
 
+The [literal match regression](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16313.lean) has 13 named theorems. The compiler specializes local recursors at visible constructors using their computation rules, applies branch continuations, and removes equality transport for constant families. The [generated theory](sample/Survey168.thy) retains the literal comparisons and branches for HOL to reprove. Run `node survey.mjs ../upstream /16313.lean` after inventory generation. These 13 checks are separate from the general regression counts.
+
 ## Reproduce
 
 Install Lean 4.37.1 via elan, Isabelle2025-2 (command `isabelle`), Node.js 24 and curl. Run from the repository root:

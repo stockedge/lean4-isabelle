@@ -248,6 +248,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "ctor"⟩ := e.getAppFn then
       let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
       return "(" ++ String.intercalate " " (s!"BridgeC{i}_{j}" :: args) ++ ")"
+    if e.isApp && e.getAppFn.isLambda then
+      if let .ok result := emit e.headBeta ctx then return result
     if e.isApp && (e.getAppFn.isBVar || e.getAppFn.isLambda) then
       return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Exists 2 then
@@ -549,14 +551,23 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           ((container.isAppOfArity ``List 1 && inst.isAppOfArity ``List.instMembership 1) ||
            (container.isAppOfArity ``Array 1 && inst.isAppOfArity ``Array.instMembership 1)) then
         return s!"({← emit x ctx} \\<in> set {← emit xs ctx})"
-    if let [_,p,_,a,b] := as then
-      if fn == ``dite then
-        if let .lam _ _ yes _ := a then
-          if let .lam _ _ no _ := b then
-            -- Erased proof arguments (e.g. Fin.mk) may use the branch
-            -- evidence. A computational reference still fails at .bvar.
-            return s!"(if {← emit p ctx} then {← emit yes (none :: ctx)} else {← emit no (none :: ctx)})"
-      if fn == ``ite then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
+    if fn == ``Eq.ndrec_symm || fn == ``Eq.ndrec then
+      if let _ :: _ :: motive :: value :: _ :: _ :: rest := as then
+        -- Transport across equality is the identity for a constant family.
+        let family := (mkApp (motive.liftLooseBVars 0 1) (mkBVar 0)).headBeta.headBeta
+        unless family.hasLooseBVar 0 do
+          return ← emit (mkAppN value rest.toArray).headBeta ctx
+    if fn == ``dite || fn == ``ite then
+      if let _ :: p :: _ :: a :: b :: rest := as then
+        -- Match compilation can leave branch continuations partially applied.
+        -- Push trailing arguments under the proof binder before beta reduction.
+        let branch := fun (f : Expr) => Id.run do
+          if fn == ``ite then return ((mkAppN f rest.toArray).headBeta,ctx)
+          let args := mkBVar 0 :: rest.map (fun x => x.liftLooseBVars 0 1)
+          return ((mkAppN (f.liftLooseBVars 0 1) args.toArray).headBeta,none :: ctx)
+        let (yes,c) := branch a
+        let (no,d) := branch b
+        return s!"(if {← emit p ctx} then {← emit yes c} else {← emit no d})"
     if let [t,p,a,b] := as then
       for (k,natInst,intInst,op) in [(``Min.min,``instMinNat,``Int.instMin,"min"),
           (``Max.max,``Nat.instMax,``Int.instMax,"max")] do
@@ -1072,6 +1083,21 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
     if let .ok result := renderTerm (ds.lower (lowerEnums env term)) then return result
     let next := term.replace fun e => do
       let .const n levels := e.getAppFn | none
+      -- Instantiate the kernel computation rule only on a visible constructor.
+      -- Indices and the major premise are consumed, not passed to the minor.
+      if let some (.recInfo r) := env.constants.map₂.find? n then
+        guard (!r.isUnsafe)
+        let args := e.getAppArgs
+        let major := r.getMajorIdx
+        let some obj := args[major]? | none
+        let .const ctor _ := obj.getAppFn | none
+        let some rule := r.rules.find? (·.ctor == ctor) | none
+        let fields := obj.getAppArgs
+        guard (fields.size == r.numParams + rule.nfields)
+        let rhs := rule.rhs.instantiateLevelParams r.levelParams levels
+        let inputs := args.extract 0 (r.numParams + r.numMotives + r.numMinors)
+        return (mkAppN rhs (inputs ++ fields.extract r.numParams fields.size ++
+          args.extract (major+1) args.size)).headBeta.headBeta
       let some (.defnInfo d) := env.constants.map₂.find? n | none
       guard (d.safety == .safe)
       let value := d.value.instantiateLevelParams d.levelParams levels
