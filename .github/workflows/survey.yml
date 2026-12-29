@@ -4,7 +4,7 @@ on:
     inputs:
       scope:
         type: choice
-        options: [all, arithmetic, division]
+        options: [all, arithmetic, division, lists]
         default: all
         required: true
 permissions:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.scope == 'division' && '[0]' || '[0,1,2,3]') }}
+        shard: ${{ fromJSON((inputs.scope == 'division' || inputs.scope == 'lists') && '[0]' || '[0,1,2,3]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,6 +54,9 @@ jobs:
             unset SHARD
             node survey.mjs upstream /grind_lia_search_vars.lean
             node division.mjs
+          elif [[ "$SCOPE" == lists ]]; then
+            unset SHARD
+            node survey.mjs upstream /grind_list2.lean
           elif [[ "$SCOPE" == arithmetic ]]; then
             part=$((SHARD+1))
             unset SHARD

@@ -67,7 +67,11 @@ for (const [i,r] of candidates.entries()){
   if(blocks.length!==map.length || blocks.some((b,j)=>!b.startsWith('lemma l'+j+':') || !map[j].startsWith('l'+j+' ')))
     throw Error('inconsistent theory mapping: '+r.file)
   const parts=[]
-  const limit=process.env.SCOPE==='division'?12:48
+  // Separate large guarded-list suites into one theory per lemma. Isabelle
+  // can still build twenty together, and successful siblings are rechecked
+  // whenever any theory in their session fails.
+  const splitLists=map.length>30 && thy.includes('(lists ')
+  const limit=process.env.SCOPE==='division'?12:splitLists?1:48
   for(let start=0;start<map.length;start+=limit){
     const part=map.length<=limit?name:name+'P'+parts.length
     if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+limit).join('')+'end\n')

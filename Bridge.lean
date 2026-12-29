@@ -1650,6 +1650,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     for d in [2:9] do
       if out.contains s!"rule bridge_cases_{d};" then header := header ++ residueCases d
     out := out.replace "lemma l0:" (header ++ "lemma l0:")
+  if out.contains "(tl " then
+    let tails := r#"lemma bridge_tl_update [simp]: "tl (xs[Suc i := a]) = (tl xs)[i := a]"
+  by (cases xs) simp_all
+lemma bridge_tl_append [simp]: "xs \<noteq> [] \<Longrightarrow> tl (xs @ ys) = tl xs @ ys"
+  by (cases xs) simp_all
+lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
+  by (cases n) simp_all
+"#
+    out := out.replace "lemma l0:" (tails ++ "lemma l0:")
   if out.contains "rule bridge_filter_le" then
     out := out.replace "lemma l0:" (filterLemmas ++ "lemma l0:")
   if out.contains "bridge_log " || out.contains "bridge_tz " then
