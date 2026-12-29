@@ -704,7 +704,7 @@ lemma l161: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightar
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l161}) then () else error "oracle dependency: l161"\<close>
 lemma l162: "(\<forall>x0::nat. (\<not> (x0 \<in> set ([]::nat list))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by auto
 ML \<open>if null (Thm_Deps.all_oracles @{thms l162}) then () else error "oracle dependency: l162"\<close>
 lemma l163: "(((((255::nat) mod (2 ^ 8::nat)) + ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)) = ((0::nat) mod (2 ^ 8::nat)))"
   apply (rule refl | simp)
