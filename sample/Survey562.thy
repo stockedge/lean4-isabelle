@@ -5,12 +5,50 @@ lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x 
 primrec bridge_contains :: "nat list \<Rightarrow> nat list \<Rightarrow> bool" where
   "bridge_contains p [] = (p = [])"
 | "bridge_contains p (x # xs) = (take (length p) (x # xs) = p \<or> bridge_contains p xs)"
+lemma bridge_floor_neg_one [simp]: "floor (-1::rat) = -1"
+  using floor_of_int[where 'a=rat and z="-1"] by simp
+lemma bridge_floor_pos [simp]: "floor ((numeral m::rat) / numeral n) = numeral m div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k="numeral m" and l="numeral n"] by simp
+lemma bridge_floor_neg [simp]: "floor (- ((numeral m::rat) / numeral n)) = (- numeral m) div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k="- numeral m" and l="numeral n"] by simp
+lemma bridge_floor_unit [simp]: "floor ((1::rat) / numeral n) = 1 div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k=1 and l="numeral n"] by simp
+lemma bridge_floor_nunit [simp]: "floor (- ((1::rat) / numeral n)) = (-1) div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k="-1" and l="numeral n"] by simp
 definition bridge_indices :: "nat \<Rightarrow> nat list" where
   "bridge_indices n = [0..<n]"
 lemma bridge_indices_length [simp]: "length (bridge_indices n) = n"
   by (simp add: bridge_indices_def)
 lemma bridge_indices_small [simp]: "n \<le> 64 \<Longrightarrow> bridge_indices n = [0..<n]"
   by (simp add: bridge_indices_def)
+lemma bridge_foldr_guard:
+  assumes "xs \<in> lists A" "z \<in> B" "\<And>x y. x \<in> A \<Longrightarrow> y \<in> B \<Longrightarrow> f x y \<in> B"
+  shows "foldr (\<lambda>x. if x \<in> A then (\<lambda>y. if y \<in> B then f x y else undefined) else undefined) xs z = foldr f xs z"
+proof -
+  have closed: "ts \<in> lists A \<Longrightarrow> foldr f ts z \<in> B" for ts
+    by (induction ts) (auto intro: assms)
+  show ?thesis using assms(1) by (induction xs) (auto simp: closed)
+qed
+lemma bridge_foldl_guard:
+  assumes "xs \<in> lists A" "z \<in> B" "\<And>x y. x \<in> A \<Longrightarrow> y \<in> B \<Longrightarrow> f y x \<in> B"
+  shows "foldl (\<lambda>y. if y \<in> B then (\<lambda>x. if x \<in> A then f y x else undefined) else undefined) z xs = foldl f z xs"
+  using assms(1,2) by (induction xs arbitrary: z) (auto intro: assms(3))
+lemma bridge_foldr_map: "foldr (\<lambda>x y. f x # y) xs z = map f xs @ z"
+  by (induction xs) auto
+lemma bridge_foldr_filter: "foldr (\<lambda>x y. if p x then f x # y else y) xs z = map f (filter p xs) @ z"
+  by (induction xs) auto
+lemma bridge_foldl_map: "foldl (\<lambda>y x. f x # y) z xs = rev (map f xs) @ z"
+  by (induction xs arbitrary: z) auto
+lemma bridge_foldr_concat: "foldr (\<lambda>x y. f x @ y) xs z = concat (map f xs) @ z"
+  by (induction xs) auto
+lemma bridge_foldl_concat: "foldl (\<lambda>y x. y @ f x) z xs = z @ concat (map f xs)"
+  by (induction xs arbitrary: z) auto
+lemma bridge_foldr_rev: "foldr (\<lambda>x y. y @ f x) xs z = z @ concat (rev (map f xs))"
+  by (induction xs) auto
+lemma bridge_foldl_rev: "foldl (\<lambda>y x. f x @ y) z xs = concat (rev (map f xs)) @ z"
+  by (induction xs arbitrary: z) auto
+lemmas bridge_folds = bridge_foldr_guard bridge_foldl_guard bridge_foldr_map bridge_foldr_filter
+  bridge_foldl_map bridge_foldr_concat bridge_foldl_concat bridge_foldr_rev bridge_foldl_rev
 lemma l0: "(((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\<close>
@@ -206,67 +244,127 @@ ML \<open>if null (Thm_Deps.all_oracles @{thms l63}) then () else error "oracle 
 lemma l64: "(([]::nat list) = ([]::nat list))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l64}) then () else error "oracle dependency: l64"\<close>
-lemma l65: "(([]::nat list) = ([]::nat list))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l65: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((1::rat) # ((2::rat) # ((3::rat) # ([]::rat list)))))) = (14::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l65}) then () else error "oracle dependency: l65"\<close>
-lemma l66: "((map (\<lambda>x0::nat. (x0 + (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l66: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) (((10::rat) / (10 ^ (1::nat))) # ((2::rat) # ((3::rat) # ([]::rat list)))))) = (14::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l66}) then () else error "oracle dependency: l66"\<close>
-lemma l67: "((map (\<lambda>x0::nat. (x0 + (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l67: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((1::rat) # ((3::rat) # ((5::rat) # ((7::rat) # ([]::rat list))))))) = (84::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l67}) then () else error "oracle dependency: l67"\<close>
-lemma l68: "((map (\<lambda>x0::nat. (x0 * (2::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((2::nat) # ((4::nat) # ((6::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l68: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) (((14::rat) / (10 ^ (1::nat))) # (((42::rat) / (10 ^ (1::nat))) # ((0::rat) # ([]::rat list)))))) = (29::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l68}) then () else error "oracle dependency: l68"\<close>
-lemma l69: "(((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l69: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((- ((24::rat) / (10 ^ (1::nat)))) # ((1::rat) # ((1::rat) # ([]::rat list)))))) = (6::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l69}) then () else error "oracle dependency: l69"\<close>
-lemma l70: "(((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l70: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((100::rat) # ((1::rat) # ((15::rat) # ((2::rat) # ([]::rat list))))))) = (10230::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l70}) then () else error "oracle dependency: l70"\<close>
-lemma l71: "(([]::nat list) = ([]::nat list))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l71: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((10000::rat) # ((10000::rat) # ([]::rat list))))) = (200000000::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l71}) then () else error "oracle dependency: l71"\<close>
-lemma l72: "((map (\<lambda>x0::nat. (x0 + (10::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((11::nat) # ((12::nat) # ((13::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l72: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((- ((14::rat) / (10 ^ (1::nat)))) # (((46::rat) / (10 ^ (1::nat))) # (((63::rat) / (10 ^ (1::nat))) # ([]::rat list)))))) = (75::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l72}) then () else error "oracle dependency: l72"\<close>
-lemma l73: "((map (\<lambda>x0::nat. (x0 + (1::nat))) ([]::nat list)) = ([]::nat list))"
+lemma l73: "(([]::nat list) = ([]::nat list))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l73}) then () else error "oracle dependency: l73"\<close>
-lemma l74: "((filter (\<lambda>x0::nat. ((x0 mod (2::nat)) = (0::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))) = ((2::nat) # ((4::nat) # ([]::nat list))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l74: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((- ((14::rat) / (10 ^ (1::nat)))) # (((179::rat) / (10 ^ (1::nat))) # (((189::rat) / (10 ^ (1::nat))) # (((199::rat) / (10 ^ (1::nat))) # ([]::rat list))))))) = (1086::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l74}) then () else error "oracle dependency: l74"\<close>
-lemma l75: "((takeWhile (\<lambda>x0::nat. (x0 < (4::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l75: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((0::rat) # ([]::rat list)))) = (0::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l75}) then () else error "oracle dependency: l75"\<close>
-lemma l76: "((takeWhile (\<lambda>x0::nat. (x0 < (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ([]::nat list))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l76: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((- (1::rat)) # ([]::rat list)))) = (1::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l76}) then () else error "oracle dependency: l76"\<close>
-lemma l77: "((takeWhile (\<lambda>x0::nat. (x0 < (10::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l77: "((sum_list (map (\<lambda>x0::rat. ((ceiling x0) ^ (2::nat))) ((- (1::rat)) # ((1::rat) # ((0::rat) # ([]::rat list)))))) = (2::int))"
+  by (simp add: ceiling_def)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l77}) then () else error "oracle dependency: l77"\<close>
-lemma l78: "((dropWhile (\<lambda>x0::nat. (x0 < (4::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ((4::nat) # ((5::nat) # ([]::nat list))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l78: "((if ((\<exists>x0\<in>set ([65,115,68,102]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([65,115,68,102]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([65,115,68,102]::nat list)))) = ([97,83,100,70]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l78}) then () else error "oracle dependency: l78"\<close>
-lemma l79: "((dropWhile (\<lambda>x0::nat. (x0 < (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list)))))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l79: "((if ((\<exists>x0\<in>set ([49,50,51,52]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([49,50,51,52]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([49,50,51,52]::nat list)))) = ([52,51,50,49]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l79}) then () else error "oracle dependency: l79"\<close>
-lemma l80: "((dropWhile (\<lambda>x0::nat. (x0 < (10::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ([]::nat list))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l80: "((if ((\<exists>x0\<in>set ([97,98]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([97,98]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([97,98]::nat list)))) = ([65,66]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l80}) then () else error "oracle dependency: l80"\<close>
-lemma l81: "((filter (\<lambda>x0::nat. ((x0 mod (2::nat)) = (0::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))) = ((2::nat) # ((4::nat) # ([]::nat list))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l81: "((if ((\<exists>x0\<in>set ([35,97,64,67]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([35,97,64,67]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([35,97,64,67]::nat list)))) = ([35,65,64,99]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l81}) then () else error "oracle dependency: l81"\<close>
-lemma l82: "((zip ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) ((10::nat) # ((20::nat) # ((30::nat) # ([]::nat list))))) = (((1::nat), (10::nat)) # (((2::nat), (20::nat)) # (((3::nat), (30::nat)) # ([]::(nat \<times> nat) list)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l82: "((if ((\<exists>x0\<in>set ([35,65,115,100,102,87,94,52,53]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([35,65,115,100,102,87,94,52,53]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([35,65,115,100,102,87,94,52,53]::nat list)))) = ([35,97,83,68,70,119,94,52,53]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l82}) then () else error "oracle dependency: l82"\<close>
-lemma l83: "((zip ((1::nat) # ((2::nat) # ([]::nat list))) ((10::nat) # ((20::nat) # ((30::nat) # ([]::nat list))))) = (((1::nat), (10::nat)) # (((2::nat), (20::nat)) # ([]::(nat \<times> nat) list))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l83: "((if ((\<exists>x0\<in>set ([35,54,64,50]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([35,54,64,50]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([35,54,64,50]::nat list)))) = ([50,64,54,35]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l83}) then () else error "oracle dependency: l83"\<close>
-lemma l84: "((zip ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) ([]::nat list)) = ([]::(nat \<times> nat) list))"
+lemma l84: "((map (\<lambda>x0::nat. (x0 + (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l84}) then () else error "oracle dependency: l84"\<close>
-lemma l85: "((let x0 = ((0::nat) :: nat) in (let x1 = (foldl (\<lambda>x2 x1. (x2 + x1)) x0 (map (\<lambda>ri::nat. (0::nat) + ri) (bridge_indices ((5::nat) - (0::nat))))) in (let x2 = (x1 :: nat) in x2))) = (10::nat))"
-  by (simp add: upt_conv_Cons)
+lemma l85: "((if ((\<exists>x0\<in>set ([35,36,97,94,68]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([35,36,97,94,68]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([35,36,97,94,68]::nat list)))) = ([35,36,65,94,100]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l85}) then () else error "oracle dependency: l85"\<close>
+lemma l86: "((if ((\<exists>x0\<in>set ([35,99,99,99]::nat list). ((65 \<le> x0 \<and> x0 \<le> 90) \<or> (97 \<le> x0 \<and> x0 \<le> 122))) = True) then (map (\<lambda>x0::nat. if x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (if ((65 \<le> x0 \<and> x0 \<le> 90) = True) then (if (65 \<le> x0 \<and> x0 \<le> 90) then x0 + 32 else x0) else (if ((97 \<le> x0 \<and> x0 \<le> 122) = True) then (if (97 \<le> x0 \<and> x0 \<le> 122) then x0 - 32 else x0) else x0)) else undefined) ([35,99,99,99]::nat list)) else (foldl (\<lambda>x0::(nat list). if x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) then (\<lambda>x1::nat. if x1 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} then (x0 @ [x1]) else undefined) else undefined) ([]::nat list) (rev ([35,99,99,99]::nat list)))) = ([35,67,67,67]::nat list))"
+  by ((intro allI impI; simp add: bridge_folds; fail) | ((auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))
+ML \<open>if null (Thm_Deps.all_oracles @{thms l86}) then () else error "oracle dependency: l86"\<close>
+lemma l87: "((map (\<lambda>x0::nat. (x0 + (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l87}) then () else error "oracle dependency: l87"\<close>
+lemma l88: "((map (\<lambda>x0::nat. (x0 * (2::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((2::nat) # ((4::nat) # ((6::nat) # ([]::nat list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l88}) then () else error "oracle dependency: l88"\<close>
+lemma l89: "(((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l89}) then () else error "oracle dependency: l89"\<close>
+lemma l90: "(((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l90}) then () else error "oracle dependency: l90"\<close>
+lemma l91: "(([]::nat list) = ([]::nat list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l91}) then () else error "oracle dependency: l91"\<close>
+lemma l92: "((map (\<lambda>x0::nat. (x0 + (10::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((11::nat) # ((12::nat) # ((13::nat) # ([]::nat list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l92}) then () else error "oracle dependency: l92"\<close>
+lemma l93: "((map (\<lambda>x0::nat. (x0 + (1::nat))) ([]::nat list)) = ([]::nat list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l93}) then () else error "oracle dependency: l93"\<close>
+lemma l94: "((filter (\<lambda>x0::nat. ((x0 mod (2::nat)) = (0::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))) = ((2::nat) # ((4::nat) # ([]::nat list))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l94}) then () else error "oracle dependency: l94"\<close>
+lemma l95: "((takeWhile (\<lambda>x0::nat. (x0 < (4::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l95}) then () else error "oracle dependency: l95"\<close>
+lemma l96: "((takeWhile (\<lambda>x0::nat. (x0 < (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ([]::nat list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l96}) then () else error "oracle dependency: l96"\<close>
+lemma l97: "((takeWhile (\<lambda>x0::nat. (x0 < (10::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l97}) then () else error "oracle dependency: l97"\<close>
+lemma l98: "((dropWhile (\<lambda>x0::nat. (x0 < (4::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ((4::nat) # ((5::nat) # ([]::nat list))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l98}) then () else error "oracle dependency: l98"\<close>
+lemma l99: "((dropWhile (\<lambda>x0::nat. (x0 < (1::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list))))))) = ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ((5::nat) # ([]::nat list)))))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l99}) then () else error "oracle dependency: l99"\<close>
+lemma l100: "((dropWhile (\<lambda>x0::nat. (x0 < (10::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list))))) = ([]::nat list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l100}) then () else error "oracle dependency: l100"\<close>
+lemma l101: "((filter (\<lambda>x0::nat. ((x0 mod (2::nat)) = (0::nat))) ((1::nat) # ((2::nat) # ((3::nat) # ((4::nat) # ([]::nat list)))))) = ((2::nat) # ((4::nat) # ([]::nat list))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l101}) then () else error "oracle dependency: l101"\<close>
+lemma l102: "((zip ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) ((10::nat) # ((20::nat) # ((30::nat) # ([]::nat list))))) = (((1::nat), (10::nat)) # (((2::nat), (20::nat)) # (((3::nat), (30::nat)) # ([]::(nat \<times> nat) list)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l102}) then () else error "oracle dependency: l102"\<close>
+lemma l103: "((zip ((1::nat) # ((2::nat) # ([]::nat list))) ((10::nat) # ((20::nat) # ((30::nat) # ([]::nat list))))) = (((1::nat), (10::nat)) # (((2::nat), (20::nat)) # ([]::(nat \<times> nat) list))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l103}) then () else error "oracle dependency: l103"\<close>
+lemma l104: "((zip ((1::nat) # ((2::nat) # ((3::nat) # ([]::nat list)))) ([]::nat list)) = ([]::(nat \<times> nat) list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l104}) then () else error "oracle dependency: l104"\<close>
+lemma l105: "((let x0 = ((0::nat) :: nat) in (let x1 = (foldl (\<lambda>x2 x1. (x2 + x1)) x0 (map (\<lambda>ri::nat. (0::nat) + ri) (bridge_indices ((5::nat) - (0::nat))))) in (let x2 = (x1 :: nat) in x2))) = (10::nat))"
+  by (simp add: upt_conv_Cons)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l105}) then () else error "oracle dependency: l105"\<close>
 end

@@ -94,7 +94,7 @@ jobs:
           done
       - name: Replay iterators, congruence rewrites, aliases and default values
         run: |
-          for case in elab/cbv_iter:562:142:86 elab/3710:260:6:6 elab/exposeNames:784:3:2 elab/inductive_pred:1396:11:1 elab/optParam:1656:4:4 elab/simprocTrace:1844:1:1 elab/simproc_erase:1848:6:6 server_interactive/Diff:2448:4:4; do
+          for case in elab/cbv_iter:562:142:106 elab/3710:260:6:6 elab/exposeNames:784:3:2 elab/inductive_pred:1396:11:1 elab/optParam:1656:4:4 elab/simprocTrace:1844:1:1 elab/simproc_erase:1848:6:6 server_interactive/Diff:2448:4:4; do
             IFS=: read -r src theory total checked <<< "$case"
             rc=0
             node survey.mjs upstream "tests/$src.lean" || rc=$?

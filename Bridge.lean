@@ -958,6 +958,17 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Fin.castLT then return ← emit a ctx
       if fn == ``Fin.castLE || fn == ``Fin.cast then return ← emit b ctx
       if fn == ``Fin.subNat then return s!"({← emit a ctx} - {← emit m ctx})"
+    if e.isAppOfArity ``String.map 2 then
+      return s!"(map {← emit e.appFn!.appArg! ctx} {← emit e.appArg! ctx})"
+    if e.isAppOfArity ``Rat.ceil 1 then return s!"(ceiling {← emit e.appArg! ctx})"
+    if e.isAppOfArity ``OfScientific.ofScientific 5 then
+      let a := e.getAppArgs
+      if a[0]!.isConstOf ``Rat && a[1]!.isConstOf ``Rat.instOfScientific then
+        let some m := a[2]!.rawNatLit? | throw "nonliteral scientific mantissa"
+        let some k := a[4]!.rawNatLit? | throw "nonliteral scientific exponent"
+        let op ← if a[3]!.isConstOf ``Bool.true then pure "/"
+          else if a[3]!.isConstOf ``Bool.false then pure "*" else throw "unknown exponent sign"
+        return s!"(({m}::rat) {op} (10 ^ ({k}::nat)))"
     if e.isAppOfArity ``String.foldl 4 then
       let a := e.getAppArgs
       return s!"(foldl {← emit a[1]! ctx} {← emit a[2]! ctx} {← emit a[3]! ctx})"
@@ -1012,6 +1023,18 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return ← iterSequence e.appArg! e.appFn!.appArg! (fun x => emit x ctx)
     if e.isAppOfArity `Std.Iter.fold 8 then
       let args := e.getAppArgs
+      if args[7]!.isAppOfArity `String.revChars 1 &&
+          args[3]!.isAppOfArity `Std.Iterators.Types.Map.instIterator 9 &&
+          args[4]!.isAppOfArity `Std.Iterators.Types.Map.instIteratorLoop 11 then
+        let inner := args[3]!.getAppArgs[6]!
+        unless inner.isAppOfArity `String.Slice.RevPosIterator.instIteratorSubtypePosNeEndPosOfPure 3 &&
+            inner == args[4]!.getAppArgs[8]! && inner.appArg!.isAppOfArity `Applicative.toPure 2 &&
+            inner.appArg!.appArg!.isAppOfArity `Monad.toApplicative 2 &&
+            inner.appArg!.appArg!.appArg!.isConstOf `Id.instMonad &&
+            args[3]!.getAppArgs[5]!.isConstOf `Id.instMonad &&
+            args[4]!.getAppArgs[6]!.isConstOf `Id.instMonad &&
+            args[4]!.getAppArgs[7]!.isConstOf `Id.instMonad do throw "custom reverse iterator"
+        return s!"(foldl {← emit args[5]! ctx} {← emit args[6]! ctx} (rev {← emit args[7]!.appArg! ctx}))"
       if args[7]!.isAppOfArity `List.iter 2 && args[4]!.isAppOfArity `Std.Iterators.Types.ListIterator.instIteratorLoop 5 &&
           args[4]!.getAppArgs[2]!.isConstOf `Id.instMonad && args[4]!.appArg!.isConstOf `Id.instMonad then
         let xs ← iterSequence args[7]! args[3]! (fun x => emit x ctx)
@@ -1250,6 +1273,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let mem := mkAppN (mkConst ``List.contains e.getAppFn.constLevels!) #[t,a,c,b]
         let xs ← emit c ctx
         return s!"(if {← emit mem ctx} then {xs} else {← emit b ctx} # {xs})"
+      if fn == ``List.sum && t.isConstOf ``Int && a.isConstOf ``Int.instAdd &&
+          b.isAppOfArity ``Zero.ofOfNat0 2 && b.appArg!.isAppOfArity `instOfNat 1 then
+        return s!"(sum_list {← emit c ctx})"
       if fn == ``List.sum && t.isConstOf ``Nat && a.isConstOf ``instAddNat &&
           b.isAppOfArity ``Zero.ofOfNat0 2 && b.appArg!.isAppOfArity ``instOfNatNat 1 then
         return s!"(sum_list {← emit c ctx})"
@@ -2596,6 +2622,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: take_drop; fail) | auto)"
         else if prop.contains " < (2::nat)" && prop.contains " mod (2::nat)" then
           "  by ((auto simp: bridge_lt_two; fail) | auto)"
+        else if prop.contains "(ceiling " then
+          "  by (simp add: ceiling_def)"
         else if prop.contains "(bridge_indices " then
           "  by (simp add: upt_conv_Cons)"
         else if portable || native?.isSome then
@@ -2831,6 +2859,19 @@ lemma bridge_powmod_odd [simp]:
 | "bridge_contains p (x # xs) = (take (length p) (x # xs) = p \<or> bridge_contains p xs)"
 "#
     out := out.replace "lemma l0:" (containsDef ++ "lemma l0:")
+  if out.contains "(ceiling " then
+    let rounding := r#"lemma bridge_floor_neg_one [simp]: "floor (-1::rat) = -1"
+  using floor_of_int[where 'a=rat and z="-1"] by simp
+lemma bridge_floor_pos [simp]: "floor ((numeral m::rat) / numeral n) = numeral m div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k="numeral m" and l="numeral n"] by simp
+lemma bridge_floor_neg [simp]: "floor (- ((numeral m::rat) / numeral n)) = (- numeral m) div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k="- numeral m" and l="numeral n"] by simp
+lemma bridge_floor_unit [simp]: "floor ((1::rat) / numeral n) = 1 div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k=1 and l="numeral n"] by simp
+lemma bridge_floor_nunit [simp]: "floor (- ((1::rat) / numeral n)) = (-1) div numeral n"
+  using floor_divide_of_int_eq[where 'a=rat and k="-1" and l="numeral n"] by simp
+"#
+    out := out.replace "lemma l0:" (rounding ++ "lemma l0:")
   if out.contains "(bridge_indices " then
     let indices := r#"definition bridge_indices :: "nat \<Rightarrow> nat list" where
   "bridge_indices n = [0..<n]"
