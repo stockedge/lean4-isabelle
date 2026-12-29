@@ -1692,6 +1692,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp; fail) | auto)"
         else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
           "  by ((intro allI impI; (rule bridge_filter_le | rule bridge_filter_lt); auto; fail) | auto)"
+        else if prop.contains "else f z = undefined" && prop.contains "(lists " then
+          -- Simplify set, append and map operations before searching over
+          -- the quantified carrier assumptions of polymorphic list functions.
+          "  by (auto)"
         else if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
