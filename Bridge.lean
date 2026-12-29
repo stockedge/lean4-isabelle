@@ -468,10 +468,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
-            if (prop.splitOn "\\<or>").length > 5 then
-              "  by (intro allI impI; presburger)"
-            else
-              "  by (intro allI impI; (linarith | (simp add: algebra_simps; linarith?)))"
+            -- Try cheap closed proofs before splitting irrelevant disjunctions.
+            -- The fail combinator backtracks if simplification leaves any goal.
+            let fallback := if ((prop.splitOn "\\<longrightarrow>").getLast!.splitOn "\\<or>").length > 5 then
+                "presburger"
+              else "linarith | (simp add: algebra_simps; linarith?)"
+            "  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: distrib_left; fail) | " ++ fallback ++ "))"
           else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
