@@ -163,6 +163,11 @@ in
   val _ = check @{thm Replay.l152} @{prop "ALL x y::nat. (x AND y, x OR y, x XOR y, x * 2^y, x div 2^y) = (x AND y, x OR y, x XOR y, x * 2^y, x div 2^y)"}
   val _ = check @{thm Replay.l153} @{prop "ALL x::nat. x < 2^4 --> (ALL y::nat. y < 2^4 --> (x AND y, x OR y, x XOR y, 2^4 - 1 - x, (2^4 - y) mod 2^4, x = y) = (x AND y, x OR y, x XOR y, 2^4 - 1 - x, (2^4 - y) mod 2^4, x = y))"}
   val _ = check @{thm Replay.l154} @{prop "(((3 mod 2^4) * 2^(5 mod 2^3)) mod 2^4, (12 mod 2^4) div 2^(2 mod 2^3), ((9 mod 2^4) * 2^1) mod 2^4, (15 mod 2^4) div 2^4) = (0::nat,3::nat,2::nat,0::nat)"}
+  val _ = check @{thm Replay.l155} @{prop "ALL n::nat. ALL p::nat * nat. fst p < n & snd p < 2^5 --> fst p < n"}
+  val _ = check @{thm Replay.l156} @{prop "ALL n::nat. ALL xs::(nat * nat) option list. (ALL o1. o1 \<in> set xs --> (ALL p. o1 = Some p --> fst p < n)) --> rev (rev xs) = xs"}
+  val _ = check @{thm Replay.l157} @{prop "ALL p::nat * nat. snd p < 0 --> False"}
+  val _ = check @{thm Replay.l158} @{prop "ALL n::nat. ALL xs::nat list. (ALL z. z \<in> set xs --> z < 2^n) & length xs = 3 --> length xs = 3"}
+  val _ = check @{thm Replay.l159} @{prop "ALL n::nat. ([]::nat list) = []"}
 end
 \<close>
 end

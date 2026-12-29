@@ -525,4 +525,16 @@ lemma l153: "(\<forall>x0::nat. x0 < 2 ^ (4::nat) \<longrightarrow> (\<forall>x1
   done
 lemma l154: "((((((3::nat) mod (2 ^ (4::nat))) * (2 ^ ((5::nat) mod (2 ^ (3::nat))))) mod (2 ^ (4::nat))), ((((12::nat) mod (2 ^ (4::nat))) div (2 ^ ((2::nat) mod (2 ^ (3::nat))))), (((((9::nat) mod (2 ^ (4::nat))) * (2 ^ (1::nat))) mod (2 ^ (4::nat))), (((15::nat) mod (2 ^ (4::nat))) div (2 ^ (4::nat)))))) = ((0::nat), ((3::nat), ((2::nat), (0::nat)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l155: "(\<forall>x0::nat. (\<forall>x1::(nat \<times> nat). ((fst x1) < x0 \<and> (snd x1) < 2 ^ (5::nat)) \<longrightarrow> ((fst x1) < x0)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l156: "(\<forall>x0::nat. (\<forall>x1::(((nat \<times> nat) option) list). (\<forall>z1_0::((nat \<times> nat) option). z1_0 \<in> set x1 \<longrightarrow> (\<forall>z1_1::(nat \<times> nat). z1_0 = Some z1_1 \<longrightarrow> (fst z1_1) < x0)) \<longrightarrow> ((rev (rev x1)) = x1)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l157: "(\<forall>x0::(nat \<times> nat). (snd x0) < (0::nat) \<longrightarrow> False)"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l158: "(\<forall>x0::nat. (\<forall>x1::(nat list). ((\<forall>z1_0::nat. z1_0 \<in> set x1 \<longrightarrow> z1_0 < 2 ^ x0) \<and> length x1 = (3::nat)) \<longrightarrow> ((length x1) = (3::nat))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l159: "(\<forall>x0::nat. (([]::nat list) = ([]::nat list)))"
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
 end

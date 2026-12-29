@@ -129,8 +129,13 @@ end zzzzzzzzzzzzzzzzzzzzz_typedPi
 namespace zzzzzzzzzzzzzzzzzzzzz_word
 theorem a (x y : Nat) : (x &&& y, x ||| y, x ^^^ y, x <<< y, x >>> y) =
     (x &&& y, x ||| y, x ^^^ y, x <<< y, x >>> y) := rfl
-theorem b (x y : BitVec 4) : ((x &&& y).toNat, (x ||| y).toNat, (x ^^^ y).toNat, (~~~x).toNat, (-y).toNat, x == y) =
-    ((x &&& y).toNat, (x ||| y).toNat, (x ^^^ y).toNat, (~~~x).toNat, (-y).toNat, x == y) := rfl
+theorem b (x y : BitVec 4) : ((x &&& y), (x ||| y), (x ^^^ y), (~~~x), (-y), x == y) =
+    ((x &&& y), (x ||| y), (x ^^^ y), (~~~x), (-y), x == y) := rfl
 theorem c : ((3#4 <<< 5#3).toNat, (12#4 >>> 2#3).toNat, (9#4 <<< 1).toNat, (15#4 >>> 4).toNat) =
     (0, 3, 2, 0) := by decide
+theorem d (n : Nat) (p : Fin n × BitVec 5) : p.1.val < n := p.1.isLt
+theorem e (n : Nat) (xs : List (Option (Fin n × Nat))) : xs.reverse.reverse = xs := List.reverse_reverse xs
+theorem f (p : Nat × Fin 0) : False := Fin.elim0 p.2
+theorem g (n : Nat) (v : Vector (BitVec n) 3) : v.toArray.size = 3 := v.size_toArray
+theorem h (n : Nat) : ([] : List (Fin n)) = [] := rfl
 end zzzzzzzzzzzzzzzzzzzzz_word

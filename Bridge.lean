@@ -69,6 +69,10 @@ def bitAt (x i : String) : String :=
 partial def guardedType (t : Expr) : Bool :=
   if (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 ||
       t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then true
+  else if t.isAppOfArity ``Prod 2 then
+    guardedType t.appFn!.appArg! || guardedType t.appArg!
+  else if t.isAppOfArity ``List 1 || t.isAppOfArity ``Array 1 || t.isAppOfArity ``Option 1 then
+    guardedType t.appArg!
   else if let .forallE _ src dst _ := t then
     let a := guardedType src
     let b := guardedType dst
@@ -81,6 +85,26 @@ partial def guardedType (t : Expr) : Bool :=
 partial def domainGuard (render : Expr → List (Option String) → Except String String)
     (a : Expr) (x : String) (ctx : List (Option String)) (depth : Nat := 0) :
     Except String (String × Option String) := do
+  if a.isAppOfArity ``Prod 2 then
+    let (s,l) ← domainGuard render a.appFn!.appArg! s!"(fst {x})" ctx (depth+1)
+    let (t,r) ← domainGuard render a.appArg! s!"(snd {x})" ctx (depth+1)
+    let condition := match l,r with
+      | some p, some q => some s!"({p} \\<and> {q})"
+      | _,_ => l <|> r
+    return (s!"({s} \\<times> {t})",condition)
+  -- Keep the existing set representation when carrier? can express it.
+  if (carrier? a).isNone && guardedType a &&
+      (a.isAppOfArity ``Option 1 || a.isAppOfArity ``List 1 || a.isAppOfArity ``Array 1 || a.isAppOfArity ``Vector 2) then
+    let vec := a.isAppOfArity ``Vector 2
+    let elem := if vec then a.appFn!.appArg! else a.appArg!
+    if guardedType elem && (carrier? elem).isNone then
+      let z := s!"z{ctx.length}_{depth}"
+      let (t,some pred) ← domainGuard render elem z ctx (depth+1) | throw "missing element restriction"
+      if a.isAppOfArity ``Option 1 then
+        return (s!"({t} option)",some s!"(\\<forall>{z}::{t}. {x} = Some {z} \\<longrightarrow> {pred})")
+      let g := s!"(\\<forall>{z}::{t}. {z} \\<in> set {x} \\<longrightarrow> {pred})"
+      if vec then return (s!"({t} list)",some s!"({g} \\<and> length {x} = {← render a.appArg! ctx})")
+      return (s!"({t} list)",some g)
   if a.isAppOfArity ``Subtype 2 then
     let (t,base) ← domainGuard render a.appFn!.appArg! x ctx depth
     let pred := (mkApp (a.appArg!.liftLooseBVars 0 1) (mkBVar 0)).headBeta
@@ -333,11 +357,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [a] := as then
       if fn == ``Bool.not then return s!"(\\<not> {← emit a ctx})"
       if fn == ``List.nil then
-        if let some (_,t) := carrier? a then return s!"([]::{t} list)"
-        return s!"([]::{← ty a} list)"
+        let (t,_) ← domainGuard (fun v c => emit v c) a "unused" ctx
+        return s!"([]::{t} list)"
       if fn == ``Option.none then
-        if let some (_,t) := carrier? a then return s!"(None::{t} option)"
-        return s!"(None::{← ty a} option)"
+        let (t,_) ← domainGuard (fun v c => emit v c) a "unused" ctx
+        return s!"(None::{t} option)"
     if let [a,b] := as then
       if fn == ``Bool.and then return s!"({← emit a ctx} \\<and> {← emit b ctx})"
       if fn == ``Bool.or then return s!"({← emit a ctx} \\<or> {← emit b ctx})"
