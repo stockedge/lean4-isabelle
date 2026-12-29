@@ -38,13 +38,13 @@ replay(dir,'Cases',[
 replay('build/history/','History',[
   ['def18','905782d1481c702c419069648243f9d88d0f7f14']
 ],['ex1','fibTest','weightedTest'])
-replay('build/indexed/','Indexed',[],['boundTest','stayStep','stepIndex','zOpen','zPair','zSized','zToggle'])
+replay('build/indexed/','Indexed',[],['boundTest','stayStep','stepIndex','zOpen','zPair','zSized','zToggle','zzFixed','zzOpen'])
 writeFileSync(dir+'Reject.lean',[
-  'def dependent (m : Fin 4) : (n : Nat) → Fin (m.val+n+1)','  | 0 => ⟨0, Nat.zero_lt_succ _⟩',
-  '  | n+1 => (dependent m n).succ','theorem boundTest (m : Fin 4) : (dependent m 2).val = 2 := rfl',''
+  'def dependent (m : USize) : (n : Nat) → Fin (m.toNat+n+1)','  | 0 => ⟨0, Nat.zero_lt_succ _⟩',
+  '  | n+1 => (dependent m n).succ','theorem boundTest (m : USize) : (dependent m 2).val = 2 := rfl',''
 ].join('\n'))
 rmSync(dir+'Reject.thy',{force:true})
 const reject=spawnSync('lean',['--run','Bridge.lean',dir+'Reject.lean',dir+'Reject.thy'],{encoding:'utf8'})
 assert.ok(reject.status && !existsSync(dir+'Reject.thy'))
-assert.match(reject.stdout+reject.stderr,/unsupported recursive parameter/)
-console.log('PASS: 4 upstream and 18 local typed cases, 7 range proofs, Fin capture rejected')
+assert.match(reject.stdout+reject.stderr,/platform-dependent recursion bound/)
+console.log('PASS: 4 upstream and 20 local typed cases, 9 range proofs, USize capture rejected')

@@ -986,7 +986,7 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
 -- only a single numeral. Each dependent recursor must prove its own range.
 structure BoundCollection where
   seen : Std.HashSet (Expr × List Expr) := {}
-  calls : Array (Expr × List String) := #[]
+  calls : Array (Expr × List (Option Expr)) := #[]
 
 -- A shared expression may occur under distinct binder types. Memoize the
 -- scope as well as the term, and reject any unverified capture.
@@ -1002,13 +1002,23 @@ partial def collectBounds (e : Expr) (scope : List Expr) :
         -- free parameter in the return family or the recursive step.
         let call := mkApp2 (e.appFn!.appFn!.liftLooseBVars 0 1) (mkBVar 0)
           (e.appArg!.liftLooseBVars 0 1)
-        let mut types := []
+        -- A captured parameter may itself depend on older binders. Walk
+        -- outward, retaining holes so de Bruijn indices stay aligned.
+        let mut needed : Std.HashSet Nat := {}
         for i in [1:call.looseBVarRange] do
-          if call.hasLooseBVar i then
-            let some t := scope[i-1]? >>= fun t => (ty t).toOption
-              | throw "unsupported recursive parameter"
-            types := t :: types
-        let entry := (call,types.reverse)
+          if call.hasLooseBVar i then needed := needed.insert i
+        let mut types := []
+        let mut last := 0
+        for i in [1:scope.length+1] do
+          if needed.contains i then
+            let some t := scope[i-1]? | throw "missing recursive parameter"
+            for j in [:t.looseBVarRange] do
+              if t.hasLooseBVar j then needed := needed.insert (i+j+1)
+            types := some t :: types
+            last := i
+          else types := none :: types
+        if needed.toList.any (· > scope.length) then throw "unbound recursive parameter"
+        let entry := (call,types.reverse.take last)
         modify fun st => if st.calls.contains entry then st else { st with calls := st.calls.push entry }
   match e with
   | .app f x => collectBounds f scope; collectBounds x scope
@@ -1029,19 +1039,23 @@ def renderTerm (term : Expr) : Except String (String × Array (List String × St
   let mut bounds := #[]
   for (call,types) in st.calls do
     let .lam _ _ result _ := call.appFn!.appFn!.appArg! | throw "missing index"
-    let mut ctx := [some "idx"]
-    let mut params := ["idx :: nat"]
-    for i in [1:call.looseBVarRange] do
-      if call.hasLooseBVar i then
-        let name := s!"param{i}"
-        ctx := ctx ++ [some name]
-        let some t := types[params.length-1]? | throw "missing parameter type"
-        params := (name ++ " :: " ++ t) :: params
-      else ctx := ctx ++ [none]
+    let mut ctx := []
+    let mut params := []
+    let mut guards := []
+    for t in types.reverse do
+      if let some a := t then
+        let name := s!"param{types.length - ctx.length}"
+        let (kind,g) ← domainGuard (fun v c => emit v c) a name ctx
+        if let some p := g then guards := p :: guards
+        ctx := some name :: ctx
+        params := (name ++ " :: " ++ kind) :: params
+      else ctx := none :: ctx
+    ctx := some "idx" :: ctx
+    params := params.reverse ++ ["idx :: nat"]
     let value ← emit call ctx
     -- Instantiate the motive at the same index as the generalized call.
     let limit ← emit (result.appArg!.instantiate1 (mkBVar 0)) ctx
-    let bound := s!"({value} < {limit})"
+    let bound := guards.foldl (fun b g => s!"({g} \\<longrightarrow> {b})") s!"({value} < {limit})"
     if bound.contains platformWidth then throw "platform-dependent recursion bound"
     bounds := bounds.push (params,bound)
   return (prop,bounds)

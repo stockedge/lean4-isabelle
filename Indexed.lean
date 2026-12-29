@@ -29,3 +29,13 @@ def sized (xs : List Nat) : (n : Nat) → Fin (xs.length+n+1)
   | n+1 => (sized xs n).succ
 theorem zSized (xs : List Nat) (n : Nat) :
     (sized xs (n+1)).val = (sized xs n).val + 1 := rfl
+
+def startAt (m : Fin 4) : (n : Nat) → Fin (n+4)
+  | 0 => ⟨m.val, m.isLt⟩
+  | n+1 => (startAt m n).succ
+theorem zzFixed (m : Fin 4) : (startAt m 0).val = m.val := rfl
+
+def fromIndex (k : Nat) (m : Fin k) : (n : Nat) → Fin (m.val+n+1)
+  | 0 => ⟨m.val, by omega⟩
+  | n+1 => (fromIndex k m n).succ
+theorem zzOpen (k : Nat) (m : Fin k) : (fromIndex k m 0).val = m.val := rfl
