@@ -2086,7 +2086,18 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
         else if prop.contains "(bridge_assoc " || prop.contains "(bridge_comm " ||
             prop.contains "(bridge_idem " || prop.contains "(bridge_unit " then
-          "  by (intro allI impI; (frule bridge_swap, assumption)?; (frule bridge_contract, assumption)?; simp add: bridge_laws)"
+          r#"  by ((intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (frule bridge_extend, assumption, assumption, assumption, assumption, assumption)?
+       ; (frule bridge_swap, assumption)?
+       ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (frule bridge_overlap, assumption, assumption, assumption, assumption, assumption, assumption, assumption)?
+       ; (frule bridge_swap, assumption)?
+       ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
+       ; (frule bridge_swap, assumption)?
+       ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail))"#
         else if prop.contains "ordLE" || prop.contains "ordLT" then
           "  by (intro allI impI; metis)"
         else if prop.contains "(bridge_powmod " then
@@ -2240,6 +2251,22 @@ lemma bridge_contract:
    \<forall>x\<in>A. \<forall>y\<in>A. f x (f x y) = f x y"
   unfolding bridge_assoc_def bridge_idem_def by metis
 lemmas bridge_laws = bridge_assoc_def bridge_comm_def bridge_idem_def bridge_unit_def
+lemma bridge_closed:
+  "f \<in> {g. \<forall>x. if x \<in> A then g x \<in> {h. \<forall>y. if y \<in> A then h y \<in> A else h y = undefined} else g x = undefined} \<Longrightarrow> \<forall>x\<in>A. \<forall>y\<in>A. f x y \<in> A" by (auto split: if_splits)
+lemma bridge_extend:
+  assumes "bridge_assoc A f" "f a (f b c) = d" "a \<in> A" "b \<in> A" "c \<in> A" "\<forall>x\<in>A. \<forall>y\<in>A. f x y \<in> A"
+  shows "\<forall>z\<in>A. f a (f b (f c z)) = f d z"
+  using assms unfolding bridge_assoc_def by metis
+lemma bridge_expand:
+  assumes "bridge_assoc A f" "d = f a b" "a \<in> A" "b \<in> A"
+  shows "\<forall>z\<in>A. f a (f b z) = f d z"
+  using assms unfolding bridge_assoc_def by metis
+lemma bridge_overlap:
+  assumes "bridge_assoc A f" "f a (f b c) = d" "f b (f c e) = g"
+    "a \<in> A" "b \<in> A" "c \<in> A" "e \<in> A" "\<forall>x\<in>A. \<forall>y\<in>A. f x y \<in> A"
+  shows "f d e = f a g"
+  using bridge_extend[OF assms(1,2,4,5,6,8)] assms(3,7) by auto
+lemma bridge_squares: "f a a = f b b \<Longrightarrow> f b b = f a a" by simp
 "#
     out := out.replace "lemma l0:" (laws ++ "lemma l0:")
   if out.contains "(bridge_powmod " then
