@@ -110,6 +110,7 @@ jobs:
             build/wordops/Replay.thy
             build/listops/Replay.thy
             build/list-induction/Replay.thy
+            build/fold-sum/Replay.thy
             build/products/Replay.thy
             build/nonzero/Replay.thy
             build/rules/Replay.thy

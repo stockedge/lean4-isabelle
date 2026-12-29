@@ -1882,6 +1882,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
+    let proof := if rules?.isNone && proof.startsWith "  by " &&
+        prop.contains "(foldr " && prop.contains "(sum_list (map " then
+        "  by ((intro allI impI; rule bridge_foldr_sum; simp add: add.commute; fail) | (" ++
+          (proof.drop 5).toString ++ "))"
+      else proof
     let proof := if rules?.isNone && proof.startsWith "  by " && prop.contains "(lists " &&
         prop.contains "(map " && (prop.contains "(foldl " || prop.contains "(foldr ") then
         "  by ((intro allI impI; simp add: bridge_folds; fail) | (" ++ (proof.drop 5).toString ++ "))"
@@ -1950,6 +1955,12 @@ lemma bridge_append_acc [simp]:
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
+  if out.contains "rule bridge_foldr_sum" then
+    let equations := r#"lemma bridge_foldr_sum:
+  "(\<And>x a. f x a = g x + a) \<Longrightarrow> foldr f xs (0::nat) = sum_list (map g xs)"
+  by (induction xs) simp_all
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "simp add: bridge_folds" then
     let equations := r#"lemma bridge_foldr_guard:
   assumes "xs \<in> lists A" "z \<in> B" "\<And>x y. x \<in> A \<Longrightarrow> y \<in> B \<Longrightarrow> f x y \<in> B"

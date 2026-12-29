@@ -33,3 +33,24 @@ entries.forEach(([_,id,name],i)=>{
 })
 writeFileSync(dir+'ROOT','session ListInduction = HOL + theories Replay\n')
 execSync('isabelle build -o quick_and_dirty=false -D '+dir,{stdio:'inherit'})
+
+// This fixture also contains a deliberate error. Keep it in the frontend
+// input, and select the five replayable declarations by their source lines.
+const sumDir = 'build/fold-sum/'
+mkdirSync(sumDir,{recursive:true})
+const source = readFileSync((process.argv[2] ?? 'upstream') + '/tests/elab/simpHigherOrder.lean','utf8').split('\n')
+for (const i of [24,41,51]) {
+  assert.ok(source[i-1].startsWith('example '))
+  source[i-1] = source[i-1].replace('example ','theorem sumEx'+i+' ')
+}
+writeFileSync(sumDir+'Input.lean',source.join('\n'))
+writeFileSync(sumDir+'lines','15,24,41,49,51')
+rmSync(sumDir+'Replay.thy',{force:true})
+const sums = execFileSync('lean',['--run','Bridge.lean','--survey',sumDir+'Input.lean',sumDir+'Replay.thy',sumDir+'lines'],{encoding:'utf8'})
+assert.deepEqual([...sums.matchAll(/^l\d+ (\S+) #\[/gm)].map(m=>m[1]),
+  ['add_eq_add_cancel','foldr_to_sum','sumEx24','sumEx41','sumEx51'])
+const sumTheory = readFileSync(sumDir+'Replay.thy','utf8')
+assert.equal(sumTheory.match(/rule bridge_foldr_sum/g)?.length,4)
+assert.equal(sumTheory.match(/Thm_Deps.all_oracles/g)?.length,5)
+writeFileSync(sumDir+'ROOT','session FoldSum = HOL + theories Replay\n')
+execSync('isabelle build -o quick_and_dirty=false -D '+sumDir,{stdio:'inherit'})
