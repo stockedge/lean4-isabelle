@@ -290,23 +290,27 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Nat.brecOn 3 || e.isAppOfArity ``List.brecOn 4 then
       let isList := fn == ``List.brecOn
       let .lam _ _ result _ := e.appFn!.appFn!.appArg! | throw "missing recursion motive"
-      if result.hasLooseBVar 0 then throw "dependent recursion motive"
+      if result.hasLooseBVar 0 then
+        let motive := e.appFn!.appFn!.appArg!
+        unless !isList && result.isAppOfArity ``Fin 1 && !motive.hasLooseBVars &&
+            !e.appArg!.hasLooseBVars && !motive.hasFVar && !e.appArg!.hasFVar do
+          throw "dependent recursion motive"
       let (base,body,history) ← primitiveBranches e.appArg! isList ctx.length
       let z ← emit base ctx
       let x ← emit e.appFn!.appArg! ctx
       let k := s!"arg{ctx.length}"
       let t := s!"rest{ctx.length}"
       let r := s!"prior{ctx.length}"
+      -- Constructor forms let the HOL simplifier unfold short recursions
+      -- without globally expanding unrelated numerals.
+      let mut target := x
+      let arg := e.appFn!.appArg!
+      if !isList && arg.isAppOfArity ``OfNat.ofNat 3 then
+        if let some n := arg.appFn!.appArg!.rawNatLit? then
+          if n ≤ 64 then
+            target := "0"
+            for _ in [:n] do target := s!"(Suc {target})"
       if history then
-        -- Constructor forms let the HOL simplifier unfold short recursions
-        -- without globally expanding unrelated numerals.
-        let mut target := x
-        let arg := e.appFn!.appArg!
-        if !isList && arg.isAppOfArity ``OfNat.ofNat 3 then
-          if let some n := arg.appFn!.appArg!.rawNatLit? then
-            if n ≤ 64 then
-              target := "0"
-              for _ in [:n] do target := s!"(Suc {target})"
         let stepCtx := if isList then some t :: some k :: ctx else some k :: ctx
         let step ← emit body (none :: stepCtx)
         let recursor := if isList then "rec_list" else "rec_nat"
@@ -314,9 +318,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         return s!"(hd ({recursor} [{z}] (\\<lambda>{args} {r}. {step} # {r}) {target}))"
       if isList then
         let step ← emit body (some r :: some t :: some k :: ctx)
-        return s!"(rec_list {z} (\\<lambda>{k} {t} {r}. {step}) {x})"
+        return s!"(rec_list {z} (\\<lambda>{k} {t} {r}. {step}) {target})"
       let step ← emit body (some r :: some k :: ctx)
-      return s!"(rec_nat {z} (\\<lambda>{k} {r}. {step}) {x})"
+      return s!"(rec_nat {z} (\\<lambda>{k} {r}. {step}) {target})"
     if e.isConstOf ``Unit.unit || e.isConstOf ``PUnit.unit then return "()"
     if let [_,x] := e.getAppArgs.toList then
       if fn == ``id || fn == ``Id.run then return ← emit x ctx
@@ -979,10 +983,35 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
 
 -- Only unfold definitions in this input. Never delta-reduce library primitives
 -- or interpret an opaque declaration by consulting executable code.
-def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except String String := do
+-- Quantify over every natural input, even when the source statement uses
+-- only a single numeral. Each dependent recursor must prove its own range.
+def dependentCalls (term : Expr) : Array Expr := runST fun world => do
+  let calls : ST.Ref world (Array Expr) ← ST.mkRef (#[] : Array Expr)
+  term.forEach (ω := world) fun e => do
+    if e.isAppOfArity ``Nat.brecOn 3 then
+      let motive := e.appFn!.appFn!.appArg!
+      if let .lam _ _ result _ := motive then
+        if result.hasLooseBVar 0 && result.isAppOfArity ``Fin 1 then
+          let call := mkApp2 e.appFn!.appFn! (mkBVar 0) e.appArg!
+          calls.modify fun xs => if xs.contains call then xs else xs.push call
+  calls.get
+
+def renderTerm (term : Expr) : Except String (String × Array String) := do
+  let prop ← emit term
+  let mut bounds := #[]
+  for call in dependentCalls term do
+    let .lam _ _ result _ := call.appFn!.appFn!.appArg! | throw "missing index"
+    let value ← emit call [some "idx"]
+    let limit ← emit result.appArg! [some "idx"]
+    let bound := s!"({value} < {limit})"
+    if bound.contains platformWidth then throw "platform-dependent recursion bound"
+    bounds := bounds.push bound
+  return (prop,bounds)
+
+def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except String (String × Array String) := do
   let mut term := input
   for _ in [:12] do
-    if let .ok result := emit (ds.lower (lowerEnums env term)) then return result
+    if let .ok result := renderTerm (ds.lower (lowerEnums env term)) then return result
     let next := term.replace fun e => do
       let .const n levels := e.getAppFn | none
       let some (.defnInfo d) := env.constants.map₂.find? n | none
@@ -992,7 +1021,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
     if next == term then break
     if next.approxDepth > 512 then throw "local definition expansion too deep"
     term := next
-  emit (ds.lower (lowerEnums env term))
+  renderTerm (ds.lower (lowerEnums env term))
 
 def lowDigits : String :=
   "lemma low_digits:\n" ++
@@ -1120,7 +1149,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
     let translated := translateType env ds info.type
-    let .ok prop := translated | do
+    let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
       continue
@@ -1157,6 +1186,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else "  by (" ++ standard ++ ")"
     IO.println s!"l{count} {n} {axs} {rules?.isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
+    for h : j in [:bounds.size] do
+      out := out ++ s!"lemma range_{count}_{j}: \"(\\<forall>idx::nat. {bounds[j]})\"\nproof\n  fix idx :: nat\n  show \"{bounds[j]}\" by (induction idx) auto\nqed\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
