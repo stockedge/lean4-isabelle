@@ -278,6 +278,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<lambda>{x}::{kind}. if {test} then {value} else undefined)"
     return s!"(\\<lambda>{x}::{kind}. {value})"
   | .letE _ t v b _ =>
+    -- Machine values are natural bit patterns. A local binding shares the
+    -- translated value without adding a new universal or a range premise.
+    if (machineType? t).isSome then
+      let x := s!"x{ctx.length}"
+      return s!"(let {x} = ({← emit v ctx} :: nat) in {← emit b (some x :: ctx)})"
     if let .ok kind := ty t then
       let x := s!"x{ctx.length}"
       return s!"(let {x} = ({← emit v ctx} :: {kind}) in {← emit b (some x :: ctx)})"

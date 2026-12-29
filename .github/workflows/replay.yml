@@ -70,6 +70,10 @@ jobs:
         run: |
           node survey.mjs upstream /trailingZeros.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/compile/trailingZeros.lean');eq(r.status,'batch-checked');eq(r.mapping.length,26)"
+      - name: Replay widened machine integers and check sharing
+        run: |
+          node survey.mjs upstream /grind_hom_sharing.lean
+          node -e "const fs=require('fs'),eq=require('assert').strictEqual,r=JSON.parse(fs.readFileSync('build/survey/results.jsonl','utf8'));eq(r.file,'tests/elab/grind_hom_sharing.lean');eq(r.status,'batch-checked');eq(r.mapping.length,3);const src=fs.readFileSync('build/survey/'+r.theory+'.thy','utf8');eq(src.split('(let ').length-1,27)"
       - name: Replay Lean count monotonicity examples
         run: |
           node survey.mjs upstream /grind_countP.lean
@@ -87,6 +91,7 @@ jobs:
             build/wordops/Replay.thy
             build/listops/Replay.thy
             build/rules/Replay.thy
+            build/survey/Survey1107.thy
             build/survey/Survey998.thy
             build/history/Replay.thy
             build/indexed/Replay.thy
