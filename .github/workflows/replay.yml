@@ -87,6 +87,19 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay local opaque values, types and predicates
+        run: |
+          for case in grind_15747:6:903 grind_funCC:14:1075; do
+            IFS=: read -r src count theory <<< "$case"
+            node survey.mjs upstream "/$src.lean"
+            node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
+            diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
+          done
+          rc=0
+          node survey.mjs upstream /defeqAttrib.lean || rc=$?
+          test "$rc" = 1
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const a=require('assert/strict');a.equal(r.file,'tests/elab/defeqAttrib.lean');a.equal(r.status,'partial-checked');a.equal(r.sources.length,11);a.equal(r.mapping.length,9);a.deepEqual(r.rejected,['REJECT axiom a_eq_b forbidden axiom testSorry','REJECT axiom Tricky.a_eq_b forbidden axiom testSorry'])"
+          diff -u sample/Survey658.thy build/survey/Survey658.thy
       - name: Replay associative laws and audit admitted proofs
         run: |
           rc=0
@@ -158,6 +171,9 @@ jobs:
             build/range-results.jsonl
             build/survey/Survey1693*.thy
             build/orders/Replay.thy
+            build/survey/Survey658.thy
+            build/survey/Survey903.thy
+            build/survey/Survey1075.thy
             build/survey/Survey940.thy
             build/survey/Survey941.thy
             build/survey/Survey942.thy

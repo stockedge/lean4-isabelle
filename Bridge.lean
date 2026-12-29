@@ -1714,10 +1714,36 @@ def renderTerm (term : Expr) : Except String (String × Array (List String × St
       bounds := bounds.push (params,bound)
   return (prop,bounds)
 
-def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except String (String × Array (List String × String)) := do
+-- Collect dependencies before their users, including an opaque type
+-- mentioned only by the type of a predicate. Lean declarations are acyclic.
+private partial def opaqueOrder (env : Environment) (seen : Array Name) (n : Name) : Array Name := Id.run do
+  if seen.contains n then return seen
+  let some (.opaqueInfo decl) := env.constants.map₂.find? n | return seen
+  unless decl.levelParams.isEmpty do return seen
+  let deps := decl.type.getUsedConstants.foldl (opaqueOrder env) seen
+  return deps.push n
+
+-- Interpret each local opaque value or function universally at
+-- the translated type. Quantify it once across the entire statement.
+def abstractOpaqueValues (env : Environment) (input : Expr) : Expr := Id.run do
+  let mut term := input
+  let ordered := input.getUsedConstants.reverse.foldl (opaqueOrder env) #[]
+  for n in ordered.reverse do
+    let some (.opaqueInfo decl) := env.constants.map₂.find? n | continue
+    let x := mkFVar ⟨n⟩
+    let body := term.replace fun e => if e.isConstOf n then some x else none
+    term := mkForall n .default decl.type (body.abstract #[x])
+  return term
+
+def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
+  -- Abstract after each unfolding step. A local alias can hide a second
+  -- occurrence of the same constant, so never unfold an abstracted term.
+  let attempt := fun (e : Expr) =>
+    let t := if generalize then abstractOpaqueValues env e else e
+    renderTerm (ds.lower (lowerEnums env t))
   let mut term := input
   for _ in [:12] do
-    if let .ok result := renderTerm (ds.lower (lowerEnums env term)) then return result
+    if let .ok result := attempt term then return result
     let next := term.replace fun e => do
       -- Kernel projection reduction. Constructor parameters precede the
       -- fields. Preserve applications when the field itself is a function.
@@ -1751,7 +1777,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
     if next == term then break
     if next.approxDepth > 512 then throw "local definition expansion too deep"
     term := next
-  renderTerm (ds.lower (lowerEnums env term))
+  attempt term
 
 def filterLemmas : String :=
   r#"lemma bridge_filter_le:
@@ -2002,18 +2028,6 @@ def nativeCertificate? (env : Environment) (n : Name) (prop proof : Expr) : Opti
   guard (decl.type == expected)
   return ax
 
--- An opaque local function can be interpreted by any HOL function of
--- the translated type. Quantify it once across the entire statement.
-def abstractOpaqueFunctions (env : Environment) (input : Expr) : Expr := Id.run do
-  let mut term := input
-  for n in input.getUsedConstants do
-    let some (.opaqueInfo decl) := env.constants.map₂.find? n | continue
-    unless decl.levelParams.isEmpty && decl.type.isForall do continue
-    let x := mkFVar ⟨n⟩
-    let body := term.replace fun e => if e.isConstOf n then some x else none
-    term := mkForall n .default decl.type (body.abstract #[x])
-  return term
-
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -2075,8 +2089,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
     let original := translateType env ds info.type
-    let generalized := if original.isOk then info.type else abstractOpaqueFunctions env info.type
-    let translated := if generalized == info.type then original else translateType env ds generalized
+    let translated := if original.isOk then original else translateType env ds info.type true
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
@@ -2088,7 +2101,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let rules? := if generalized != info.type || counts || portable || native?.isSome then none else steps value
+    let rules? := if !original.isOk || counts || portable || native?.isSome then none else steps value
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
