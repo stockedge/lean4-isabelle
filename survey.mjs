@@ -67,10 +67,11 @@ for (const [i,r] of candidates.entries()){
   if(blocks.length!==map.length || blocks.some((b,j)=>!b.startsWith('lemma l'+j+':') || !map[j].startsWith('l'+j+' ')))
     throw Error('inconsistent theory mapping: '+r.file)
   const parts=[]
-  for(let start=0;start<map.length;start+=48){
-    const part=map.length<=48?name:name+'P'+parts.length
-    if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+48).join('')+'end\n')
-    parts.push({r,name:part,map:map.slice(start,start+48)})
+  const limit=process.env.SCOPE==='division'?12:48
+  for(let start=0;start<map.length;start+=limit){
+    const part=map.length<=limit?name:name+'P'+parts.length
+    if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+limit).join('')+'end\n')
+    parts.push({r,name:part,map:map.slice(start,start+limit)})
   }
   for(const part of parts)scripts.push({...part,parts,original:name})
 }
@@ -109,7 +110,7 @@ function isolate(s){
 let attempt=0
 function check(group){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o','timeout=35','-D','build/survey'],
+  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',process.env.SCOPE==='division'?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
@@ -126,7 +127,7 @@ function check(group){
       const negative = ['challenge-olean-issue','check-audit-reject'].some(test=>
         s.r.file==='tests/lake/tests/'+test+'/Solution.lean')
       const rejected=negative && rejectedFalse(s.name,readFileSync(base+'/'+s.name+'.thy','utf8'),log)
-      if(!negative && s.map.length>1 && process.env.SCOPE==='arithmetic'){
+      if(!negative && s.map.length>1 && ['arithmetic','division'].includes(process.env.SCOPE)){
         isolate(s)
         continue
       }
@@ -142,7 +143,7 @@ function check(group){
 scripts.sort((a,b)=>a.map.length-b.map.length)
 let batch=[]
 for(const script of scripts){
-  if(batch.length===20 || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
+  if(batch.length===(process.env.SCOPE==='division'?1:20) || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
     check(batch)
     batch=[]
   }

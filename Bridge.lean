@@ -1353,6 +1353,32 @@ def lowDigits : String :=
 -- A single interval or sign constraint can settle a goal even in a large
 -- context. Use syntax only to choose a tactic. Isabelle still checks the
 -- original quantified formula and every application of the selected premise.
+-- Split integer quantifiers only when several Euclidean operations share
+-- a small positive modulus. The bound limits the number of proof branches.
+def commonModulus? (prop : String) : Option (Nat × Nat) := do
+  let vars := (prop.splitOn "\\<forall>").length - 1
+  guard (vars == 1 || vars == 2)
+  guard (prop.startsWith "(\\<forall>x0::int. ")
+  if vars == 2 then guard (prop.startsWith "(\\<forall>x0::int. (\\<forall>x1::int. ")
+  let terms := ((prop.replace " div " " mod ").splitOn " mod ").drop 1
+  guard (terms.length ≥ 3)
+  for d in [2:9] do
+    if terms.all (·.startsWith s!"({d}::int)") then return (d,vars)
+  none
+
+def residueCases (d : Nat) : String :=
+  let rs := List.range d
+  let cases := String.intercalate " " (rs.map fun r => s!"\"\\<And>k. P ({d}*k + {r})\"")
+  let cover := String.intercalate " \\<or> " (rs.map fun r => s!"x mod {d} = {r}")
+  s!"lemma bridge_cases_{d}:\n  fixes P :: \"int \\<Rightarrow> bool\"\n  assumes {cases}\n  shows \"\\<forall>x. P x\"\nproof\n  fix x :: int\n  have eq: \"x = {d} * (x div {d}) + x mod {d}\" by (simp add: mult.commute)\n  have bounds: \"0 \\<le> x mod {d}\" \"x mod {d} < {d}\" by simp_all\n  have \"{cover}\" using bounds by linarith\n  then show \"P x\" by (subst eq; elim disjE; simp only: assms)\nqed\n"
+
+def residueAlgebra : String :=
+  r#"lemma bridge_mul: "a * (n*k + r) = n*(a*k) + a*r" for a n k r :: int
+  by (simp add: algebra_simps)
+lemma bridge_add: "(n*k + r) + (n*j + s) = n*(k+j) + (r+s)" for n k r j s :: int
+  by (simp add: algebra_simps)
+"#
+
 def focusedArith? (prop : String) : Option String := do
   let parts := prop.splitOn "\\<longrightarrow>"
   let goal := parts.getLast!
@@ -1494,6 +1520,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if (prop.splitOn " * ((2::int) ^ ").length >= 5 then
             "  by (((rule allI | rule impI)+; drule low_digits; (assumption | simp | blast); fail) | (" ++ standard ++ "))"
+          else if let some (d,vars) := commonModulus? prop then
+            let split := String.join (List.replicate vars s!"rule bridge_cases_{d}; ")
+            "  by ((" ++ split ++ "(simp only: bridge_mul bridge_add mod_mult_self4 div_mult_self4 numeral_neq_zero)?; simp; linarith; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod (2 ^" || prop.contains "div (2 ^" then
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
@@ -1515,6 +1544,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       toString count ++ "\"\\<close>\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if out.contains "rule bridge_cases_" then
+    let mut header := residueAlgebra
+    for d in [2:9] do
+      if out.contains s!"rule bridge_cases_{d};" then header := header ++ residueCases d
+    out := out.replace "lemma l0:" (header ++ "lemma l0:")
   if out.contains "rule bridge_filter_le" then
     out := out.replace "lemma l0:" (filterLemmas ++ "lemma l0:")
   if out.contains "bridge_log " || out.contains "bridge_tz " then

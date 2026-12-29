@@ -4,7 +4,7 @@ on:
     inputs:
       scope:
         type: choice
-        options: [all, arithmetic]
+        options: [all, arithmetic, division]
         default: all
         required: true
 permissions:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: ${{ fromJSON(inputs.scope == 'division' && '[0]' || '[0,1,2,3]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,7 +50,10 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           node audit.mjs upstream
-          if [[ "$SCOPE" == arithmetic ]]; then
+          if [[ "$SCOPE" == division ]]; then
+            unset SHARD
+            node survey.mjs upstream /grind_lia_search_vars.lean
+          elif [[ "$SCOPE" == arithmetic ]]; then
             part=$((SHARD+1))
             unset SHARD
             node survey.mjs upstream "/lia_oss_verify_${part}.lean"
@@ -60,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ inputs.scope == 'arithmetic' && 'arithmetic' || 'survey' }}-${{ matrix.shard }}
+          name: ${{ inputs.scope == 'all' && 'survey' || inputs.scope }}-${{ matrix.shard }}
           path: |
             build/inventory.json
             build/survey/*.json*
