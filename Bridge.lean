@@ -248,16 +248,27 @@ partial def steps (e : Expr) : Option (List String) := do
   match e with
   | .mdata _ body => steps body
   | .lam _ t body _ =>
-    if t.isAppOfArity ``BitVec 1 || t.isAppOfArity ``Decidable 1 then none
+    if t.isAppOfArity ``Decidable 1 then none
+    if let .sort (.succ _) := t then
+      -- Replace the type binder by the same marker shape used by emit.
+      -- Only carrier recognition is needed here, never a printed set name.
+      return "rule allI" :: (← steps (body.instantiate1 (mkFVar ⟨.num .anonymous 0⟩)))
     if t.isSort && t != mkSort .zero then none
+    if (carrier? t).isSome || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
+      return ["rule allI", "rule impI"] ++ (← steps body)
     let rule := if (ty t).isOk then "allI" else "impI"
     return ("rule " ++ rule) :: (← steps body)
   | .letE _ _ v body _ => steps (body.instantiate1 v)
   | .bvar _ => return ["assumption | simp"]
   | _ =>
     if e.isAppOfArity ``Exists.intro 4 then
-      -- Guarded carriers introduce an additional membership goal.
-      guard (ty e.getAppArgs[0]!).isOk
+      let t := e.getAppArgs[0]!
+      if (carrier? t).isSome || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
+        -- Solve the witness equation before checking the domain restriction.
+        guard (e.appArg!.isAppOfArity ``rfl 2 || e.appArg!.isAppOfArity ``Eq.refl 2)
+        return ["rule exI", "rule conjI[rotated]", "rule refl",
+          "assumption | (simp only: mem_Collect_eq if_bool_eq_conj; blast)"]
+      guard (ty t).isOk
       return "rule exI" :: (← steps e.appArg!)
     if e.isAppOfArity ``False.elim 2 then
       return "rule FalseE" :: (← steps e.appArg!)
@@ -282,7 +293,8 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``And.intro 4 then
       return "rule conjI" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
     if e.isAppOfArity ``rfl 2 then
-      guard (ty e.getAppArgs[0]!).isOk
+      let t := e.getAppArgs[0]!
+      guard ((ty t).isOk || (carrier? t).isSome || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1)
       return ["rule refl | simp"]
     if e.isAppOfArity ``Eq.refl 2 then return ["rule refl | simp"]
     if e.isAppOfArity ``True.intro 0 then return ["rule TrueI"]

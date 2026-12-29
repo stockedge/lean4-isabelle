@@ -33,7 +33,8 @@ if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==100) thro
 // if fallback automation could also establish the statement.
 const generated = readFileSync(target,'utf8')
 for(const [id,rule] of [[0,'rule add.commute'],[32,'erule less_imp_le'],[36,'rule Suc_not_Zero'],
-                        [41,'rule exI'],[42,'erule disjE'],[43,'rule exI']]){
+                        [41,'rule exI'],[42,'erule disjE'],[43,'rule exI'],
+                        [55,'rule conjI[rotated]'],[59,'rule conjI[rotated]']]){
   const body=generated.split('lemma l'+id+':')[1]?.split('\nlemma ')[0]
   if(!body?.includes('apply ('+rule+')')) throw Error('missing proof rule '+rule+' for l'+id)
 }
