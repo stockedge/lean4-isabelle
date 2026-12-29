@@ -601,6 +601,61 @@ partial def sliceArrayContents (e : Expr) (render : Expr → Except String Strin
   let skip ← render map[5]!.appFn!.appArg!
   return s!"(map (\\<lambda>k. take k {text}) (drop {skip} (bridge_indices (length {text}))))"
 
+-- Only translate observations, never structural equality of hash tables.
+-- With the standard Nat dictionaries, lookup after an update depends only
+-- on whether the query key is the updated key. Capacity is unobservable.
+def hashArgs (owner : Name) (op : String) (e : Expr) : Except String (List Expr) := do
+  let set := owner == `Std.HashSet
+  let dep := owner == `Std.DHashMap
+  let a := e.getAppArgs
+  let values := if set then 0 else if op == "map" || op == "filterMap" then 2 else 1
+  unless a.size >= values + 3 && a[0]!.isConstOf ``Nat &&
+      standardBEq a[0]! a[values+1]! && a[values+2]!.isConstOf `instHashableNat do
+    throw "unsupported hash key or dictionary"
+  for t in a.extract 1 (values+1) do
+    unless (if dep then t.isLambda && t.bindingBody!.isConstOf ``Nat else t.isConstOf ``Nat) do
+      throw "unsupported hash value family"
+  let proof := dep && ["get?","get!","getD"].contains op
+  return a.toList.drop (values + 3 + (if proof then 1 else 0))
+
+partial def hashLookup (owner : Name) (e : Expr) (key : String)
+    (render : Expr → Except String String) : Except String String := do
+  let .str src op := e.getAppFn.constName?.getD .anonymous | throw "unknown hash source"
+  unless owner == src do throw "unsupported hash producer"
+  let noneVal := "(None::nat option)"
+  let recLookup := fun x => hashLookup owner x key render
+  match op, ← hashArgs owner op e with
+  | "emptyWithCapacity", [_] => return noneVal
+  | "insert", [xs,k,v] =>
+    return s!"(if {key} = {← render k} then Some {← render v} else {← recLookup xs})"
+  | "insert", [xs,k] =>
+    unless owner == `Std.HashSet do throw "incomplete hash insertion"
+    return s!"(if {key} = {← render k} then Some (0::nat) else {← recLookup xs})"
+  | "erase", [xs,k] =>
+    return s!"(if {key} = {← render k} then {noneVal} else {← recLookup xs})"
+  | _, [f,xs] =>
+    let apply := s!"({← render f} {key} hv)"
+    let rhs ← match op with
+      | "map" => pure s!"Some {apply}"
+      | "filter" => pure s!"(if {apply} then Some hv else None)"
+      | "filterMap" => pure apply
+      | _ => throw "unknown hash transformation"
+    return s!"(case {← recLookup xs} of None => None | Some hv => {rhs})"
+  | _, _ => throw "unsupported hash expression"
+
+def hashObservation (owner : Name) (op : String) (e : Expr)
+    (render : Expr → Except String String) : Except String String := do
+  let lookup := fun xs k => do hashLookup owner xs (← render k) render
+  match op, ← hashArgs owner op e with
+  | "contains", [xs,k] => return s!"({← lookup xs k} \\<noteq> None)"
+  | "get?", [xs,k] => lookup xs k
+  | "getD", [xs,k,d] => return s!"(case {← lookup xs k} of None => {← render d} | Some hv => hv)"
+  | "get!", [a,b,c] =>
+    let (xs,k,d) := if owner == `Std.DHashMap then (a,b,c) else (b,c,a)
+    unless d.isConstOf `instInhabitedNat do throw "custom hash default"
+    return s!"(case {← lookup xs k} of None => (0::nat) | Some hv => hv)"
+  | _, _ => throw "unsupported hash observation"
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -1032,6 +1087,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Fin.castLT then return ← emit a ctx
       if fn == ``Fin.castLE || fn == ``Fin.cast then return ← emit b ctx
       if fn == ``Fin.subNat then return s!"({← emit a ctx} - {← emit m ctx})"
+    if let .str owner op := fn then
+      if [`Std.HashMap,`Std.HashSet,`Std.DHashMap].contains owner &&
+          ["contains","get?","get!","getD"].contains op then
+        return ← hashObservation owner op e (fun x => emit x ctx)
     if e.isAppOfArity ``String.map 2 then
       return s!"(map {← emit e.appFn!.appArg! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Rat.ceil 1 then return s!"(ceiling {← emit e.appArg! ctx})"
