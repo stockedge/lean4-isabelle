@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52492331441) passed 395 translated statement checks (244 main, 26 Fin, 53 BitVec, 28 cases/recursion, 23 word operations and 21 list operations), eleven additional typed range obligations, eight rejection cases, a mutation test and two additional let-sharing proofs from issue 15938.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52503065147) passed 395 translated statement checks (244 main, 26 Fin, 53 BitVec, 28 cases/recursion, 23 word operations and 21 list operations), eleven additional typed range obligations, eight rejection cases, a mutation test and two additional let-sharing proofs from issue 15938.
 * [Translation coverage](coverage.json) remains incomplete.
 
 A targeted replay of [Certora2022/ex24.lean](https://github.com/leanprover/lean4/blob/v4.37.1/doc/examples/Certora2022/ex24.lean) checked both examples after adding List.concat. HOL reproves the length equation for appending a singleton under the list and element membership guards. The two Lean induction scripts are not replayed step by step. Run `node survey.mjs ../upstream /Certora2022/ex24.lean` after inventory generation. This result is separate from the earlier full survey.
@@ -19,6 +19,12 @@ The [bit-vector simplification fixture](https://github.com/leanprover/lean4/blob
 The [wide zero-count](https://github.com/leanprover/lean4/blob/v4.37.1/tests/compile/bitvec_zero_counts.lean) and [trailing-zero](https://github.com/leanprover/lean4/blob/v4.37.1/tests/compile/trailingZeros.lean) fixtures passed 9 and 26 proposition checks respectively on Windows and Linux. The local runs used one proof-guided script and 34 HOL reproofs. The checks cover the example declarations, excluding the executable main functions. The generated theories define the binary logarithm and trailing-zero count using least exponents. HOL proves divisibility lemmas for shifted values so even large powers can remain symbolic. Reproduce after inventory generation with `node survey.mjs ../upstream /bitvec_zero_counts.lean` and `node survey.mjs ../upstream /trailingZeros.lean`.
 
 [ListOps.lean](ListOps.lean) and [ListOpsReference.thy](ListOpsReference.thy) check 21 list translations, including fold direction, filtering, failed searches, empty lists and out-of-range updates. Both [upstream countP monotonicity theorems](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/grind_countP.lean) were separately reproved in HOL on Windows and Linux. The compiler represents countP as the length of a filtered list. The strict inequality proof uses a witness retained by only the second predicate. Run `node survey.mjs ../upstream /grind_countP.lean` after inventory generation.
+
+## Proof dependency audit
+
+Starting with b94ad9f, every generated theorem block ends with an Isabelle/ML check of `Thm_Deps.all_oracles` over the translated theorem and all its range lemmas. A nonempty result fails the build, including dependencies reached through other lemmas. Keeping this check with the source lemma preserves it when survey theories are split. The [negative regression](oracle.mjs) takes the actual generated check from the indexed fixture and requires a specific failure when only the range lemma relies on a helper proved by `eval`. Run `node oracle.mjs` after `node cases.mjs`.
+
+The audit checks Isabelle proof dependencies. It cannot establish that a translated proposition means the same thing as its Lean source. The measured coverage baseline below predates this audit.
 
 ## Reproduce
 
