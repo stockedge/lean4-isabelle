@@ -1056,8 +1056,13 @@ def renderTerm (term : Expr) : Except String (String × Array (List String × St
     -- Instantiate the motive at the same index as the generalized call.
     let limit ← emit (result.appArg!.instantiate1 (mkBVar 0)) ctx
     let bound := guards.foldl (fun b g => s!"({g} \\<longrightarrow> {b})") s!"({value} < {limit})"
-    if bound.contains platformWidth then throw "platform-dependent recursion bound"
-    bounds := bounds.push (params,bound)
+    -- Specialize the complete guarded proposition, including restrictions
+    -- inherited through the types of captured parameters.
+    if bound.contains platformWidth then
+      for w in ["32","64"] do
+        bounds := bounds.push (params,bound.replace platformWidth w)
+    else
+      bounds := bounds.push (params,bound)
   return (prop,bounds)
 
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except String (String × Array (List String × String)) := do

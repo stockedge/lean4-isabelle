@@ -24,6 +24,9 @@ in
   val _ = check @{thm Replay.range_7_0} @{prop "ALL m n::nat. m < 4 \<longrightarrow> rec_nat m (\<lambda>i r. Suc r) n < n + 4"}
   val _ = check @{thm Replay.l8} @{prop "ALL k m::nat. m < k \<longrightarrow> rec_nat m (\<lambda>i r. Suc r) 0 = m"}
   val _ = check @{thm Replay.range_8_0} @{prop "ALL k m n::nat. m < k \<longrightarrow> rec_nat m (\<lambda>i r. Suc r) n < m + n + 1"}
+  val _ = check @{thm Replay.l9} @{prop "(ALL m::nat. m < 2 ^ 32 \<longrightarrow> rec_nat m (\<lambda>i r. Suc r) 0 = m) \<and> (ALL m::nat. m < 2 ^ 64 \<longrightarrow> rec_nat m (\<lambda>i r. Suc r) 0 = m)"}
+  val _ = check @{thm Replay.range_9_0} @{prop "ALL m n::nat. m < 2 ^ 32 \<longrightarrow> rec_nat m (\<lambda>i r. Suc r) n < m + n + 1"}
+  val _ = check @{thm Replay.range_9_1} @{prop "ALL m n::nat. m < 2 ^ 64 \<longrightarrow> rec_nat m (\<lambda>i r. Suc r) n < m + n + 1"}
 end
 \<close>
 end

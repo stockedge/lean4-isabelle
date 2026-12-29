@@ -39,3 +39,8 @@ def fromIndex (k : Nat) (m : Fin k) : (n : Nat) → Fin (m.val+n+1)
   | 0 => ⟨m.val, by omega⟩
   | n+1 => (fromIndex k m n).succ
 theorem zzOpen (k : Nat) (m : Fin k) : (fromIndex k m 0).val = m.val := rfl
+
+def wordStart (m : USize) : (n : Nat) → Fin (m.toNat+n+1)
+  | 0 => ⟨m.toNat, by omega⟩
+  | n+1 => (wordStart m n).succ
+theorem zzWord (m : USize) : (wordStart m 0).val = m.toNat := rfl

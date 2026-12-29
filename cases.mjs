@@ -22,7 +22,7 @@ function replay(dir,local,fixtures,expected){
   assert.deepEqual(entries.map(m=>m[2]),expected)
   entries.forEach((m,i)=>{
     assert.equal(+m[1],i)
-    assert.equal(m[3],local==='Cases' && i===9?'false':'true')
+    assert.equal(m[3],(local==='Cases' && i===9 || m[2]==='zzWord')?'false':'true')
   })
   copyFileSync(local+'Reference.thy',dir+local+'Reference.thy')
   writeFileSync(dir+'ROOT','session Lean'+local+'Replay = HOL + theories '+local+'Reference\n')
@@ -38,13 +38,13 @@ replay(dir,'Cases',[
 replay('build/history/','History',[
   ['def18','905782d1481c702c419069648243f9d88d0f7f14']
 ],['ex1','fibTest','weightedTest'])
-replay('build/indexed/','Indexed',[],['boundTest','stayStep','stepIndex','zOpen','zPair','zSized','zToggle','zzFixed','zzOpen'])
+replay('build/indexed/','Indexed',[],['boundTest','stayStep','stepIndex','zOpen','zPair','zSized','zToggle','zzFixed','zzOpen','zzWord'])
 writeFileSync(dir+'Reject.lean',[
-  'def dependent (m : USize) : (n : Nat) → Fin (m.toNat+n+1)','  | 0 => ⟨0, Nat.zero_lt_succ _⟩',
+  'axiom unverified : False', 'def dependent (m : USize) : (n : Nat) → Fin (m.toNat+n+1)','  | 0 => ⟨0, False.elim unverified⟩',
   '  | n+1 => (dependent m n).succ','theorem boundTest (m : USize) : (dependent m 2).val = 2 := rfl',''
 ].join('\n'))
 rmSync(dir+'Reject.thy',{force:true})
 const reject=spawnSync('lean',['--run','Bridge.lean',dir+'Reject.lean',dir+'Reject.thy'],{encoding:'utf8'})
 assert.ok(reject.status && !existsSync(dir+'Reject.thy'))
-assert.match(reject.stdout+reject.stderr,/platform-dependent recursion bound/)
-console.log('PASS: 4 upstream and 20 local typed cases, 9 range proofs, USize capture rejected')
+assert.match(reject.stdout+reject.stderr,/forbidden axiom unverified/)
+console.log('PASS: 4 upstream and 21 local typed cases, 11 range proofs, unverified recursive base rejected')
