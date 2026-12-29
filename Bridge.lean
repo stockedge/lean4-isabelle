@@ -452,9 +452,7 @@ def idPure? (e : Expr) : Option Expr := do
     a[1]!.appArg!.isAppOfArity ``Monad.toApplicative 2 && a[1]!.appArg!.appArg!.isConstOf `Id.instMonad)
   return a[3]!
 
-def natForInShape (dict : Expr) : Except String String := do
-  unless dict.isAppOfArity `instForInOfForIn' 5 do throw "custom ForIn"
-  let d := dict.appArg!
+def natForInShape (d : Expr) : Except String String := do
   let .str (.str (.str .anonymous "Std") shape) name := d.getAppFn.constName?.getD .anonymous
     | throw "unsupported ForIn producer"
   let le := ["Rcc","Rco","Roc","Ric"].contains shape
@@ -557,6 +555,51 @@ partial def iterSequence (it inst : Expr) (render : Expr → Except String Strin
       return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {f} {xs})))"
     return s!"({op} {f} {xs})"
   throw "unsupported iterator source"
+
+-- Observe slice contents only under standard BEq or an emptiness test.
+-- The slice's backing string and offsets are not recoverable from this view.
+partial def sliceArrayContents (e : Expr) (render : Expr → Except String String) : Except String String := do
+  let full := fun (s : Expr) => do
+    unless s.isAppOfArity `String.toSlice 1 do throw "unsupported slice value"
+    render s.appArg!
+  if e.isAppOfArity ``ite 5 then
+    let a := e.getAppArgs
+    return s!"(if {← render a[1]!} then {← sliceArrayContents a[3]! render} else {← sliceArrayContents a[4]! render})"
+  if e.isAppOfArity ``Array.push 3 then
+    return s!"({← sliceArrayContents e.appFn!.appArg! render} @ [{← full e.appArg!}])"
+  if e.isAppOfArity ``List.toArray 2 then
+    let mut xs := e.appArg!
+    let mut items := #[]
+    while xs.isAppOfArity ``List.cons 3 do
+      items := items.push (← full xs.appFn!.appArg!)
+      xs := xs.appArg!
+    unless xs.isAppOfArity ``List.nil 1 do throw "nonliteral slice list"
+    return "([" ++ String.intercalate "," items.toList ++ "]::nat list list)"
+  unless e.isAppOfArity `Std.Iter.toArray 4 && e.appArg!.isAppOfArity `Std.Iter.map 6 do
+    throw "unsupported slice array"
+  let map := e.appArg!.getAppArgs
+  let inst := e.appFn!.appArg!
+  unless inst.isAppOfArity `Std.Iterators.Types.Map.instIterator 9 &&
+      inst.getAppArgs[5]!.isConstOf `Id.instMonad && inst.getAppArgs[6]! == map[3]! &&
+      map[3]!.isAppOfArity `Std.Iterators.Types.Drop.instIterator 5 &&
+      map[3]!.getAppArgs[3]!.isConstOf `Id.instMonad && map[5]!.isAppOfArity `Std.Iter.drop 4 do
+    throw "unsupported position traversal"
+  let inner := map[3]!.appArg!
+  unless inner.isAppOfArity `Std.Iterators.Types.Map.instIterator 9 &&
+      inner.getAppArgs[5]!.isConstOf `Id.instMonad do throw "custom position mapping"
+  let pos := inner.getAppArgs[6]!
+  unless pos.isAppOfArity `String.Slice.PosIterator.instIteratorSubtypePosNeEndPosOfPure 3 &&
+      pos.appArg!.isAppOfArity `Applicative.toPure 2 && pos.appArg!.appArg!.isAppOfArity `Monad.toApplicative 2 &&
+      pos.appArg!.appArg!.appArg!.isConstOf `Id.instMonad && map[5]!.appArg!.isAppOfArity `String.positions 1 do
+    throw "custom position iterator"
+  let s := map[5]!.appArg!.appArg!
+  let .lam _ _ body _ := map[4]! | throw "expected position lambda"
+  unless body.isAppOfArity `String.sliceTo 2 && body.appFn!.appArg! == s.liftLooseBVars 0 1 &&
+      body.appArg!.isAppOfArity ``Subtype.val 3 && body.appArg!.appArg! == mkBVar 0 do
+    throw "expected initial substring"
+  let text ← render s
+  let skip ← render map[5]!.appFn!.appArg!
+  return s!"(map (\\<lambda>k. take k {text}) (drop {skip} (bridge_indices (length {text}))))"
 
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
@@ -1038,15 +1081,62 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           args[1]!.appArg!.isConstOf `Id.instMonad && args[5]!.isLambda then
         let x := s!"x{ctx.length}"
         return s!"(let {x} = {← emit args[4]! ctx} in {← emit args[5]!.bindingBody! (some x :: ctx)})"
-    if e.isAppOfArity ``ForIn.forIn 8 then
-      let args := e.getAppArgs
+    if e.isAppOfArity ``Ordering.casesOn 5 then
+      let a := e.getAppArgs
+      let cmp := a[1]!.headBeta
+      if cmp.isAppOfArity ``Ord.compare 4 && cmp.getAppArgs[0]!.isConstOf ``Nat &&
+          cmp.getAppArgs[1]!.isConstOf `instOrdNat then
+        let x ← emit cmp.appFn!.appArg! ctx
+        let y ← emit cmp.appArg! ctx
+        return s!"(if {x} < {y} then {← emit a[2]! ctx} else if {x} = {y} then {← emit a[3]! ctx} else {← emit a[4]! ctx})"
+    if e.isAppOfArity `Break.runK.match_1 5 then
+      let a := e.getAppArgs
+      let v := s!"item{ctx.length}"
+      let hit := mkApp (a[3]!.liftLooseBVars 0 1) (mkBVar 0)
+      let miss := mkApp a[4]! (mkConst ``Unit.unit)
+      return s!"(case {← emit a[2]! ctx} of None => {← emit miss.headBeta ctx} | Some {v} => {← emit hit.headBeta (some v :: ctx)})"
+    if e.isAppOfArity ``ForInStep.done 2 || e.isAppOfArity ``ForInStep.yield 2 then
+      let stop := if fn == ``ForInStep.done then "True" else "False"
+      return s!"({stop}, {← emit e.appArg! ctx})"
+    if e.isAppOfArity ``Rat.abs 1 then return s!"(abs {← emit e.appArg! ctx})"
+    if e.isAppOfArity ``Array.mergeSort 3 && e.getAppArgs[0]!.isConstOf ``Rat then
+      let .lam _ _ (.lam _ _ cmp _) _ := e.appArg! | throw "unknown sort order"
+      unless cmp.isAppOfArity ``Decidable.decide 2 do throw "unknown sort predicate"
+      let le := cmp.appFn!.appArg!
+      unless le.isAppOfArity ``LE.le 4 && le.getAppArgs[1]!.isConstOf ``Rat.instLE &&
+          le.appFn!.appArg! == mkBVar 1 && le.appArg! == mkBVar 0 do throw "nonstandard sort order"
+      return s!"(sort {← emit e.appFn!.appArg! ctx})"
+    if e.isAppOfArity ``ForIn.forIn 8 || e.isAppOfArity ``ForIn'.forIn' 9 then
+      let withProof := e.getAppNumArgs == 9
+      let args := if withProof then e.getAppArgs.eraseIdx! 3 else e.getAppArgs
       if args[0]!.isConstOf ``Id && args[2]!.isConstOf ``Nat then
-        let shape ← natForInShape args[3]!
-        let xs ← natRangeSequence shape args[5]! (fun x => emit x ctx)
-        let .lam _ _ (.lam _ _ b _) _ := args[7]! | throw "unsupported range body"
+        let dict := args[3]!
+        let xs ← if dict.isAppOfArity `instForInOfForIn' 5 &&
+            dict.appArg!.isAppOfArity `List.instForIn'InferInstanceMembershipOfMonad 3 &&
+            dict.appArg!.appArg!.isConstOf `Id.instMonad then
+            emit args[5]! ctx
+          else if args[3]!.isAppOfArity `instForInSubarrayOfMonad 3 &&
+            args[3]!.appArg!.isConstOf `Id.instMonad then
+            sliceSequence args[5]! (fun x => emit x ctx) false
+          else do
+            unless withProof || dict.isAppOfArity `instForInOfForIn' 5 do throw "custom ForIn"
+            let shape ← natForInShape (if withProof then dict else dict.appArg!)
+            natRangeSequence shape args[5]! (fun x => emit x ctx)
+        let .lam _ _ (.lam _ _ tail _) _ := args[7]! | throw "unsupported range body"
+        let b ← if withProof then do
+            unless tail.isLambda do throw "expected state binder"
+            pure tail.bindingBody!
+          else pure tail
         let i := s!"x{ctx.length}"
         let acc := s!"x{ctx.length+1}"
-        let step ← loopYield b (fun x => emit x (some acc :: some i :: ctx))
+        let inner := if withProof then some acc :: none :: some i :: ctx else some acc :: some i :: ctx
+        -- Once the stop flag is set, retain the state at every remaining element.
+        if (b.find? (·.isConstOf ``ForInStep.done)).isSome then
+          let pair := s!"state{ctx.length}"
+          let step ← emit b inner
+          let init ← emit args[6]! ctx
+          return s!"(snd (foldl (\\<lambda>{pair} {i}. if fst {pair} then {pair} else let {acc} = snd {pair} in {step}) (False, {init}) {xs}))"
+        let step ← loopYield b (fun x => emit x inner)
         return s!"(foldl (\\<lambda>{acc} {i}. {step}) {← emit args[6]! ctx} {xs})"
     if [`Std.Iter.toList,`Std.Iter.toArray].contains fn && e.getAppNumArgs == 4 then
       return ← iterSequence e.appArg! e.appFn!.appArg! (fun x => emit x ctx)
@@ -1483,6 +1573,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let eq := mkAppN (mkConst ``BEq.beq e.getAppFn.constLevels!) e.getAppArgs
         return s!"(\\<not> {← emit eq ctx})"
       if fn == ``BEq.beq then
+        if t.isAppOfArity ``Array 1 && t.appArg!.isConstOf `String.Slice &&
+            p.isAppOfArity `Array.instBEq 2 && p.appArg!.isConstOf `String.Slice.instBEq then
+          let view := fun s => sliceArrayContents s (fun x => emit x ctx)
+          return s!"({← view a} = {← view b})"
         if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := p then
           return s!"(cmp{i} {← emit a ctx} {← emit b ctx})"
         if p.isAppOfArity ``instBEqOption 2 then
@@ -1832,6 +1926,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if fn == k then return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,a,b] := as then
       if fn == ``Eq || fn == ``Ne then
+        if t.isAppOfArity ``Array 1 && t.appArg!.isConstOf `String.Slice && fn == ``Eq &&
+            b.isAppOfArity ``List.toArray 2 && b.appArg!.isAppOfArity ``List.nil 1 then
+          return s!"({← sliceArrayContents a (fun x => emit x ctx)} = [])"
         unless guardedType t do
           let _ ← ty t
         let op := if fn == ``Eq then "=" else "\\<noteq>"
@@ -2659,6 +2756,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: take_drop; fail) | auto)"
         else if prop.contains " < (2::nat)" && prop.contains " mod (2::nat)" then
           "  by ((auto simp: bridge_lt_two; fail) | auto)"
+        else if prop.contains "(foldl " && prop.contains "(sort " && prop.contains "(bridge_indices " then
+          "  by (simp only: bridge_indices_def; code_simp)"
+        else if prop.contains "(foldl " && prop.contains "(snd (snd " && prop.contains "(rev " then
+          "  by code_simp"
         else if prop.contains "(concat (map " && prop.contains "(replicate " then
           "  by (simp add: eval_nat_numeral)"
         else if prop.contains "(ceiling " then
