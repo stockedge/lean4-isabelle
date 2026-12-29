@@ -1557,6 +1557,9 @@ partial def steps (e : Expr) : Option (List String) := do
   | .lam _ t body _ =>
     if t.isAppOfArity ``Decidable 1 || t.isAppOfArity ``BEq 1 then none
     if t.isAppOfArity ``LE 1 || t.isAppOfArity ``LT 1 then none
+    if t.isAppOfArity ``Inhabited 1 then
+      let (_,g) ← (domainGuard (fun v c => emit v c) t.appArg! "fallback" []).toOption
+      return ["rule allI"] ++ (if g.isSome then ["rule impI"] else []) ++ (← steps body)
     if carrierBinder t then
       -- Replace the type binder by the same marker shape used by emit.
       -- Only carrier recognition is needed here, never a printed set name.
@@ -1564,7 +1567,8 @@ partial def steps (e : Expr) : Option (List String) := do
     if t.isSort && t != mkSort .zero then none
     if guardedType t then
       return ["rule allI", "rule impI"] ++ (← steps body)
-    let rule := if (ty t).isOk then "allI" else "impI"
+    -- A local type synonym may have unfolded to a function domain.
+    let rule := if (ty t).isOk then "allI" else if t.isConst then "impI | rule allI" else "impI"
     return ("rule " ++ rule) :: (← steps body)
   | .letE _ _ v body _ => steps (body.instantiate1 v)
   | .bvar _ => return ["assumption | simp"]
@@ -1614,7 +1618,19 @@ partial def steps (e : Expr) : Option (List String) := do
       -- equivalence to True before the final introduction step.
       let finalSteps ← steps e.appArg!
       let last := if e.appArg!.isAppOfArity ``Iff.rfl 1 then ["rule refl | rule TrueI"] else finalSteps
-      return rule :: ((← steps e.appFn!.appArg!) ++ last)
+      let transport ← steps e.appFn!.appArg!
+      -- A bare arg_cong leaves the predicate schematic. Replay the source
+      -- equation directly when its direction and arithmetic law are known.
+      if let "rule arg_cong" :: eqSteps := transport then
+        let reversed := eqSteps.head? == some "rule HOL.sym"
+        let eqSteps := if reversed then eqSteps.drop 1 else eqSteps
+        if let [law] := eqSteps then
+          if ["rule add.commute", "rule mult.commute", "rule add.assoc", "rule mult.assoc"].contains law then
+            let dir := if reversed != e.isAppOf ``Eq.mp then "[symmetric]" else ""
+            return ("subst " ++ (law.drop 5).toString ++ dir) :: last
+          if law == "assumption | simp" && last == ["rule refl | simp"] then
+            return ["assumption | simp"]
+      return rule :: (transport ++ last)
     if e.isAppOfArity ``And.left 3 && !e.appArg!.isBVar then
       return "rule conjunct1" :: (← steps e.appArg!)
     if e.isAppOfArity ``And.right 3 && !e.appArg!.isBVar then

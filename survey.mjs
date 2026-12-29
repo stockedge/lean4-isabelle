@@ -3,6 +3,7 @@
 import {readFileSync,writeFileSync,mkdirSync,appendFileSync,rmSync,existsSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {resolve} from 'node:path'
+import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
@@ -22,7 +23,7 @@ for (const [i,r] of candidates.entries()){
   if(process.env.SHARD && (i%4)!==Number(process.env.SHARD)) continue
   if(process.argv[3] && !r.file.includes(process.argv[3])) continue
   if(i%100===0) console.log(i,candidates.length,counts)
-  const raw=readFileSync(resolve(root,r.file),'utf8')
+  const raw=readFixture(root,r.file)
   if (r.file.startsWith('tests/elab_fail/')) {report(r,'negative-suite');continue}
   const input=base+'/Input.lean'
   const output=base+'/Replay.thy'

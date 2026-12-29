@@ -1,7 +1,7 @@
 // Inventory only. Line matches are deliberately not counted as checked proofs.
 import {execFileSync} from 'node:child_process'
-import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
-import {join} from 'node:path'
+import {writeFileSync,mkdirSync} from 'node:fs'
+import {readFixture} from './fixture.mjs'
 const root=process.argv[2]
 if(!root) throw Error('usage: node audit.mjs /path/to/lean4')
 const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',maxBuffer:16*1024*1024})
@@ -39,7 +39,7 @@ function codeLines(text) {
 }
 const rows=[]
 for(const file of files){
-  const text=readFileSync(join(root,file),'utf8')
+  const text=readFixture(root,file)
   const lines=codeLines(text)
   const candidates=[]
   for(const [i,line] of lines.entries()){

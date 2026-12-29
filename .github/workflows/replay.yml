@@ -87,6 +87,16 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay congruence rewrites, aliases and default values
+        run: |
+          for case in elab/3710:260:6:6 elab/exposeNames:784:3:2 elab/inductive_pred:1396:11:1 elab/optParam:1656:4:4 elab/simprocTrace:1844:1:1 elab/simproc_erase:1848:6:6 server_interactive/Diff:2448:4:4; do
+            IFS=: read -r src theory total checked <<< "$case"
+            rc=0
+            node survey.mjs upstream "tests/$src.lean" || rc=$?
+            test "$rc" = "$((total != checked))"
+            node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const a=require('assert/strict');a.equal(r.file,'tests/$src.lean');a.equal(r.status,$total===$checked?'batch-checked':'partial-checked');a.equal(r.sources.length,$total);a.equal(r.mapping.length,$checked);a.equal(r.rejected.length,$total-$checked)"
+            diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
+          done
       - name: Replay arithmetic congruence and Option normalization
         run: |
           for case in grind_cutsat_nat_eq:42:39:1019:sorryAx grind_norm_sym_option:22:21:1235:g_ax; do
@@ -194,6 +204,13 @@ jobs:
             build/survey/Survey658.thy
             build/survey/Survey903.thy
             build/survey/Survey999.thy
+            build/survey/Survey260.thy
+            build/survey/Survey784.thy
+            build/survey/Survey1396.thy
+            build/survey/Survey1656.thy
+            build/survey/Survey1844.thy
+            build/survey/Survey1848.thy
+            build/survey/Survey2448.thy
             build/survey/Survey1019.thy
             build/survey/Survey1235.thy
             build/survey/Survey1243.thy
