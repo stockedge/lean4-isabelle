@@ -869,6 +869,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let .fvar ⟨.str (.num .anonymous i) "treeRel"⟩ := e.getAppFn then
       let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
       return "(" ++ String.intercalate " " (s!"bridge_rel{i}" :: args) ++ ")"
+    if e.getAppFn == mkFVar ⟨.str .anonymous "interp"⟩ then
+      let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
+      return "(" ++ String.intercalate " " ("bridge_interp" :: args) ++ ")"
     if let .fvar ⟨.str (.num .anonymous i) "treeOp"⟩ := e.getAppFn then
       let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
       return "(" ++ String.intercalate " " (s!"bridge_tree_op{i}" :: args) ++ ")"
@@ -1416,6 +1419,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
                 let y ← emit b ctx
                 if op == "-" then return s!"(({x} + {m} - {y}) mod {m})"
                 return s!"(({x} {op} {y}) mod {m})"
+    if fn == ``List.range' then
+      if let [start,len,step] := as then
+        if (← emit step ctx) == "(1::nat)" then
+          let k ← emit start ctx
+          return s!"[{k}..<{k} + {← emit len ctx}]"
     if let [x] := as then
       if [``String.toList,``String.ofList,``Char.toNat].contains fn then return ← emit x ctx
       if fn == ``String.length then return s!"(length {← emit x ctx})"
@@ -2217,6 +2225,7 @@ structure DataEnv where
   phantom : NameMap Expr := {}
   functions : Nat := 0
   derivations : NameMap Expr := {}
+  interp : Option Name := none
   relations : Nat := 0
   relInfo : Array (String × Nat × String) := #[]
   declarations : String := ""
@@ -2682,7 +2691,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
         guard (fields.size == c.numParams + c.numFields)
         return (mkAppN fields[c.numParams + i]! e.getAppArgs).headBeta
       let .const n levels := e.getAppFn | none
-      if (ds.phantom.find? n).isSome then failure
+      if (ds.phantom.find? n).isSome || ds.interp == some n then failure
       -- A proposition with precisely the constructor (p : Prop) → p → C p
       -- is logically equivalent to its parameter. Check the entire shape,
       -- including the result, before removing the wrapper.
@@ -2720,11 +2729,72 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
     term := next
   attempt term
 
+-- Expand local aliases and predicate combinators but keep previously
+-- translated constants intact. Each recursion equation is checked before
+-- lowering; no equation theorem is imported into HOL as an assumption.
+private def DataEnv.expandLocal (ds : DataEnv) (env : Environment) (e : Expr) : Expr := Id.run do
+  let mut t := ds.lower e
+  for _ in [:12] do
+    let u := t.replace fun x => do
+      if x.isApp && x.getAppFn.isLambda then return x.headBeta
+      let .const k levels := x.getAppFn | none
+      let some (.defnInfo d) := env.constants.map₂.find? k | none
+      guard (d.safety == .safe && d.levelParams.length == levels.length)
+      return (mkAppN (d.value.instantiateLevelParams d.levelParams levels) x.getAppArgs).headBeta
+    if u == t || u.approxDepth > 256 then break
+    t := ds.lower u
+  return t
+
+private def DataEnv.addInterp (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
+  guard (ds.interp.isNone && (env.find? (.str n "eq_1")).isSome)
+  let some (.defnInfo d) := env.constants.map₂.find? n | none
+  guard (d.levelParams.isEmpty && d.safety == .safe && d.type.isForall && d.type.bindingDomain!.isForall)
+  let t := ds.expandLocal env d.type
+  guard (t.isForall && t.bindingBody!.isForall)
+  let tree ← (ty t.bindingBody!.bindingDomain!).toOption
+  guard (tree.startsWith "bridge_data")
+  let pred := s!"({tree} \\<Rightarrow> bool)"
+  let context := s!"(nat \\<Rightarrow> {pred})"
+  guard ((ty t.bindingDomain!).toOption == some context && (ty t.bindingBody!.bindingBody!).toOption == some pred)
+  let next := {ds with interp := some n, symbols := ds.symbols.insert n (mkFVar ⟨.str .anonymous "interp"⟩)}
+  let mut lines := #[]
+  let mut owner := Name.anonymous
+  for i in [:3] do
+    let some (.thmInfo eq) := env.find? (.str n s!"eq_{i+1}") | none
+    let mut goal := eq.type
+    let mut args := #[]
+    let mut ctx := []
+    while goal.isForall do
+      args := args.push goal.bindingDomain!
+      ctx := some s!"v{ctx.length}" :: ctx
+      goal := goal.bindingBody!
+    guard (goal.isAppOfArity ``Eq 3 && args.size >= 2)
+    let lhs := goal.appFn!.appArg!
+    let rhs := goal.appArg!
+    guard (lhs.isAppOfArity n 2 && lhs.appFn!.appArg! == mkBVar (args.size-1))
+    let pat := lhs.appArg!
+    let some k := pat.getAppFn.constName? | none
+    let some (.ctorInfo c) := env.find? k | none
+    let some (.inductInfo ind) := env.find? c.induct | none
+    guard (ind.ctors.length == 3 && c.cidx == i && c.numParams == 1 && c.numFields+1 == args.size &&
+      pat.getAppNumArgs == args.size && (ds.phantom.find? c.induct).isSome &&
+      (owner == .anonymous || owner == c.induct))
+    owner := c.induct
+    guard ((List.range c.numFields).all fun j => pat.getAppArgs[j+1]! == mkBVar (c.numFields-1-j))
+    let close := fun x => args.foldr (fun a b => mkLambda .anonymous .default a b) x
+    guard ((Kernel.isDefEq env {} (close lhs) (close rhs)).toOption == some true)
+    let l ← (emit (next.lower lhs) ctx).toOption
+    let r ← (emit (next.expandLocal env rhs) ctx).toOption
+    lines := lines.push s!"\"{l} = {r}\""
+  let decl := s!"fun bridge_interp :: \"{context} \\<Rightarrow> {tree} \\<Rightarrow> {pred}\" where\n  " ++
+    String.intercalate "\n| " lines.toList ++ "\n"
+  return {next with declarations := ds.declarations ++ decl}
+
 -- Translate parameter-free indexed propositions and derivation families over concrete trees.
 -- Free variables of each introduction rule are implicitly universal in HOL.
 private def DataEnv.addRelation (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
   let some (.inductInfo ind) := env.constants.map₂.find? n | none
-  guard (!ind.isUnsafe && ind.all == [n] && ind.numParams == 0 && ind.numIndices > 0 &&
+  guard (!ind.isUnsafe && ind.all == [n] && (ind.numParams == 0 || (ds.interp.isSome && ind.numParams == 1)) && ind.numIndices > 0 &&
     ind.levelParams.isEmpty && !ind.ctors.isEmpty && (ds.symbols.find? n).isNone && (ds.derivations.find? n).isNone)
   let i := ds.relations
   let sym := mkFVar ⟨.str (.num .anonymous i) "treeRel"⟩
@@ -2746,12 +2816,13 @@ private def DataEnv.addRelation (ds : DataEnv) (env : Environment) (n : Name) : 
   let mut kinds := #[]
   while t.isForall do
     let kind ← (ty t.bindingDomain!).toOption
-    guard (concrete kind)
+    guard (concrete kind || (ind.numParams == 1 && kinds.isEmpty &&
+      kind.startsWith "(nat \\<Rightarrow> (bridge_data" && kind.endsWith " \\<Rightarrow> bool))"))
     kinds := kinds.push kind
     t := t.bindingBody!
   let derivation := t == mkSort (.succ .zero)
   guard ((t == mkSort .zero || (derivation && kinds.size == 3 && kinds[0]!.endsWith " list)")) &&
-    kinds.size == ind.numIndices)
+    kinds.size == ind.numIndices + ind.numParams)
   let mut rules := #[]
   for k in ind.ctors do
     let some (.ctorInfo c) := env.find? k | none
@@ -2762,14 +2833,16 @@ private def DataEnv.addRelation (ds : DataEnv) (env : Environment) (n : Name) : 
     while goal.isForall do
       let dom := goal.bindingDomain!
       if let some kind := (ty dom).toOption then
-        guard (concrete kind || kind == "nat")
-        vars := vars.push s!"v{ctx.length}"
-        ctx := some s!"v{ctx.length}" :: ctx
+        guard (concrete kind || kind == "nat" || (ind.numParams == 1 && ctx.isEmpty && kind == kinds[0]!))
+        -- Isabelle parses a trailing digit as a schematic index in [where].
+        let v := if derivation then s!"v{ctx.length}x" else s!"v{ctx.length}"
+        vars := vars.push v
+        ctx := some v :: ctx
       else
         guard (!goal.bindingBody!.hasLooseBVar 0)
         if derivation then guard (dom.getAppFn == sym && dom.getAppNumArgs == kinds.size)
         let p ← (emit dom ctx).toOption
-        guard (p.contains "bridge_rel")
+        guard (p.contains "bridge_rel" || p.contains "bridge_interp")
         premises := premises ++ p ++ " \\<Longrightarrow> "
         ctx := none :: ctx
       goal := goal.bindingBody!
@@ -3294,7 +3367,7 @@ private def candidateInsert := candidateDefinition ++ r#"  have insert: "cand X 
   show ?thesis by (intro allI impI; rule insert[unfolded cand_def]; assumption)
 "#
 
-private def candidateArrow := r#"  have left_sn: "@N@ s \<Longrightarrow> s = @C@2 t u \<Longrightarrow> @N@ t" for s t u
+private def candidateArrowLaw := r#"  have left_sn: "@N@ s \<Longrightarrow> s = @C@2 t u \<Longrightarrow> @N@ t" for s t u
     by (induction s arbitrary: t u rule: @N@.induct; rule @N@.intro0; blast intro: @B@.intro2)
   have arrow: "cand (\<lambda>a. \<forall>b. X b \<longrightarrow> Y (@C@2 a b))" if cx: "cand X" and cy: "cand Y" for X Y
   proof -
@@ -3321,10 +3394,12 @@ private def candidateArrow := r#"  have left_sn: "@N@ s \<Longrightarrow> s = @C
     qed
     show ?thesis unfolding cand_def by (intro conjI allI impI; (rule norm, assumption | rule cl, assumption, assumption, assumption | rule saturation, assumption+))
   qed
-  show ?thesis by (intro allI impI; rule arrow[unfolded cand_def]; assumption)
 "#
 
-private def candidateSubstitution := r#"  have abstraction: "Y (@C@2 (@C@1 a) b)" if cx: "cand X" and cy: "cand Y"
+private def candidateArrow := candidateArrowLaw ++ r#"  show ?thesis by (intro allI impI; rule arrow[unfolded cand_def]; assumption)
+"#
+
+private def candidateSubstitutionLaw := r#"  have abstraction: "Y (@C@2 (@C@1 a) b)" if cx: "cand X" and cy: "cand Y"
     and h: "\<forall>v. X v \<longrightarrow> Y (@U@ 0 a v)" and xb: "X b" for X Y a b
   proof -
     have na: "@N@ a" by (rule restore; intro allI; rule sn[OF cy]; use h var[OF cx] in blast)
@@ -3355,8 +3430,191 @@ private def candidateSubstitution := r#"  have abstraction: "Y (@C@2 (@C@1 a) b)
       qed
     qed
   qed
-  show ?thesis by (intro allI impI; rule abstraction[unfolded cand_def]; assumption)
 "#
+
+private def candidateSubstitution := candidateSubstitutionLaw ++ r#"  show ?thesis by (intro allI impI; rule abstraction[unfolded cand_def]; assumption)
+"#
+
+private def interpContext := r#"  define ins where "ins d f X = (\<lambda>n::nat. if n < d then f n else if n = d then (X::@T@ \<Rightarrow> bool) else f (n - 1))" for d f X
+  have bind: "@I@ f (@C@1 a) = (\<lambda>t. \<forall>X. cand X \<longrightarrow> @I@ (ins 0 f X) a t)" for f a
+    by (simp only: @I@.simps(2) cand_def ins_def; simp)
+  have valid: "\<forall>n. cand (ins d f X n)" if "\<forall>n. cand (f n)" "cand X" for d f X
+    using that by (auto simp: ins_def)
+"#
+
+private def interpCand := r#"  have all_cand: "cand (\<lambda>t. \<forall>X. cand X \<longrightarrow> Y X t)" if h: "\<And>X. cand X \<Longrightarrow> cand (Y X)" and c: "cand A" for Y A
+  proof -
+    have n: "@N@ t" if p: "\<forall>X. cand X \<longrightarrow> Y X t" for t by (rule sn[OF h[OF c]]; use p c in blast)
+    have r: "Y X u" if p: "\<forall>X. cand X \<longrightarrow> Y X t" and b: "@B@ t u" and x: "cand X" for t u X
+      by (rule closed[OF h[OF x] _ b]; use p x in blast)
+    have s: "Y X t" if v: "@V@ t" and p: "\<forall>u. @B@ t u \<longrightarrow> (\<forall>X. cand X \<longrightarrow> Y X u)" and x: "cand X" for t X
+      by (rule sat[OF h[OF x] v]; use p x in blast)
+    show ?thesis by (subst cand_def; intro conjI allI impI; (rule n, assumption | rule r, assumption, assumption, assumption | rule s, assumption+))
+  qed
+  have interp: "(\<forall>n. cand (f n)) \<Longrightarrow> cand (@I@ f a)" for a f
+  proof (induction a arbitrary: f)
+    case (@C@0 i)
+    then show ?case by simp
+  next
+    case (@C@1 a)
+    show ?case unfolding bind by (rule all_cand[where A="f 0"]; (rule @C@1.IH, rule valid[OF @C@1.prems], assumption | use @C@1.prems in blast))
+  next
+    case (@C@2 a b)
+    show ?case by (simp only: @I@.simps(3); rule arrow; (rule @C@2.IH; fact))
+  qed
+"#
+
+private def interpShift := r#"  have swap: "ins (Suc d) (ins 0 f Y) X = ins 0 (ins d f X) Y" for d f X Y
+    by (auto simp: ins_def fun_eq_iff split: if_splits; presburger)
+  have sh: "@I@ (ins d f X) (@S@ d a) = @I@ f a" for d f X a
+  proof (induction a arbitrary: d f)
+    case (@C@0 n)
+    then show ?case by (auto simp: ins_def)
+  next
+    case (@C@1 a)
+    show ?case by (simp add: bind swap[symmetric] @C@1.IH del: @I@.simps(2))
+  next
+    case (@C@2 a b)
+    then show ?case by simp
+  qed
+"#
+
+private def interpSub := r#"  have sub: "@I@ (ins d f (@I@ f b)) a = @I@ f (@U@ d a b)" for a f b d
+  proof (induction a arbitrary: f b d)
+    case (@C@0 n)
+    then show ?case by (auto simp: ins_def)
+  next
+    case (@C@1 a)
+    have eq: "ins 0 (ins d f (@I@ f b)) X = ins (Suc d) (ins 0 f X) (@I@ (ins 0 f X) (@S@ 0 b))" for X
+      by (simp only: sh swap)
+    show ?case by (simp add: bind eq @C@1.IH del: @I@.simps(2))
+  next
+    case (@C@2 a c)
+    then show ?case by simp
+  qed
+"#
+
+private def compatibleShift := r#"  have compat_shift: "@K@ f xs ys \<Longrightarrow> @K@ (ins 0 f X) (map (@S@ 0) xs) ys" for f xs ys X
+    by (induction rule: @K@.induct; simp; (rule @K@.intro0 | rule @K@.intro1, assumption, simp only: sh))
+"#
+
+private def compatibleIdentity := r#"  have ids: "@K@ f xs (map @C@0 [k..<k + length xs])" if ctx: "\<forall>n. cand (f n)" for f xs k
+  proof (induction xs arbitrary: k)
+    case Nil
+    show ?case by (simp add: @K@.intro0)
+  next
+    case (Cons a xs)
+    have eq: "[k..<k + length (a # xs)] = k # [Suc k..<Suc k + length xs]" by (subst upt_rec; simp)
+    show ?case by (simp only: eq list.map; rule @K@.intro1[OF Cons.IH var[OF interp[OF ctx]]])
+  qed
+"#
+
+private def fundamental := r#"  have maps: "@S@ 0 \<circ> @S@ n = @S@ (Suc n) \<circ> @S@ 0" for n by (auto simp: fun_eq_iff comm)
+  have cons: "@L@ n t (v # vs) = @U@ n (@L@ (n + 1) t (map (@S@ n) vs)) v" for n t v vs
+    by (induction t arbitrary: n vs v; auto simp: cancel_sub maps nth_Cons' split: if_splits; presburger)
+  have fundamental: "@D@ xs t a \<Longrightarrow> (\<forall>n. cand (f n)) \<Longrightarrow> @K@ f xs ys \<Longrightarrow> @I@ f a (@L@ 0 t ys)" for xs t a f ys
+  proof (induction arbitrary: f ys rule: @D@.induct)
+    case intro0
+    from intro0.prems(2) show ?case by (cases rule: @K@.cases; simp)
+  next
+    case intro1
+    from intro1.prems(2) show ?case
+      by (cases rule: @K@.cases; use intro1.IH[OF intro1.prems(1)] in force)
+  next
+    case intro2
+    show ?case
+      apply (simp only: @I@.simps(3) @L@.simps(2))
+      apply (intro allI impI)
+      apply (rule abstraction[OF interp[OF intro2.prems(1)] interp[OF intro2.prems(1)]])
+       apply (intro allI impI)
+       apply (subst cons[symmetric])
+       apply (rule intro2.IH[OF intro2.prems(1) @K@.intro1[OF intro2.prems(2)]], assumption)
+      by assumption
+  next
+    case intro3
+    from intro3.IH(1)[OF intro3.prems] intro3.IH(2)[OF intro3.prems] show ?case
+      by (simp only: @I@.simps(3) @L@.simps(3); blast)
+  next
+    case intro4
+    show ?case by (simp only: bind; intro allI impI; rule intro4.IH[OF valid[OF intro4.prems(1)] compat_shift[OF intro4.prems(2)]]; assumption)
+  next
+    case intro5
+    from intro5.IH[OF intro5.prems] show ?case
+      by (simp only: bind sub[symmetric]; meson interp[OF intro5.prems(1)])
+  qed
+"#
+
+private def normalization := r#"  have lift_ids: "@S@ 0 \<circ> (\<lambda>i. @C@0 (d + i)) = (\<lambda>i. @C@0 (Suc d + i))" for d by (auto simp: fun_eq_iff)
+  have same: "@F@ t \<le> d + n \<Longrightarrow> @L@ d t (map (\<lambda>i. @C@0 (d + i)) [0..<n]) = t" for t d n
+  proof (induction t arbitrary: d n)
+    case (@C@1 t)
+    then have "@F@ t \<le> Suc d + n" by simp
+    from @C@1.IH[OF this] show ?case by (simp add: lift_ids)
+  qed (auto split: if_splits)
+  have bound: "@D@ xs t a \<Longrightarrow> @F@ t \<le> length xs" for xs t a
+    by (induction rule: @D@.induct; auto; presburger)
+  have step: "@N@ t \<Longrightarrow> @B@ t u \<Longrightarrow> @N@ u" for t u by (erule @N@.cases; blast)
+  have normal: "cand @N@" unfolding cand_def
+    by (intro conjI allI impI; (assumption | rule step, assumption, assumption | rule @N@.intro0, assumption))
+  have ctx: "\<forall>n::nat. cand ((\<lambda>_. @N@) n)" using normal by simp
+  have typed_normal: "@N@ t" if deriv: "@D@ xs t a" for xs t a
+  proof -
+    have h: "@I@ (\<lambda>_. @N@) a (@L@ 0 t (map @C@0 [0..<length xs]))"
+      by (rule fundamental[OF deriv ctx ids[OF ctx, where k=0, simplified]])
+    have eq: "@L@ 0 t (map @C@0 [0..<length xs]) = t" using same[where d=0 and n="length xs" and t=t] bound[OF deriv] by simp
+    show ?thesis by (rule sn[OF interp[OF ctx] h[unfolded eq]])
+  qed
+  show ?thesis by (intro allI impI; rule typed_normal; assumption)"#
+
+-- Assemble independent HOL derivations from the translated relation and
+-- function signatures. Each auxiliary fact is proved within its use site.
+private def interpretationProof? (ds : DataEnv) (prop : String) : Option String := do
+  guard (ds.interp.isSome && prop.contains "bridge_rel")
+  let relation : Nat → (String → Bool) → Option String := fun (arity : Nat) (test : String → Bool) => do
+    let some (_,i) := ds.relInfo.toList.zipIdx.find? (fun ((_,a,r),_) => a == arity && test r) | none
+    some s!"bridge_rel{i}"
+  let compat ← relation 3 (·.contains "bridge_interp")
+  let typing ← relation 3 (·.contains " :: \"(bridge_data")
+  let used := fun (s : String) => prop.contains ("(" ++ s ++ " ")
+  guard (used compat || used "bridge_interp" || (used typing && !prop.contains "(length "))
+  let some ((tree,_,decl),i) := ds.relInfo.toList.zipIdx.find? (fun ((_,a,r),_) => a == 1 && r.contains "\\<forall>") | none
+  let norm := s!"bridge_rel{i}"
+  let ctor := "BridgeC" ++ (tree.drop 11).toString ++ "_"
+  let neutral ← relation 1 (·.contains (ctor ++ "0"))
+  let some j := (List.range ds.relations).find? (fun j => i != j && decl.contains s!"(bridge_rel{j} ") | none
+  let op : List String → Option String := fun types => do
+    let sig := " :: \"" ++ String.intercalate " \\<Rightarrow> " types ++ "\" where"
+    let some k := (List.range ds.functions).find? (fun k => ds.declarations.contains s!"fun bridge_tree_op{k}{sig}") | none
+    some s!"bridge_tree_op{k}"
+  let size ← op [tree,"nat"]
+  let shift ← op ["nat",tree,tree]
+  let sub ← op ["nat",tree,tree,tree]
+  let many ← op ["nat",tree,"(" ++ tree ++ " list)",tree]
+  let names := [("@I@", "bridge_interp"), ("@K@",compat), ("@D@",typing), ("@B@",s!"bridge_rel{j}"),
+    ("@V@",neutral), ("@N@",norm), ("@C@",ctor), ("@T@",tree), ("@S@",shift), ("@U@",sub), ("@L@",many), ("@F@",size)]
+  let candidates := candidateRules ++ candidateArrowLaw ++ interpContext ++ interpCand
+  let shifts := candidateDefinition ++ interpContext ++ interpShift
+  let script ← if used typing then do
+      let laws := redlaws ++ redcomp ++ redinv ++ redreflect false true ++ redreflect true true ++
+        redrestore ++ redbeta ++ candidates ++ candidateSubstitutionLaw ++ interpShift ++ interpSub ++ compatibleShift ++ fundamental
+      if used compat && used many then
+        some (laws ++ "  show ?thesis by (intro allI impI; rule fundamental[unfolded cand_def]; assumption)")
+      else
+        guard (used norm)
+        some (laws ++ compatibleIdentity ++ normalization)
+    else if used compat then do
+      if used shift then
+        some (shifts ++ compatibleShift ++ "  show ?thesis by (intro allI impI; rule compat_shift[unfolded ins_def]; assumption)")
+      else if prop.contains "(map " then
+        let rule := if prop.contains "[0..<" then "where k=0, simplified, unfolded cand_def" else "unfolded cand_def"
+        some (redinv ++ candidates ++ compatibleIdentity ++ s!"  show ?thesis by (intro allI impI; rule ids[{rule}]; assumption)")
+      else
+        guard (prop.contains "(length ")
+        some "  show ?thesis by (intro allI impI; erule @K@.induct; simp)"
+    else if used shift then some (shifts ++ "  show ?thesis by (intro allI impI; simp only: sh[unfolded ins_def])")
+    else if used sub then some (shifts ++ interpSub ++ "  show ?thesis by (intro allI impI; simp only: sub[unfolded ins_def])")
+    else some (redinv ++ candidates ++ "  show ?thesis by (intro allI impI; rule interp[unfolded cand_def]; assumption)")
+  return "proof -\n" ++ names.foldl (fun s pair => s.replace pair.1 pair.2) script ++ "\nqed"
 
 private def derivationBound? (ds : DataEnv) (prop : String) : Option String := do
   guard (prop.contains "(length " && !ds.derivations.isEmpty)
@@ -3609,6 +3867,47 @@ proof -
 qed
 "#
 
+-- Reconstruct a closed value of an indexed derivation family as a proof
+-- of inhabitation. Every use of a constructor is replayed separately.
+private partial def derivationSteps (ds : DataEnv) (env : Environment) (owner : Name)
+    (mark : Expr) (rel : String) (value : Expr) (start : Nat) : Option (String × Nat) := do
+  let term := value.consumeMData.headBeta.consumeMData
+  let some k := term.getAppFn.constName? | none
+  let some (.ctorInfo c) := env.find? k | none
+  guard (c.induct == owner && c.numParams == 0 && term.getAppNumArgs == c.numFields)
+  let mut goal := c.type
+  let mut args := #[]
+  let mut facts := #[]
+  let mut script := ""
+  let mut index := start
+  for arg in term.getAppArgs do
+    guard goal.isForall
+    if goal.bindingDomain!.isAppOf owner then
+      let (part,idx) ← derivationSteps ds env owner mark rel arg index
+      script := script ++ part
+      facts := facts.push s!"deriv{idx}"
+      index := idx+1
+    else
+      let a ← (emit (ds.expandLocal env arg)).toOption
+      args := args.push s!"v{args.size+facts.size}x=\"{a}\""
+    goal := goal.bindingBody!.instantiate1 arg
+  guard (goal.isAppOf owner)
+  let stmt ← (emit (ds.expandLocal env (mkAppN mark goal.getAppArgs))).toOption
+  let inst := if args.isEmpty then "" else "[where " ++ String.intercalate " and " args.toList ++ "]"
+  let rule := s!"{rel}.intro{c.cidx}{inst}"
+  let usingFacts := String.intercalate " " (rule :: facts.toList)
+  return (script ++ s!"  have deriv{index}: \"{stmt}\" using {usingFacts} by (simp_all; blast)\n",index)
+
+private def closedDerivation? (ds : DataEnv) (env : Environment) (typ value : Expr) : Option (String × String) := do
+  let some owner := typ.getAppFn.constName? | none
+  let some mark := ds.derivations.find? owner | none
+  let .fvar ⟨.str (.num .anonymous i) "treeRel"⟩ := mark | none
+  let actual ← (Kernel.check env {} value).toOption
+  guard ((Kernel.isDefEq env {} actual typ).toOption == some true)
+  let stmt ← (emit (ds.expandLocal env (mkAppN mark typ.getAppArgs))).toOption
+  let (steps,last) ← derivationSteps ds env owner mark s!"bridge_rel{i}" value 0
+  return (stmt,"proof -\n" ++ steps ++ s!"  show ?thesis using deriv{last} by simp\nqed")
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -3626,7 +3925,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     for n in names do
       let some (.defnInfo d) := env.constants.map₂.find? n | continue
       unless d.levelParams.isEmpty && d.type.isForall &&
-          d.type.bindingDomain! == mkSort (.succ .zero) do continue
+          (d.type.bindingDomain! == mkSort (.succ .zero) || d.type.bindingDomain!.isForall) do continue
       if (d.value.find? fun x => match x.constName? with
           | some (.str k "brecOn") => (ds.phantom.find? k).isSome
           | _ => false).isSome then
@@ -3640,6 +3939,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           IO.println s!"TREE {n}"
           ds := ext
     for _ in [:3] do
+      for n in names.mergeSort Name.lt do
+        if let some ext := ds.addRelation env n then
+          IO.println s!"REL {n} {ds.relations}"
+          ds := ext
+    for n in names.mergeSort Name.lt do
+      if let some ext := ds.addInterp eqEnv n then
+        IO.println s!"INTERP {n}"
+        ds := ext
+    if ds.interp.isSome then
       for n in names.mergeSort Name.lt do
         if let some ext := ds.addRelation env n then
           IO.println s!"REL {n} {ds.relations}"
@@ -3665,6 +3973,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         continue
       IO.println s!"SOURCE {if lines.contains line then line else start} {n}"
     else if n.isInternal then continue
+    let mut deriv := none
     if namedExample then
       let .ok sort := Kernel.check env {} info.type | do
         IO.println s!"REJECT unsupported {n} cannot infer example sort"
@@ -3672,8 +3981,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       match Kernel.isDefEq env {} sort (mkSort .zero) with
       | .ok true => pure ()
       | .ok false =>
-        IO.println s!"PROGRAM {n}"
-        continue
+        deriv := closedDerivation? ds env info.type value
+        if deriv.isNone then
+          IO.println s!"PROGRAM {n}"
+          continue
       | .error _ =>
         IO.println s!"REJECT unsupported {n} cannot decide example sort"
         continue
@@ -3698,7 +4009,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
-    let original := translateType env ds info.type
+    let original := match deriv with
+      | some (stmt,_) => .ok (stmt, #[])
+      | none => translateType env ds info.type
     let ordinary := if original.isOk then original else translateType env ds info.type true
     let translated := if ordinary.isOk then ordinary else
       match tagObligation? env info.type with
@@ -3708,7 +4021,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
       continue
-    let relProof := derivationBound? ds prop <|> reductionProof? ds prop <|> relationProof? ds prop
+    let relProof := deriv.map Prod.snd <|> interpretationProof? ds prop <|> derivationBound? ds prop <|> reductionProof? ds prop <|> relationProof? ds prop
     if prop.contains "bridge_rel" && relProof.isNone then
       unless survey do throwError "{n}: no induction scheme for relation"
       IO.println s!"REJECT unsupported {n} no induction scheme for relation"
@@ -3728,12 +4041,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else rules
         String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
+        if let some script := relProof then script
+        else if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
           "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
         else if prop.contains "bridge_rtc" then
           if prop.contains "\\<exists>" then "  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)"
           else "  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))"
-        else if let some script := relProof then script
         else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
@@ -3887,7 +4200,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               "; simp_all add: rev_map rev_filter map_butlast split: if_splits; fail) | (" ++
               (proof.drop 5).toString ++ "))"
       return proof
-    IO.println s!"l{count} {n} {axs} {rules?.isSome}"
+    IO.println s!"l{count} {n} {axs} {rules?.isSome || deriv.isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     for h : j in [:bounds.size] do
       let (params,bound) := bounds[j]

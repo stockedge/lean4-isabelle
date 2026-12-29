@@ -38,7 +38,7 @@ for (const [i,r] of candidates.entries()){
   const manifest=base+'/lines'
   const lines=r.candidates.map(([line])=>line)
   writeFileSync(manifest,lines.join(','))
-  const p=spawnSync('lean',['--run',bridge,'--survey',input,output,manifest],{cwd:base,timeout:process.platform==='win32'?180000:45000,maxBuffer:4000000,encoding:'utf8'})
+  const p=spawnSync('lean',['--run',bridge,'--survey',input,output,manifest],{cwd:base,timeout:process.platform==='win32'?300000:45000,maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
   r.rejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
   r.programs=log.split(/\r?\n/).filter(s=>s.startsWith("PROGRAM "))
@@ -78,7 +78,7 @@ for (const [i,r] of candidates.entries()){
     if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+limit).join('')+'end\n')
     parts.push({r,name:part,map:map.slice(start,start+limit)})
   }
-  for(const part of parts)scripts.push({...part,parts,original:name,modularPower:header.includes('definition bridge_powmod ')})
+  for(const part of parts)scripts.push({...part,parts,original:name,interpretation:header.includes('fun bridge_interp '),modularPower:header.includes('definition bridge_powmod ')})
 }
 function record(s,status){
   const part=s.parts.find(p=>p.name===s.name)
@@ -138,7 +138,7 @@ function queueLemmas(s){
 let attempt=0
 function check(group){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower))?'timeout=180':'timeout=35','-D','build/survey'],
+  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation))?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   if(process.env.SCOPE==='division')

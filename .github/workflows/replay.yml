@@ -5,7 +5,7 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,10 +102,8 @@ jobs:
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/closures
       - name: Check full System F inventory and all emitted proofs
         run: |
-          rc=0
-          node survey.mjs upstream tests/elab_bench/cbv_system_f.lean || rc=$?
-          test "$rc" = 1
-          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab_bench/cbv_system_f.lean');eq(r.status,'partial-checked');eq(r.sources.length,80);eq(r.mapping.length,70);eq(r.programs.length,1);eq(r.rejected.length,9);for(const name of ['context_length','context_length_aux','free_var_context_length','_private.ReplayInput.0.shift_t_ctx_0_RedCand'])eq(r.mapping.some(x=>x.split(' ')[1]===name),true,name);for(const name of ['red_cand_arrow_RedCand','red_cand_arrow_substitute','beta_substitute','normalizing_substitute_leaf','red0_confluent','red0_shift','red0_subst','shift_beta','shift_normalizing','substitute_leaf_beta','substitute_leaf_normalizing'])eq(r.mapping.some(x=>x.split(' ')[1]==='Term.'+name),true,name);eq(r.parts.length,2);for(const part of r.parts)eq(part.status,'batch-checked')"
+          node survey.mjs upstream tests/elab_bench/cbv_system_f.lean
+          node systemf.mjs
           diff -u sample/Survey2143.thy build/survey/Survey2143.thy
       - name: Check type selection branches
         run: |
@@ -240,6 +238,8 @@ jobs:
             build/slices/Replay.thy
             build/slices/SliceReference.thy
             build/range-results.jsonl
+            build/system-f-results.jsonl
+            build/survey/Survey2143*.thy
             build/survey/Survey1693*.thy
             build/orders/Replay.thy
             build/survey/Survey658.thy

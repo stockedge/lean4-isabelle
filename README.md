@@ -2,15 +2,24 @@
 
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
-The [System F example](sample/Survey2143.thy) covers the full inventory of `tests/elab_bench/cbv_system_f.lean`. Isabelle checked 70 statements across two theories. Nine candidates remain unsupported and one is a program. The workflow checks this partial result explicitly.
+The [System F example](sample/Survey2143.thy) covers the full inventory of `tests/elab_bench/cbv_system_f.lean`. Isabelle checked all 80 candidates in this file across two theories. The bridge reproved 79 translated statements, including the fundamental theorem of logical relations and strong normalization. For the remaining example at line 1416 it followed the five constructors of a closed typing derivation to establish that the typing judgment is inhabited. This is a file-level result on Lean 4.37.1. It does not cover the entire upstream suite.
 
 * The bridge erases an unused tree parameter, checks the defining equations against Lean definitions and emits HOL datatypes and recursive functions. Isabelle checks termination. The two identity substitutions require induction with a generalized binder depth.
 * Isabelle derives induction and elimination rules for neutrality, beta reduction, parallel reduction and normalization. The proofs cover the diamond property of parallel reduction, its preservation under shifts and substitution, and inversion of beta steps after shifts or variable substitution.
 * Reflexive transitive closure preserves the diamond property. Each path stays inside the source carrier. [Closure checks](ClosureChecks.lean) verify that a renamed definition is accepted and a reversed edge is rejected.
 * The bridge interprets a typing derivation in an unused premise as existence of a derivation. It keeps the six typing rules and their indices. This supports bounds on free variables and context length. The bridge does not use this interpretation for statements that inspect a derivation value.
-* The proofs include closure of reducibility candidates under function types, the abstraction lemma and insertion into a type context. The recursive interpretation of types, compatible substitutions and the final normalization theorem remain open.
+* The proofs include closure of reducibility candidates under function types, the abstraction lemma and insertion into a type context. The bridge checks each recursive equation of the type interpretation for definitional equality with its Lean definition and emits an Isabelle function. The normalization proof uses compatible substitutions, then specializes to the identity substitution.
 
-Each generated proof establishes the needed local lemmas independently. These checks establish the translated propositions. They do not certify the translation or reproduce the original induction proof terms. The [replay workflow](.github/workflows/replay.yml) contains the commands.
+To reproduce this case after setting up the pinned tools and source checkout, run the following commands from the repository root.
+
+```sh
+node audit.mjs upstream
+node survey.mjs upstream tests/elab_bench/cbv_system_f.lean
+node systemf.mjs
+diff -u sample/Survey2143.thy build/survey/Survey2143.thy
+```
+
+The [inventory check](systemf.mjs) matches source lines and declarations, checks each partition status and checks that every lemma has an oracle audit. Isabelle executes those audits during the build. Each generated proof establishes the needed local lemmas independently. These checks establish the translated propositions. They do not certify the translation or reproduce the original induction proof terms. The [replay workflow](.github/workflows/replay.yml) contains the commands.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
 * [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52564220789) passed 455 translated statement checks (244 main, 26 Fin, 53 BitVec, 28 cases/recursion, 23 word operations, 70 list, array, option and composition checks and 11 proof-rule checks), eleven additional typed range obligations, ten rejection cases, a mutation test and two additional let-sharing proofs from issue 15938.
