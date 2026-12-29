@@ -31,8 +31,11 @@ jobs:
           node test.mjs
           diff -u sample/Replay.thy build/Replay.thy
           node sharing.mjs
+          node fin.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: replay
-          path: build/Replay.thy
+          path: |
+            build/Replay.thy
+            build/fins/Replay.thy

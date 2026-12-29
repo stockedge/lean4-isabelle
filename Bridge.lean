@@ -213,6 +213,23 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
 
+    if let [x] := e.getAppArgs.toList then
+      if fn == ``Fin.last then return ← emit x ctx
+    if let [n,x] := e.getAppArgs.toList then
+      if fn == ``Fin.rev then return s!"({← emit n ctx} - 1 - {← emit x ctx})"
+      if fn == ``Fin.castSucc then return ← emit x ctx
+    if let [n,a,b] := e.getAppArgs.toList then
+      if fn == ``Fin.ofNat then return s!"({← emit b ctx} mod {← emit n ctx})"
+      if fn == ``Fin.castAdd then return ← emit b ctx
+      if fn == ``Fin.addNat || fn == ``Fin.natAdd then return s!"({← emit a ctx} + {← emit b ctx})"
+      if fn == ``Fin.pred then return s!"({← emit a ctx} - 1)"
+      if fn == ``Neg.neg && n.isAppOfArity ``Fin 1 && a.isAppOfArity ``Fin.neg 1 then
+        let m ← emit n.appArg! ctx
+        return s!"(({m} - {← emit b ctx}) mod {m})"
+    if let [_,m,a,b] := e.getAppArgs.toList then
+      if fn == ``Fin.castLT then return ← emit a ctx
+      if fn == ``Fin.castLE || fn == ``Fin.cast then return ← emit b ctx
+      if fn == ``Fin.subNat then return s!"({← emit a ctx} - {← emit m ctx})"
     if e.isConstOf ``System.Platform.numBits then return s!"({platformWidth}::nat)"
     if let .str owner op := fn then
       if let some (w,signed) := machineWidth? owner then
@@ -383,11 +400,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           return s!"({op} {← emit a ctx} {← emit b ctx})"
       if fn == ``cond then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
       if fn == ``Prod.mk then return s!"({← emit a ctx}, {← emit b ctx})"
+      if fn == ``bne then
+        let eq := mkAppN (mkConst ``BEq.beq e.getAppFn.constLevels!) e.getAppArgs
+        return s!"(\\<not> {← emit eq ctx})"
       if fn == ``BEq.beq &&
           p.isAppOfArity ``Std.PreorderPackage.toBEq 2 &&
           p.appArg!.isAppOfArity ``Std.LinearPreorderPackage.toPreorderPackage 2 &&
           p.appArg!.appArg!.isAppOfArity ``Std.LinearOrderPackage.toLinearPreorderPackage 2 &&
-          ((t.isAppOfArity ``BitVec 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``BitVec.instLinearOrderPackage 1) ||
+          ((t.isAppOfArity ``Fin 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``Fin.instLinearOrderPackage 1) ||
+           (t.isAppOfArity ``BitVec 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``BitVec.instLinearOrderPackage 1) ||
           [( ``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
            (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
              t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base)) then
@@ -517,11 +538,24 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [t,u,v,inst,a,b] := as then
       if t.isAppOfArity ``Fin 1 && t == u && t == v then
         for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``Fin.instAdd,"+"),
+            (``HSub.hSub,``instHSub,``Fin.instSub,"-"), (``HDiv.hDiv,``instHDiv,``Fin.instDiv,"div"),
+            (``HAnd.hAnd,``instHAndOfAndOp,``Fin.instAndOp,"AND"),
+            (``HOr.hOr,``instHOrOfOrOp,``Fin.instOrOp,"OR"),
+            (``HXor.hXor,``instHXorOfXorOp,``Fin.instXorOp,"XOR"),
+            (``HShiftLeft.hShiftLeft,``instHShiftLeftOfShiftLeft,``Fin.instShiftLeft,"left"),
+            (``HShiftRight.hShiftRight,``instHShiftRightOfShiftRight,``Fin.instShiftRight,"right"),
             (``HMul.hMul,``instHMul,``Fin.instMul,"*"), (``HMod.hMod,``instHMod,``Fin.instMod,"mod")] do
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isAppOfArity base 1 then
-            let body := s!"({← emit a ctx} {op} {← emit b ctx})"
-            if op == "mod" then return body
-            return s!"({body} mod {← emit t.appArg! ctx})"
+            let x ← emit a ctx
+            let y ← emit b ctx
+            let n ← emit t.appArg! ctx
+            let body := match op with
+              | "-" => s!"({n} - {y} + {x})"
+              | "left" => s!"({x} * (2 ^ {y}))"
+              | "right" => s!"({x} div (2 ^ {y}))"
+              | _ => s!"({x} {op} {y})"
+            if op == "mod" || op == "div" then return body
+            return s!"({body} mod {n})"
       if [t,u,v].all (·.isConstOf ``Int) then
         for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``Int.instAdd,"+"),
             (``HMul.hMul,``instHMul,``Int.instMul,"*"), (``HSub.hSub,``instHSub,``Int.instSub,"-"),
