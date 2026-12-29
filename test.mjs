@@ -29,6 +29,14 @@ writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
 if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==100) throw Error('missing lemmas')
+// Require guided cases to keep their introduction/elimination rules even
+// if fallback automation could also establish the statement.
+const generated = readFileSync(target,'utf8')
+for(const [id,rule] of [[0,'rule add.commute'],[32,'erule less_imp_le'],[36,'rule Suc_not_Zero'],
+                        [41,'rule exI'],[42,'erule disjE'],[43,'rule exI']]){
+  const body=generated.split('lemma l'+id+':')[1]?.split('\nlemma ')[0]
+  if(!body?.includes('apply ('+rule+')')) throw Error('missing proof rule '+rule+' for l'+id)
+}
 const verify=()=>execFileSync('isabelle',['build','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=100','-D','build'],
   {stdio:'inherit', shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 verify()

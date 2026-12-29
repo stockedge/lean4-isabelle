@@ -255,6 +255,19 @@ partial def steps (e : Expr) : Option (List String) := do
   | .letE _ _ v body _ => steps (body.instantiate1 v)
   | .bvar _ => return ["assumption | simp"]
   | _ =>
+    if e.isAppOfArity ``Exists.intro 4 then
+      -- Guarded carriers introduce an additional membership goal.
+      guard (ty e.getAppArgs[0]!).isOk
+      return "rule exI" :: (← steps e.appArg!)
+    if e.isAppOfArity ``False.elim 2 then
+      return "rule FalseE" :: (← steps e.appArg!)
+    if e.isAppOfArity ``Or.symm 2 then
+      return ["rule impI", "erule disjE", "rule disjI2", "assumption", "rule disjI1", "assumption"]
+    if e.isAppOfArity ``Nat.add_comm 2 then return ["rule add.commute"]
+    if e.isAppOfArity ``Nat.mul_comm 2 then return ["rule mult.commute"]
+    if e.isAppOfArity ``Nat.le_of_lt 2 then return ["rule impI", "erule less_imp_le"]
+    if e.isAppOfArity ``Nat.le_of_lt 3 then return "rule less_imp_le" :: (← steps e.appArg!)
+    if e.isAppOfArity ``Nat.succ_ne_zero 1 then return ["rule Suc_not_Zero"]
     if e.isAppOfArity ``Eq.symm 4 then return "rule HOL.sym" :: (← steps e.appArg!)
     if e.isAppOfArity ``Eq.trans 6 then
       return "rule HOL.trans" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
@@ -268,6 +281,9 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``Or.inr 3 then return "rule disjI2" :: (← steps e.appArg!)
     if e.isAppOfArity ``And.intro 4 then
       return "rule conjI" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
+    if e.isAppOfArity ``rfl 2 then
+      guard (ty e.getAppArgs[0]!).isOk
+      return ["rule refl | simp"]
     if e.isAppOfArity ``Eq.refl 2 then return ["rule refl | simp"]
     if e.isAppOfArity ``True.intro 0 then return ["rule TrueI"]
     if e.isAppOfArity ``id 1 then return ["rule impI", "assumption | simp"]

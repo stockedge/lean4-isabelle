@@ -4,7 +4,10 @@ lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x 
 datatype bridge_data0 = BridgeC0_0 "nat" | BridgeC0_1 bridge_data0 bridge_data0
 datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: "nat") (bridge_field1_1: "nat")
 lemma l0: "(\<forall>x0::nat. (\<forall>x1::nat. ((x0 + x1) = (x1 + x0))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule add.commute)
+  done
 lemma l1: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::nat. x2 < x0 \<longrightarrow> ((x1 mod x2) = (x1 mod x2)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l2: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::nat. x2 < x0 \<longrightarrow> (((x1 * x2) mod x0) = ((x1 * x2) mod x0)))))"
@@ -110,7 +113,11 @@ lemma l30: "(\<forall>x0::nat. (((10000::nat) dvd x0) \<longrightarrow> ((\<not>
 lemma l31: "(\<forall>x0::nat. (((x0 mod (1024::nat)) - (x0 mod (2048::nat))) = (0::nat)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l32: "(\<forall>x0::nat. (\<forall>x1::nat. ((x0 < x1) \<longrightarrow> (x0 \<le> x1))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (erule less_imp_le)
+  done
 lemma l33: "(\<forall>x0::nat. (\<forall>x1::nat. (((x0 * x1) - (0::nat)) = (x1 * x0))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l34: "(\<forall>x0::nat. ((max x0 x0) = x0))"
@@ -118,7 +125,9 @@ lemma l34: "(\<forall>x0::nat. ((max x0 x0) = x0))"
 lemma l35: "(\<forall>x0::int. (((- x0) mod (3::int)) \<ge> (0::int)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l36: "(\<forall>x0::nat. ((Suc x0) \<noteq> (0::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule Suc_not_Zero)
+  done
 lemma l37: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<and> x1) \<longrightarrow> (x1 \<and> x0))))"
   apply (rule allI)
   apply (rule allI)
@@ -130,7 +139,8 @@ lemma l37: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<and> x1) \<longrighta
 lemma l38: "(\<forall>x0::(nat \<Rightarrow> bool). ((\<forall>x1::nat. (x0 x1)) \<longrightarrow> (x0 (0::nat))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l39: "((\<lambda>x0::nat. x0) = (\<lambda>x0::nat. x0))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l40: "(\<forall>x0::bool. (\<forall>x1::bool. (x0 \<longrightarrow> (x0 \<or> x1))))"
   apply (rule allI)
   apply (rule allI)
@@ -139,11 +149,28 @@ lemma l40: "(\<forall>x0::bool. (\<forall>x1::bool. (x0 \<longrightarrow> (x0 \<
   apply (assumption | simp)
   done
 lemma l41: "(\<forall>x0::(nat \<Rightarrow> bool). (\<forall>x1::nat. ((x0 x1) \<longrightarrow> (\<exists>x3::nat. (x0 x3)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule exI)
+  apply (assumption | simp)
+  done
 lemma l42: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<or> x1) \<longrightarrow> (x1 \<or> x0))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (erule disjE)
+  apply (rule disjI2)
+  apply (assumption)
+  apply (rule disjI1)
+  apply (assumption)
+  done
 lemma l43: "(\<forall>x0::(nat \<Rightarrow> nat). (\<forall>x1::nat. (\<exists>x2::nat. (x2 = (x0 x1)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule exI)
+  apply (rule refl | simp)
+  done
 lemma l44: "(\<forall>x0::bool. (\<forall>x1::bool. ((x0 \<and> x1) = (x1 \<and> x0))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l45: "(\<forall>x0::bool. ((x0 \<or> (\<not> x0)) = True))"
@@ -153,7 +180,9 @@ lemma l46: "(\<forall>x0::(nat list). (\<forall>x1::(nat list). ((length (x0 @ x
 lemma l47: "(\<forall>x0::(nat list). ((x0 @ ([]::nat list)) = x0))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l48: "(\<forall>x0::nat. ((length (x0 # ([]::nat list))) = (1::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
 lemma l49: "(\<forall>x0::(nat list). ((rev (rev x0)) = x0))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l50: "(\<forall>x0::nat. ((x0 ^ (2::nat)) = (x0 * x0)))"
@@ -161,9 +190,13 @@ lemma l50: "(\<forall>x0::nat. ((x0 ^ (2::nat)) = (x0 * x0)))"
 lemma l51: "(\<forall>x0::nat. ((Some x0) \<noteq> (None::nat option)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l52: "(\<forall>x0::nat. (((x0 + x0) + (x0 + x0)) = ((x0 + x0) + (x0 + x0))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
 lemma l53: "(\<forall>x0::nat. (x0 = x0))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
 lemma l54: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarrow> (x1 = x1)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l55: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarrow> (\<exists>x2::'a0. x2 \<in> A0 \<and> (x2 = x1))))"
@@ -187,7 +220,10 @@ lemma l63: "(\<forall>x0::nat. (\<forall>x1::nat. (((BridgeC0_0 x0) = (BridgeC0_
 lemma l64: "(\<forall>x0::bridge_data1. ((BridgeC1_0 (bridge_field1_0 x0) (bridge_field1_1 x0)) = x0))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l65: "(\<forall>x0::nat. (\<forall>x1::nat. ((bridge_field1_0 (BridgeC1_0 x0 x1)) = x0)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
 lemma l66: "(\<forall>x0::(nat \<Rightarrow> nat). (\<forall>x1::nat. (\<forall>x2::nat. ((x1 = x2) \<longrightarrow> ((x0 x1) = (x0 x2))))))"
   apply (rule allI)
   apply (rule allI)
@@ -233,9 +269,12 @@ lemma l71: "(\<forall>x0::bool. (\<forall>x1::nat. ((if x0 then x1 else x1) = x1
 lemma l72: "(\<forall>x0::bool. (\<forall>x2::nat. ((if x0 then x2 else x2) = x2)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l73: "(((((255::nat) mod (2 ^ (8::nat))) + ((1::nat) mod (2 ^ (8::nat)))) mod (2 ^ (8::nat))) = (0::nat))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l74: "(\<forall>x0::(nat \<times> bool). (((fst x0), (snd x0)) = x0))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
 lemma l75: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 + ((0::nat) mod (2 ^ (8::nat)))) mod (2 ^ (8::nat))) = x0))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l76: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 * ((1::nat) mod (2 ^ (8::nat)))) mod (2 ^ (8::nat))) = x0))"
@@ -245,19 +284,27 @@ lemma l77: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 + (2 ^ 
 lemma l78: "(\<forall>x0::nat. ((if (x0 = (0::nat)) then (1::nat) else (1::nat)) = (1::nat)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l79: "(\<forall>x0::nat. ((nat (int x0)) = x0))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
+  apply (rule allI)
+  apply (rule refl | simp)
+  done
 lemma l80: "((nat (- (3::int))) = (0::nat))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l81: "((sgn (- (2::int)) * ((5::int) div (abs (- (2::int))))) = (- (2::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l82: "(((- (5::int)) mod (abs (- (2::int)))) = (1::int))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l83: "(((5::int) div (- (2::int))) = (- (3::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l84: "(((5::int) mod (- (2::int))) = (- (1::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l85: "(((- (2::int)) ^ (3::nat)) = (- (8::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l86: "(\<forall>x0::int. ((sgn (0::int) * (x0 div (abs (0::int)))) = (0::int)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l87: "(\<forall>x0::int. ((x0 mod (abs (0::int))) = x0))"
@@ -267,21 +314,29 @@ lemma l88: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. (((((int x2
 lemma l89: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. (((((int x2) ^ (x0 + (1::nat))) + (((int (x0 + (1::nat))) * ((int x2) ^ ((x0 + (1::nat)) - (1::nat)))) * ((int x1) - (int x2)))) \<le> (((int x2) + ((int x1) - (int x2))) ^ (x0 + (1::nat)))) \<longrightarrow> ((((x0 + (1::nat)) * x1) * (x2 ^ x0)) \<le> ((x1 ^ (x0 + (1::nat))) + ((x0 * x2) * (x2 ^ x0))))))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
 lemma l90: "((sgn (- (7::int)) * sgn (3::int) * (abs (- (7::int)) div abs (3::int))) = (- (2::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l91: "((sgn (- (7::int)) * (abs (- (7::int)) mod abs (3::int))) = (- (1::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l92: "((sgn (7::int) * (abs (7::int) mod abs (0::int))) = (7::int))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l93: "((nat (abs (- (7::int)))) = (7::nat))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l94: "((min (3::int) (- (1::int))) = (- (1::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l95: "((max (- (2::int)) (- (1::int))) = (- (1::int)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l96: "((min (4::nat) (2::nat)) = (2::nat))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l97: "((max (4::nat) (2::nat)) = (4::nat))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule refl | simp)
+  done
 lemma l98: "(\<forall>x0::int. ((x0 = x0) = True))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l99: "(\<forall>x0::int. ((x0 < x0) = False))"
