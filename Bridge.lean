@@ -1275,6 +1275,21 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``Nat.le_of_lt 2 then return ["rule impI", "erule less_imp_le"]
     if e.isAppOfArity ``Nat.le_of_lt 3 then return "rule less_imp_le" :: (← steps e.appArg!)
     if e.isAppOfArity ``Nat.succ_ne_zero 1 then return ["rule Suc_not_Zero"]
+    -- Both propositional equality and iff are equality on HOL bool.
+    -- Eq.mp at higher universes transports data, not a proof of a proposition.
+    if e.isAppOfArity ``propext 3 then return ← steps e.appArg!
+    if e.isAppOfArity ``Iff.rfl 1 then return ["rule refl"]
+    if e.isAppOfArity ``Iff.symm 3 then return "rule HOL.sym" :: (← steps e.appArg!)
+    if e.isAppOfArity ``Iff.trans 5 then
+      return "rule HOL.trans" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
+    if e.isAppOfArity ``Eq.mp 4 || e.isAppOfArity ``Eq.mpr 4 then
+      guard (e.getAppFn.constLevels! == [.zero])
+      let rule := if e.isAppOf ``Eq.mp then "rule iffD1" else "rule iffD2"
+      return rule :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
+    if e.isAppOfArity ``And.left 3 && !e.appArg!.isBVar then
+      return "rule conjunct1" :: (← steps e.appArg!)
+    if e.isAppOfArity ``And.right 3 && !e.appArg!.isBVar then
+      return "rule conjunct2" :: (← steps e.appArg!)
     if e.isAppOfArity ``Eq.symm 4 then return "rule HOL.sym" :: (← steps e.appArg!)
     if e.isAppOfArity ``Eq.trans 6 then
       return "rule HOL.trans" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))

@@ -17,6 +17,14 @@ in
   val _ = check @{thm Replay.l8} @{prop "ALL p q::bool. (p=q) --> p --> q"}
   val _ = check @{thm Replay.l9} @{prop "ALL p q::bool. (p=q) --> q --> p"}
   val _ = check @{thm Replay.l10} @{prop "ALL a b c d::nat. a <= b --> b < c --> c <= d --> a < d"}
+  val _ = check @{thm Replay.l11} @{prop "ALL p::bool. p=p"}
+  val _ = check @{thm Replay.l12} @{prop "ALL p q::bool. (p=q) --> (q=p)"}
+  val _ = check @{thm Replay.l13} @{prop "ALL p q r::bool. (p=q) --> (q=r) --> (p=r)"}
+  val _ = check @{thm Replay.l14} @{prop "ALL p q::bool. (p=q) --> p --> q"}
+  val _ = check @{thm Replay.l15} @{prop "ALL p q::bool. (p=q) --> q --> p"}
+  val _ = check @{thm Replay.l16} @{prop "ALL p q r::bool. (p=q) --> (q=r) --> p --> r"}
+  val _ = check @{thm Replay.l17} @{prop "ALL p q r::bool. (p & (q & r)) --> q"}
+  val _ = check @{thm Replay.l18} @{prop "ALL p q r::bool. ((p & q) & r) --> q"}
 end
 \<close>
 end

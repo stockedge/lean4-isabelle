@@ -27,10 +27,11 @@ function replay(dir,local,fixtures,expected){
   if(local==='Rules'){
     const proofs=readFileSync(dir+'Replay.thy','utf8').split(/^lemma l\d+:/m).slice(1)
     const rules=['order_refl','add.assoc','mult.assoc','order_trans','less_trans',
-      'less_le_trans','le_less_trans','order_antisym','iffD1','iffD2','less_le_trans le_less_trans']
+      'less_le_trans','le_less_trans','order_antisym','iffD1','iffD2','less_le_trans le_less_trans',
+      'refl','HOL.sym','HOL.trans','iffD1','iffD2','iffD1 HOL.trans','conjunct1 erule conjunct2','conjunct2 erule conjunct1']
     assert.equal(proofs.length,rules.length)
     proofs.forEach((proof,i)=>{
-      const steps=Array.from(proof.matchAll(/apply \(rule ([\w.]+)\)/g),m=>m[1])
+      const steps=Array.from(proof.matchAll(/apply \((e?rule) ([\w.]+)\)/g),m=>m[1]==='rule'?m[2]:'erule '+m[2])
       assert.equal(steps.filter(s=>!['allI','impI'].includes(s)).join(' '),rules[i])
     })
   }
@@ -40,7 +41,7 @@ function replay(dir,local,fixtures,expected){
     {stdio:'inherit',shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 }
 
-replay('build/rules/','Rules',[],Array.from({length:11},(_,i)=>'rule'+String(i).padStart(2,'0')))
+replay('build/rules/','Rules',[],Array.from({length:19},(_,i)=>'rule'+String(i).padStart(2,'0')))
 replay('build/listops/','ListOps',[],Array.from({length:70},(_,i)=>'list'+String(i).padStart(2,'0')))
 replay('build/wordops/','WordOps',[],Array.from({length:23},(_,i)=>'check'+String(i).padStart(2,'0')))
 const dir='build/cases/'
@@ -60,4 +61,4 @@ rmSync(dir+'Reject.thy',{force:true})
 const reject=spawnSync('lean',['--run','Bridge.lean',dir+'Reject.lean',dir+'Reject.thy'],{encoding:'utf8'})
 assert.ok(reject.status && !existsSync(dir+'Reject.thy'))
 assert.match(reject.stdout+reject.stderr,/forbidden axiom unverified/)
-console.log('PASS: 4 upstream and 128 local typed cases, 11 range proofs, unverified recursive base rejected')
+console.log('PASS: 4 upstream and 136 local typed cases, 11 range proofs, unverified recursive base rejected')
