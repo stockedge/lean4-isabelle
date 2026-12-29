@@ -171,6 +171,16 @@ in
   val _ = check @{thm Replay.l160} @{prop "ALL n x::nat. x < n --> (ALL xs::nat list. (ALL y. y \<in> set xs --> y < n) --> ((x \<in> set (rev xs)) = (x \<in> set xs)))"}
   val _ = check @{thm Replay.l161} @{prop "ALL A::'a0 set. ALL x::'a0. x \<in> A --> (ALL xs::'a0 list. xs \<in> lists A --> ((x \<in> set xs) = (x \<in> set xs)))"}
   val _ = check @{thm Replay.l162} @{prop "ALL n::nat. ~ (n \<in> set [])"}
+  val _ = check @{thm Replay.l163} @{prop "((255 mod 2^8 + 1 mod 2^8) mod 2^8::nat) = 0 mod 2^8"}
+  val _ = check @{thm Replay.l164} @{prop "((0 mod 2^16 + 2^16 - 1 mod 2^16) mod 2^16::nat) = 65535 mod 2^16"}
+  val _ = check @{thm Replay.l165} @{prop "nat ((let u = ((2^8 - 1 mod 2^8) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) mod (2^32::int)) = (2^32 - 1 mod 2^32) mod 2^32"}
+  val _ = check @{thm Replay.l166} @{prop "(let u = ((127 mod 2^8 + 1 mod 2^8) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) < (let u = (0 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m)"}
+  val _ = check @{thm Replay.l167} @{prop "ALL x::nat. x < 2^64 --> x < 2^64"}
+  val _ = check @{thm Replay.l168} @{prop "((((300 mod 2^32) * (2 mod 2^32)) mod 2^32) mod 2^8::nat) = 88 mod 2^8"}
+  val _ = check @{thm Replay.l169} @{prop "nat (abs (let u = (2^7::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m)) mod 2^8 = 2^7"}
+  val _ = check @{thm Replay.l170} @{prop "nat (abs (let u = (2^15::nat); m = (2^16::nat) in if 2*u < m then int u else int u - int m)) mod 2^16 = 2^15"}
+  val _ = check @{thm Replay.l171} @{prop "nat (abs (let u = (2^31::nat); m = (2^32::nat) in if 2*u < m then int u else int u - int m)) mod 2^32 = 2^31"}
+  val _ = check @{thm Replay.l172} @{prop "nat (abs (let u = (2^63::nat); m = (2^64::nat) in if 2*u < m then int u else int u - int m)) mod 2^64 = 2^63"}
 end
 \<close>
 end

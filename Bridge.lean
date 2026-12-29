@@ -65,9 +65,25 @@ def bitsOfInt (w x : String) : String :=
 def bitAt (x i : String) : String :=
   s!"(({x} div (2 ^ {i})) mod 2 = (1::nat))"
 
+-- Store machine integers as their bit patterns. Platform-dependent sizes
+-- require a separate width parameter and are deliberately excluded.
+def machineWidth? (name : Name) : Option (Nat × Bool) :=
+  match name with
+  | ``UInt8 => some (8,false)
+  | ``UInt16 => some (16,false)
+  | ``UInt32 => some (32,false)
+  | ``UInt64 => some (64,false)
+  | ``Int8 => some (8,true)
+  | ``Int16 => some (16,true)
+  | ``Int32 => some (32,true)
+  | ``Int64 => some (64,true)
+  | _ => none
+
+def machineType? (e : Expr) := e.constName?.bind machineWidth?
+
 -- Distinguish data-valued Pi types from quantified propositions.
 partial def guardedType (t : Expr) : Bool :=
-  if (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 ||
+  if (machineType? t).isSome || (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 ||
       t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then true
   else if t.isAppOfArity ``Prod 2 then
     guardedType t.appFn!.appArg! || guardedType t.appArg!
@@ -114,6 +130,8 @@ partial def domainGuard (render : Expr → List (Option String) → Except Strin
   if a.isAppOfArity ``Vector 2 then
     let (t,g) ← vectorGuard a.appFn!.appArg! x (← render a.appArg! ctx)
     return (t,some g)
+  if let some (w,_) := machineType? a then
+    return ("nat",some s!"{x} < 2 ^ {w}")
   if a.isAppOfArity ``BitVec 1 then
     return ("nat",some s!"{x} < 2 ^ {← render a.appArg! ctx}")
   if a.isAppOfArity ``Fin 1 then
@@ -191,7 +209,55 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.val 3 then return ← emit e.appArg! ctx
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
+
+    if let .str owner op := fn then
+      if let some (w,signed) := machineWidth? owner then
+        let m := s!"(2 ^ {w}::nat)"
+        if e.isConst && signed then
+          if op == "minValue" then return s!"(2 ^ {w-1}::nat)"
+          if op == "maxValue" then return s!"((2 ^ {w-1}::nat) - 1)"
+        if let [arg] := e.getAppArgs.toList then
+          let x ← emit arg ctx
+          if ["toBitVec","ofBitVec"].contains op then return x
+          if signed && op == s!"toUInt{w}" then return x
+          if !signed && (["toFin","ofFin","toNat"].contains op || op == s!"toInt{w}") then return x
+          if op == "ofNat" then return s!"({x} mod {m})"
+          if signed && op == "ofInt" then return bitsOfInt (toString w) x
+          if signed then
+            let i := signedBits (toString w) x
+            if op == "toInt" then return i
+            if op == "toNatClampNeg" then return s!"(nat {i})"
+            if op == "abs" then return s!"(nat (abs {i}) mod {m})"
+          for v in [8,16,32,64] do
+            if v == w then continue
+            if signed && op == s!"toInt{v}" then
+              return bitsOfInt (toString v) (signedBits (toString w) x)
+            if !signed && op == s!"toUInt{v}" then return s!"({x} mod (2 ^ {v}))"
     let as := e.getAppArgs.toList
+    if let t :: _ := as then
+      if let some (w,signed) := machineType? t then
+        let name := t.constName!
+        let std := fun (op : String) => Name.mkSimple ("inst" ++ op ++ name.toString)
+        let m := s!"(2 ^ {w}::nat)"
+        if let [_,n,inst] := as then
+          if fn == ``OfNat.ofNat && inst.isAppOfArity (.str name "instOfNat") 1 then
+            return s!"({← emit n ctx} mod {m})"
+          if fn == ``Neg.neg && n.isConstOf (if signed then .str name "instNeg" else std "Neg") then
+            return s!"(({m} - {← emit inst ctx}) mod {m})"
+        if let [_,inst,a,b] := as then
+          for (k,c,op) in [(``LT.lt,"LT","<"),(``LE.le,"LE","\\<le>")] do
+            if fn == k && inst.isConstOf (std c) then
+              let repr := fun x => if signed then signedBits (toString w) x else x
+              return s!"({repr (← emit a ctx)} {op} {repr (← emit b ctx)})"
+        if let [_,u,v,inst,a,b] := as then
+          if u == t && v == t then
+            for (k,wrap,c,op) in [(``HAdd.hAdd,``instHAdd,"Add","+"),(``HSub.hSub,``instHSub,"Sub","-"),
+                (``HMul.hMul,``instHMul,"Mul","*")] do
+              if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf (std c) then
+                let x ← emit a ctx
+                let y ← emit b ctx
+                if op == "-" then return s!"(({x} + {m} - {y}) mod {m})"
+                return s!"(({x} {op} {y}) mod {m})"
     if let [x] := as then
       if [``String.toList,``String.ofList,``Char.toNat].contains fn then return ← emit x ctx
       if fn == ``String.length then return s!"(length {← emit x ctx})"

@@ -543,4 +543,32 @@ lemma l161: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightar
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l162: "(\<forall>x0::nat. (\<not> (x0 \<in> set ([]::nat list))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l163: "(((((255::nat) mod (2 ^ 8::nat)) + ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)) = ((0::nat) mod (2 ^ 8::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l164: "(((((0::nat) mod (2 ^ 16::nat)) + (2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)) = ((65535::nat) mod (2 ^ 16::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l165: "((nat ((let u = ((((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l166: "((let u = (((((127::nat) mod (2 ^ 8::nat)) + ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) < (let u = (((0::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l167: "(\<forall>x0::nat. x0 < 2 ^ 64 \<longrightarrow> (x0 < ((2::nat) ^ (64::nat))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l168: "((((((300::nat) mod (2 ^ 32::nat)) * ((2::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)) mod (2 ^ 8)) = ((88::nat) mod (2 ^ 8::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l169: "((nat (abs (let u = ((2 ^ 7::nat)::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 8::nat)) = (2 ^ 7::nat))"
+  apply (rule refl | simp)
+  done
+lemma l170: "((nat (abs (let u = ((2 ^ 15::nat)::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 16::nat)) = (2 ^ 15::nat))"
+  apply (rule refl | simp)
+  done
+lemma l171: "((nat (abs (let u = ((2 ^ 31::nat)::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 32::nat)) = (2 ^ 31::nat))"
+  apply (rule refl | simp)
+  done
+lemma l172: "((nat (abs (let u = ((2 ^ 63::nat)::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 64::nat)) = (2 ^ 63::nat))"
+  apply (rule refl | simp)
+  done
 end

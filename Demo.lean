@@ -142,3 +142,12 @@ theorem i (n : Nat) (x : Fin n) (xs : List (Fin n)) : x ∈ xs.reverse ↔ x ∈
 theorem j (α : Type) (x : α) (xs : Array α) : x ∈ xs.toList ↔ x ∈ xs := by simp
 theorem k (n : Nat) : n ∉ ([] : List Nat) := by simp
 end zzzzzzzzzzzzzzzzzzzzz_word
+
+namespace zzzzzzzzzzzzzzzzzzzzz_xmachine
+theorem a : (255 : UInt8) + 1 = 0 := rfl
+theorem b : (0 : UInt16) - 1 = 65535 := rfl
+theorem c : (-1 : Int8).toInt32 = -1 := rfl
+theorem d : (127 : Int8) + 1 < 0 := by decide
+theorem e (x : UInt64) : x.toNat < 2^64 := x.toBitVec.isLt
+theorem f : ((300 : UInt32) * 2).toUInt8 = 88 := rfl
+end zzzzzzzzzzzzzzzzzzzzz_xmachine
