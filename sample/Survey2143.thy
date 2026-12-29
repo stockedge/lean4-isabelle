@@ -34,6 +34,44 @@ inductive bridge_rel2 :: "bridge_data0 \<Rightarrow> bridge_data0 \<Rightarrow> 
 | intro3: "(bridge_rel2 v0 v1) \<Longrightarrow> (bridge_rel2 v2 v3) \<Longrightarrow> (bridge_rel2 (BridgeC0_2 v0 v2) (BridgeC0_2 v1 v3))"
 inductive bridge_rel3 :: "bridge_data0 \<Rightarrow> bool" where
   intro0: "(\<forall>x1::bridge_data0. ((bridge_rel1 v0 x1) \<longrightarrow> (bridge_rel3 x1))) \<Longrightarrow> (bridge_rel3 v0)"
+inductive bridge_rtc :: "'a set \<Rightarrow> ('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> bool"
+  for A R where
+  base: "x \<in> A \<Longrightarrow> bridge_rtc A R x x"
+| step: "x \<in> A \<Longrightarrow> y \<in> A \<Longrightarrow> R x y \<Longrightarrow> bridge_rtc A R y z \<Longrightarrow> bridge_rtc A R x z"
+
+lemma bridge_rtc_end: "bridge_rtc A R x y \<Longrightarrow> y \<in> A"
+  by (induction rule: bridge_rtc.induct) assumption+
+lemma bridge_rtc_trans: "bridge_rtc A R x y \<Longrightarrow> bridge_rtc A R y z \<Longrightarrow> bridge_rtc A R x z"
+  by (induction rule: bridge_rtc.induct) (auto intro: bridge_rtc.step)
+lemma bridge_rtc_incl:
+  assumes h: "\<And>x y. x \<in> A \<Longrightarrow> y \<in> A \<Longrightarrow> R x y \<Longrightarrow> bridge_rtc A S x y"
+  shows "bridge_rtc A R x y \<Longrightarrow> bridge_rtc A S x y"
+  by (induction rule: bridge_rtc.induct) (auto intro: bridge_rtc.base dest: h elim: bridge_rtc_trans)
+
+lemma bridge_rtc_diamond:
+  assumes diam: "\<And>x y z. x \<in> A \<Longrightarrow> y \<in> A \<Longrightarrow> z \<in> A \<Longrightarrow> R x y \<Longrightarrow> R x z \<Longrightarrow> \<exists>u. u \<in> A \<and> R y u \<and> R z u"
+    and left: "bridge_rtc A R x y" and right: "bridge_rtc A R x z"
+  shows "\<exists>u. u \<in> A \<and> bridge_rtc A R y u \<and> bridge_rtc A R z u"
+proof -
+  have strip: "bridge_rtc A R a b \<Longrightarrow> c \<in> A \<Longrightarrow> R a c \<Longrightarrow> \<exists>u. u \<in> A \<and> R b u \<and> bridge_rtc A R c u" for a b c
+  proof (induction arbitrary: c rule: bridge_rtc.induct)
+    case (base x)
+    then show ?case by (blast intro: bridge_rtc.base)
+  next
+    case (step x y z)
+    obtain w where w: "w \<in> A" "R y w" "R c w" using diam[OF step.hyps(1,2) step.prems(1) step.hyps(3) step.prems(2)] by blast
+    from step.IH[OF w(1,2)] show ?case using step.prems w by (blast intro: bridge_rtc.step)
+  qed
+  from right left show ?thesis
+  proof (induction arbitrary: y rule: bridge_rtc.induct)
+    case (base x)
+    then show ?case by (blast intro: bridge_rtc.base dest: bridge_rtc_end)
+  next
+    case (step x b z)
+    obtain w where w: "w \<in> A" "R y w" "bridge_rtc A R b w" using strip[OF step.prems step.hyps(2,3)] by blast
+    from step.IH[OF w(3)] show ?case using w bridge_rtc_end[OF step.prems] by (blast intro: bridge_rtc.step)
+  qed
+qed
 lemma l0: "((BridgeC0_1 (BridgeC0_1 (rec_nat (BridgeC0_0 (1::nat)) (\<lambda>arg0 prior0. (BridgeC0_2 (BridgeC0_0 (0::nat)) prior0)) 0))) = (BridgeC0_1 (BridgeC0_1 (BridgeC0_0 (1::nat)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\<close>
@@ -261,57 +299,69 @@ proof (intro allI)
     by (induction x3 arbitrary: x1 x2 x4 x5; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
 qed
 ML \<open>if null (Thm_Deps.all_oracles @{thms l38}) then () else error "oracle dependency: l38"\<close>
-lemma l39: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (\<forall>x1::nat. (((\<forall>x2::bridge_data0. ((x0 x2) \<longrightarrow> (bridge_rel3 x2))) \<and> ((\<forall>x2::bridge_data0. (\<forall>x3::bridge_data0. ((x0 x2) \<longrightarrow> ((bridge_rel1 x2 x3) \<longrightarrow> (x0 x3))))) \<and> (\<forall>x2::bridge_data0. ((bridge_rel0 x2) \<longrightarrow> ((\<forall>x4::bridge_data0. ((bridge_rel1 x2 x4) \<longrightarrow> (x0 x4))) \<longrightarrow> (x0 x2)))))) \<longrightarrow> (x0 (BridgeC0_0 x1)))))"
+lemma l39: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Rightarrow> bool)). x1 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> UNIV else f z = undefined)}) else f z = undefined)}) \<longrightarrow> ((\<forall>x2::'a0. x2 \<in> A0 \<longrightarrow> (\<forall>x3::'a0. x3 \<in> A0 \<longrightarrow> (\<forall>x4::'a0. x4 \<in> A0 \<longrightarrow> (((x1 x2) x3) \<longrightarrow> (((x1 x2) x4) \<longrightarrow> (\<exists>x7::'a0. x7 \<in> A0 \<and> (((x1 x3) x7) \<and> ((x1 x4) x7)))))))) \<longrightarrow> (\<forall>x3::'a0. x3 \<in> A0 \<longrightarrow> (\<forall>x4::'a0. x4 \<in> A0 \<longrightarrow> (\<forall>x5::'a0. x5 \<in> A0 \<longrightarrow> ((bridge_rtc A0 x1 x3 x4) \<longrightarrow> ((bridge_rtc A0 x1 x3 x5) \<longrightarrow> (\<exists>x8::'a0. x8 \<in> A0 \<and> ((bridge_rtc A0 x1 x4 x8) \<and> (bridge_rtc A0 x1 x5 x8)))))))))))"
+  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l39}) then () else error "oracle dependency: l39"\<close>
+lemma l40: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Rightarrow> bool)). x1 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> UNIV else f z = undefined)}) else f z = undefined)}) \<longrightarrow> (\<forall>x2::('a0 \<Rightarrow> ('a0 \<Rightarrow> bool)). x2 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> UNIV else f z = undefined)}) else f z = undefined)}) \<longrightarrow> ((\<forall>x3::'a0. x3 \<in> A0 \<longrightarrow> (\<forall>x4::'a0. x4 \<in> A0 \<longrightarrow> (((x1 x3) x4) \<longrightarrow> (bridge_rtc A0 x2 x3 x4)))) \<longrightarrow> (\<forall>x4::'a0. x4 \<in> A0 \<longrightarrow> (\<forall>x5::'a0. x5 \<in> A0 \<longrightarrow> ((bridge_rtc A0 x1 x4 x5) \<longrightarrow> (bridge_rtc A0 x2 x4 x5))))))))"
+  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))
+ML \<open>if null (Thm_Deps.all_oracles @{thms l40}) then () else error "oracle dependency: l40"\<close>
+lemma l41: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Rightarrow> bool)). x1 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> UNIV else f z = undefined)}) else f z = undefined)}) \<longrightarrow> (\<forall>x2::'a0. x2 \<in> A0 \<longrightarrow> (bridge_rtc A0 x1 x2 x2))))"
+  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))
+ML \<open>if null (Thm_Deps.all_oracles @{thms l41}) then () else error "oracle dependency: l41"\<close>
+lemma l42: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Rightarrow> bool)). x1 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> UNIV else f z = undefined)}) else f z = undefined)}) \<longrightarrow> (\<forall>x2::'a0. x2 \<in> A0 \<longrightarrow> (\<forall>x3::'a0. x3 \<in> A0 \<longrightarrow> (\<forall>x4::'a0. x4 \<in> A0 \<longrightarrow> ((bridge_rtc A0 x1 x2 x3) \<longrightarrow> ((bridge_rtc A0 x1 x3 x4) \<longrightarrow> (bridge_rtc A0 x1 x2 x4))))))))"
+  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))
+ML \<open>if null (Thm_Deps.all_oracles @{thms l42}) then () else error "oracle dependency: l42"\<close>
+lemma l43: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (\<forall>x1::nat. (((\<forall>x2::bridge_data0. ((x0 x2) \<longrightarrow> (bridge_rel3 x2))) \<and> ((\<forall>x2::bridge_data0. (\<forall>x3::bridge_data0. ((x0 x2) \<longrightarrow> ((bridge_rel1 x2 x3) \<longrightarrow> (x0 x3))))) \<and> (\<forall>x2::bridge_data0. ((bridge_rel0 x2) \<longrightarrow> ((\<forall>x4::bridge_data0. ((bridge_rel1 x2 x4) \<longrightarrow> (x0 x4))) \<longrightarrow> (x0 x2)))))) \<longrightarrow> (x0 (BridgeC0_0 x1)))))"
 proof -
   have no: "\<not> bridge_rel1 (BridgeC0_0 n) t" for n t by (rule notI; erule bridge_rel1.cases; simp)
   show ?thesis by (simp; meson no bridge_rel0.intro0)
 qed
-ML \<open>if null (Thm_Deps.all_oracles @{thms l39}) then () else error "oracle dependency: l39"\<close>
-lemma l40: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (((\<forall>x1::bridge_data0. ((x0 x1) \<longrightarrow> (bridge_rel3 x1))) \<and> ((\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((x0 x1) \<longrightarrow> ((bridge_rel1 x1 x2) \<longrightarrow> (x0 x2))))) \<and> (\<forall>x1::bridge_data0. ((bridge_rel0 x1) \<longrightarrow> ((\<forall>x3::bridge_data0. ((bridge_rel1 x1 x3) \<longrightarrow> (x0 x3))) \<longrightarrow> (x0 x1)))))) \<longrightarrow> (\<forall>x2::bridge_data0. ((x0 x2) \<longrightarrow> (bridge_rel3 x2)))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l43}) then () else error "oracle dependency: l43"\<close>
+lemma l44: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (((\<forall>x1::bridge_data0. ((x0 x1) \<longrightarrow> (bridge_rel3 x1))) \<and> ((\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((x0 x1) \<longrightarrow> ((bridge_rel1 x1 x2) \<longrightarrow> (x0 x2))))) \<and> (\<forall>x1::bridge_data0. ((bridge_rel0 x1) \<longrightarrow> ((\<forall>x3::bridge_data0. ((bridge_rel1 x1 x3) \<longrightarrow> (x0 x3))) \<longrightarrow> (x0 x1)))))) \<longrightarrow> (\<forall>x2::bridge_data0. ((x0 x2) \<longrightarrow> (bridge_rel3 x2)))))"
 by (rule allI; rule impI; rule impI; elim conjE; assumption)
-ML \<open>if null (Thm_Deps.all_oracles @{thms l40}) then () else error "oracle dependency: l40"\<close>
-lemma l41: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (((\<forall>x1::bridge_data0. ((x0 x1) \<longrightarrow> (bridge_rel3 x1))) \<and> ((\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((x0 x1) \<longrightarrow> ((bridge_rel1 x1 x2) \<longrightarrow> (x0 x2))))) \<and> (\<forall>x1::bridge_data0. ((bridge_rel0 x1) \<longrightarrow> ((\<forall>x3::bridge_data0. ((bridge_rel1 x1 x3) \<longrightarrow> (x0 x3))) \<longrightarrow> (x0 x1)))))) \<longrightarrow> (\<forall>x2::bridge_data0. (\<forall>x3::bridge_data0. ((x0 x2) \<longrightarrow> ((bridge_rel1 x2 x3) \<longrightarrow> (x0 x3)))))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l44}) then () else error "oracle dependency: l44"\<close>
+lemma l45: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (((\<forall>x1::bridge_data0. ((x0 x1) \<longrightarrow> (bridge_rel3 x1))) \<and> ((\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((x0 x1) \<longrightarrow> ((bridge_rel1 x1 x2) \<longrightarrow> (x0 x2))))) \<and> (\<forall>x1::bridge_data0. ((bridge_rel0 x1) \<longrightarrow> ((\<forall>x3::bridge_data0. ((bridge_rel1 x1 x3) \<longrightarrow> (x0 x3))) \<longrightarrow> (x0 x1)))))) \<longrightarrow> (\<forall>x2::bridge_data0. (\<forall>x3::bridge_data0. ((x0 x2) \<longrightarrow> ((bridge_rel1 x2 x3) \<longrightarrow> (x0 x3)))))))"
 by (rule allI; rule impI; rule impI; elim conjE; assumption)
-ML \<open>if null (Thm_Deps.all_oracles @{thms l41}) then () else error "oracle dependency: l41"\<close>
-lemma l42: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (((\<forall>x1::bridge_data0. ((x0 x1) \<longrightarrow> (bridge_rel3 x1))) \<and> ((\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((x0 x1) \<longrightarrow> ((bridge_rel1 x1 x2) \<longrightarrow> (x0 x2))))) \<and> (\<forall>x1::bridge_data0. ((bridge_rel0 x1) \<longrightarrow> ((\<forall>x3::bridge_data0. ((bridge_rel1 x1 x3) \<longrightarrow> (x0 x3))) \<longrightarrow> (x0 x1)))))) \<longrightarrow> (\<forall>x2::bridge_data0. ((bridge_rel0 x2) \<longrightarrow> ((\<forall>x4::bridge_data0. ((bridge_rel1 x2 x4) \<longrightarrow> (x0 x4))) \<longrightarrow> (x0 x2))))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l45}) then () else error "oracle dependency: l45"\<close>
+lemma l46: "(\<forall>x0::(bridge_data0 \<Rightarrow> bool). x0 \<in> ({f. (\<forall>z. if z \<in> UNIV then f z \<in> UNIV else f z = undefined)}) \<longrightarrow> (((\<forall>x1::bridge_data0. ((x0 x1) \<longrightarrow> (bridge_rel3 x1))) \<and> ((\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((x0 x1) \<longrightarrow> ((bridge_rel1 x1 x2) \<longrightarrow> (x0 x2))))) \<and> (\<forall>x1::bridge_data0. ((bridge_rel0 x1) \<longrightarrow> ((\<forall>x3::bridge_data0. ((bridge_rel1 x1 x3) \<longrightarrow> (x0 x3))) \<longrightarrow> (x0 x1)))))) \<longrightarrow> (\<forall>x2::bridge_data0. ((bridge_rel0 x2) \<longrightarrow> ((\<forall>x4::bridge_data0. ((bridge_rel1 x2 x4) \<longrightarrow> (x0 x4))) \<longrightarrow> (x0 x2))))))"
 by (rule allI; rule impI; rule impI; elim conjE; assumption)
-ML \<open>if null (Thm_Deps.all_oracles @{thms l42}) then () else error "oracle dependency: l42"\<close>
-lemma l43: "((\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (bridge_rel3 x0))) \<and> ((\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> ((bridge_rel1 x0 x1) \<longrightarrow> (bridge_rel3 x1))))) \<and> (\<forall>x0::bridge_data0. ((bridge_rel0 x0) \<longrightarrow> ((\<forall>x2::bridge_data0. ((bridge_rel1 x0 x2) \<longrightarrow> (bridge_rel3 x2))) \<longrightarrow> (bridge_rel3 x0))))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l46}) then () else error "oracle dependency: l46"\<close>
+lemma l47: "((\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (bridge_rel3 x0))) \<and> ((\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> ((bridge_rel1 x0 x1) \<longrightarrow> (bridge_rel3 x1))))) \<and> (\<forall>x0::bridge_data0. ((bridge_rel0 x0) \<longrightarrow> ((\<forall>x2::bridge_data0. ((bridge_rel1 x0 x2) \<longrightarrow> (bridge_rel3 x2))) \<longrightarrow> (bridge_rel3 x0))))))"
 proof -
   have step: "bridge_rel3 t \<Longrightarrow> bridge_rel1 t u \<Longrightarrow> bridge_rel3 u" for t u by (erule bridge_rel3.cases; blast)
   show ?thesis by (intro conjI allI impI; (assumption | rule step, assumption, assumption | rule bridge_rel3.intro0, assumption))
 qed
-ML \<open>if null (Thm_Deps.all_oracles @{thms l43}) then () else error "oracle dependency: l43"\<close>
-lemma l44: "(\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (bridge_rel3 (BridgeC0_1 x0))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l47}) then () else error "oracle dependency: l47"\<close>
+lemma l48: "(\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (bridge_rel3 (BridgeC0_1 x0))))"
 by (intro allI impI; erule bridge_rel3.induct; rule bridge_rel3.intro0; intro allI impI; erule bridge_rel1.cases; simp)
-ML \<open>if null (Thm_Deps.all_oracles @{thms l44}) then () else error "oracle dependency: l44"\<close>
-lemma l45: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel1 x0 x1) \<longrightarrow> (bridge_rel2 x0 x1))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l48}) then () else error "oracle dependency: l48"\<close>
+lemma l49: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel1 x0 x1) \<longrightarrow> (bridge_rel2 x0 x1))))"
 proof -
   have refl: "bridge_rel2 t t" for t by (induction t; (assumption | rule bridge_rel2.intros)+)
   show ?thesis by (intro allI impI; erule bridge_rel1.induct; (assumption | rule refl | rule bridge_rel2.intros)+)
 qed
-ML \<open>if null (Thm_Deps.all_oracles @{thms l45}) then () else error "oracle dependency: l45"\<close>
-lemma l46: "(\<forall>x0::bridge_data0. ((bridge_rel3 (BridgeC0_1 x0)) \<longrightarrow> (bridge_rel3 x0)))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l49}) then () else error "oracle dependency: l49"\<close>
+lemma l50: "(\<forall>x0::bridge_data0. ((bridge_rel3 (BridgeC0_1 x0)) \<longrightarrow> (bridge_rel3 x0)))"
 proof -
   have aux: "bridge_rel3 s \<Longrightarrow> s = BridgeC0_1 t \<Longrightarrow> bridge_rel3 t" for s t
     by (induction s arbitrary: t rule: bridge_rel3.induct; rule bridge_rel3.intro0; blast intro: bridge_rel1.intro1)
   show ?thesis by (metis aux)
 qed
-ML \<open>if null (Thm_Deps.all_oracles @{thms l46}) then () else error "oracle dependency: l46"\<close>
-lemma l47: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel3 (BridgeC0_2 x0 x1)) \<longrightarrow> ((bridge_rel3 x0) \<and> (bridge_rel3 x1)))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l50}) then () else error "oracle dependency: l50"\<close>
+lemma l51: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel3 (BridgeC0_2 x0 x1)) \<longrightarrow> ((bridge_rel3 x0) \<and> (bridge_rel3 x1)))))"
 proof -
   have aux: "bridge_rel3 s \<Longrightarrow> s = BridgeC0_2 t u \<Longrightarrow> bridge_rel3 t \<and> bridge_rel3 u" for s t u
     by (induction s arbitrary: t u rule: bridge_rel3.induct; rule conjI; rule bridge_rel3.intro0; blast intro: bridge_rel1.intro2 bridge_rel1.intro3)
   show ?thesis by (metis aux)
 qed
-ML \<open>if null (Thm_Deps.all_oracles @{thms l47}) then () else error "oracle dependency: l47"\<close>
-lemma l48: "(\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (\<forall>x2::bridge_data0. ((bridge_rel1 x0 x2) \<longrightarrow> (bridge_rel3 x2)))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l51}) then () else error "oracle dependency: l51"\<close>
+lemma l52: "(\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (\<forall>x2::bridge_data0. ((bridge_rel1 x0 x2) \<longrightarrow> (bridge_rel3 x2)))))"
 by (intro allI impI; erule bridge_rel3.cases; blast)
-ML \<open>if null (Thm_Deps.all_oracles @{thms l48}) then () else error "oracle dependency: l48"\<close>
-lemma l49: "(\<forall>x0::bridge_data0. (bridge_rel2 x0 x0))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l52}) then () else error "oracle dependency: l52"\<close>
+lemma l53: "(\<forall>x0::bridge_data0. (bridge_rel2 x0 x0))"
 by (rule allI; rule bridge_data0.induct; (assumption | rule bridge_rel2.intros)+)
-ML \<open>if null (Thm_Deps.all_oracles @{thms l49}) then () else error "oracle dependency: l49"\<close>
-lemma l50: "(\<forall>x0::nat. (bridge_rel3 (BridgeC0_0 x0)))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l53}) then () else error "oracle dependency: l53"\<close>
+lemma l54: "(\<forall>x0::nat. (bridge_rel3 (BridgeC0_0 x0)))"
 by (intro allI; rule bridge_rel3.intro0; intro allI impI; erule bridge_rel1.cases; simp)
-ML \<open>if null (Thm_Deps.all_oracles @{thms l50}) then () else error "oracle dependency: l50"\<close>
+ML \<open>if null (Thm_Deps.all_oracles @{thms l54}) then () else error "oracle dependency: l54"\<close>
 end

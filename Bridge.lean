@@ -862,6 +862,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
       unless e.getAppNumArgs == 1 do throw "invalid projection"
       return s!"(bridge_field{i}_{j} {← emit e.appArg! ctx})"
+    if e.getAppFn == mkFVar ⟨.str .anonymous "rtc"⟩ then
+      let [a,r,x,y] := e.getAppArgs.toList | throw "partially applied closure"
+      let some (domain,_) := carrier? a | throw "unsupported closure carrier"
+      return s!"(bridge_rtc {domain} {← emit r ctx} {← emit x ctx} {← emit y ctx})"
     if let .fvar ⟨.str (.num .anonymous i) "treeRel"⟩ := e.getAppFn then
       let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
       return "(" ++ String.intercalate " " (s!"bridge_rel{i}" :: args) ++ ")"
@@ -3239,6 +3243,67 @@ private def treeInduction? (ds : DataEnv) (prop : String) : Option String := do
   let arb := if others.isEmpty then "" else " arbitrary: " ++ String.intercalate " " others.toList
   return script ++ laws ++ s!"  show \"{body}\"\n    by (induction {target}{arb}; auto {simpArgs}split: if_splits; presburger)\nqed"
 
+-- Match the complete type and both constructors, including edge orientation
+-- and endpoints. The names of the source relation and its rules are immaterial.
+private def isClosure (env : Environment) (n : Name) : Bool := Id.run do
+  let some (.inductInfo d) := env.constants.map₂.find? n | return false
+  unless !d.isUnsafe && d.all == [n] && d.levelParams.isEmpty &&
+      d.numParams == 2 && d.numIndices == 2 && d.ctors.length == 2 do return false
+  let bind := fun (a b : Expr) => mkForall .anonymous .default a b
+  let rel := fun i => bind (mkBVar i) (bind (mkBVar (i+1)) (mkSort .zero))
+  let params := fun body => bind (mkSort (.succ .zero)) (bind (rel 0) body)
+  let rtc := fun i j k => mkApp4 (mkConst n) (mkBVar i) (mkBVar (i-1)) (mkBVar j) (mkBVar k)
+  let same := fun a b => (Kernel.isDefEq env {} a b).toOption == some true
+  unless same d.type (params (rel 1)) do return false
+  let base := params (bind (mkBVar 1) (rtc 2 0 0))
+  let edge := mkApp2 (mkBVar 3) (mkBVar 2) (mkBVar 1)
+  let step := params (bind (mkBVar 1) (bind (mkBVar 2) (bind (mkBVar 3)
+    (bind edge (bind (rtc 5 2 1) (rtc 6 4 2))))))
+  return [base,step].all fun typ => d.ctors.any fun c =>
+    match env.find? c with
+    | some (.ctorInfo k) => !k.isUnsafe && k.induct == n && same k.type typ
+    | _ => false
+
+private def closureLemmas : String := r#"inductive bridge_rtc :: "'a set \<Rightarrow> ('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> bool"
+  for A R where
+  base: "x \<in> A \<Longrightarrow> bridge_rtc A R x x"
+| step: "x \<in> A \<Longrightarrow> y \<in> A \<Longrightarrow> R x y \<Longrightarrow> bridge_rtc A R y z \<Longrightarrow> bridge_rtc A R x z"
+
+lemma bridge_rtc_end: "bridge_rtc A R x y \<Longrightarrow> y \<in> A"
+  by (induction rule: bridge_rtc.induct) assumption+
+lemma bridge_rtc_trans: "bridge_rtc A R x y \<Longrightarrow> bridge_rtc A R y z \<Longrightarrow> bridge_rtc A R x z"
+  by (induction rule: bridge_rtc.induct) (auto intro: bridge_rtc.step)
+lemma bridge_rtc_incl:
+  assumes h: "\<And>x y. x \<in> A \<Longrightarrow> y \<in> A \<Longrightarrow> R x y \<Longrightarrow> bridge_rtc A S x y"
+  shows "bridge_rtc A R x y \<Longrightarrow> bridge_rtc A S x y"
+  by (induction rule: bridge_rtc.induct) (auto intro: bridge_rtc.base dest: h elim: bridge_rtc_trans)
+
+lemma bridge_rtc_diamond:
+  assumes diam: "\<And>x y z. x \<in> A \<Longrightarrow> y \<in> A \<Longrightarrow> z \<in> A \<Longrightarrow> R x y \<Longrightarrow> R x z \<Longrightarrow> \<exists>u. u \<in> A \<and> R y u \<and> R z u"
+    and left: "bridge_rtc A R x y" and right: "bridge_rtc A R x z"
+  shows "\<exists>u. u \<in> A \<and> bridge_rtc A R y u \<and> bridge_rtc A R z u"
+proof -
+  have strip: "bridge_rtc A R a b \<Longrightarrow> c \<in> A \<Longrightarrow> R a c \<Longrightarrow> \<exists>u. u \<in> A \<and> R b u \<and> bridge_rtc A R c u" for a b c
+  proof (induction arbitrary: c rule: bridge_rtc.induct)
+    case (base x)
+    then show ?case by (blast intro: bridge_rtc.base)
+  next
+    case (step x y z)
+    obtain w where w: "w \<in> A" "R y w" "R c w" using diam[OF step.hyps(1,2) step.prems(1) step.hyps(3) step.prems(2)] by blast
+    from step.IH[OF w(1,2)] show ?case using step.prems w by (blast intro: bridge_rtc.step)
+  qed
+  from right left show ?thesis
+  proof (induction arbitrary: y rule: bridge_rtc.induct)
+    case (base x)
+    then show ?case by (blast intro: bridge_rtc.base dest: bridge_rtc_end)
+  next
+    case (step x b z)
+    obtain w where w: "w \<in> A" "R y w" "bridge_rtc A R b w" using strip[OF step.prems step.hyps(2,3)] by blast
+    from step.IH[OF w(3)] show ?case using w bridge_rtc_end[OF step.prems] by (blast intro: bridge_rtc.step)
+  qed
+qed
+"#
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -3274,6 +3339,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         if let some ext := ds.addRelation env n then
           IO.println s!"REL {n} {ds.relations}"
           ds := ext
+  for n in names do
+    if isClosure env n then
+      ds := {ds with symbols := ds.symbols.insert n (mkFVar ⟨.str .anonymous "rtc"⟩)}
   out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
     let some info := env.find? n | continue
@@ -3347,7 +3415,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps value
+    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps value
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
@@ -3357,6 +3425,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
           "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
+        else if prop.contains "bridge_rtc" then
+          if prop.contains "\\<exists>" then "  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)"
+          else "  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))"
         else if let some script := relProof then script
         else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
@@ -3754,6 +3825,8 @@ lemma bridge_replace_append [simp]: "bridge_replace (=) a b (xs @ ys) =
   by (induction xs) auto
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "(bridge_rtc " then
+    out := out.replace "lemma l0:" (closureLemmas ++ "lemma l0:")
   if out.contains "(tl " then
     let tails := r#"lemma bridge_tl_update [simp]: "tl (xs[Suc i := a]) = (tl xs)[i := a]"
   by (cases xs) simp_all

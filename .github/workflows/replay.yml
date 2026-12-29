@@ -90,12 +90,22 @@ jobs:
           diff -u sample/TimeChecks.thy build/tchecks/Replay.thy
           echo 'session TimeChecks = HOL + theories Replay' > build/tchecks/ROOT
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/tchecks
+      - name: Distinguish closures by the direction of their edges
+        run: |
+          mkdir -p build/closures
+          printf '12,13' > build/closures/lines
+          lean --run Bridge.lean --survey ClosureChecks.lean build/closures/Replay.thy build/closures/lines > build/closures/output
+          grep -q '^l0 forward ' build/closures/output
+          grep -q '^REJECT unsupported reversed ' build/closures/output
+          test "$(grep -c '^lemma l[0-9]' build/closures/Replay.thy)" = 1
+          echo 'session ClosureChecks = HOL + theories Replay' > build/closures/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/closures
       - name: Check full System F inventory and all emitted proofs
         run: |
           rc=0
           node survey.mjs upstream tests/elab_bench/cbv_system_f.lean || rc=$?
           test "$rc" = 1
-          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab_bench/cbv_system_f.lean');eq(r.status,'partial-checked');eq(r.sources.length,80);eq(r.mapping.length,51);eq(r.programs.length,1);eq(r.rejected.length,28);eq(r.parts.length,2);for(const part of r.parts)eq(part.status,'batch-checked')"
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab_bench/cbv_system_f.lean');eq(r.status,'partial-checked');eq(r.sources.length,80);eq(r.mapping.length,55);eq(r.programs.length,1);eq(r.rejected.length,24);eq(r.parts.length,2);for(const part of r.parts)eq(part.status,'batch-checked')"
           diff -u sample/Survey2143.thy build/survey/Survey2143.thy
       - name: Check type selection branches
         run: |
