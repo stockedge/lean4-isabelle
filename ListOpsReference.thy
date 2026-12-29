@@ -40,6 +40,14 @@ in
   val _ = check @{thm Replay.l31} @{prop "(if 1 < length [1,2::nat] then [1,2::nat] ! 1 else 7) = 2"}
   val _ = check @{thm Replay.l32} @{prop "zip [1,2::nat] [3::nat] = [(1,3)]"}
   val _ = check @{thm Replay.l33} @{prop "(filter (\<lambda>x. x < 3) [1,2,3::nat], filter (\<lambda>i. \<not> ((\<lambda>x. x < 3) i)) [1,2,3::nat]) = ([1,2],[3])"}
+  val _ = check @{thm Replay.l34} @{prop "((2::nat) \<in> set [1,2]) = True"}
+  val _ = check @{thm Replay.l35} @{prop "((3::nat) \<in> set [1,2]) = False"}
+  val _ = check @{thm Replay.l36} @{prop "(\<exists>i\<in>set [3::nat]. (\<lambda>x y. x < y) (2::nat) i) = True"}
+  val _ = check @{thm Replay.l37} @{prop "(\<exists>i\<in>set [2::nat]. (\<lambda>x y. x < y) (3::nat) i) = False"}
+  val _ = check @{thm Replay.l38} @{prop "ALL cmp::nat => nat => bool. ALL a b::nat. (\<exists>i\<in>set [a]. cmp b i) = cmp b a"}
+  val _ = check @{thm Replay.l39} @{prop "ALL cmp::nat => nat => bool. ALL a b::nat. list_all2 cmp [a] [b] = cmp a b"}
+  val _ = check @{thm Replay.l40} @{prop "map (\<lambda>x::nat. x * 2 + 3) [1,2] = [5,7]"}
+  val _ = check @{thm Replay.l41} @{prop "ALL f::(nat => nat). ALL g::(nat => nat). ALL x::nat. f (g x) = f (g x)"}
 end
 \<close>
 end

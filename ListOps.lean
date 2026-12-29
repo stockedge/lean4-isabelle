@@ -32,3 +32,11 @@ theorem list30 : [1,2].getD 2 7 = 7 := by decide
 theorem list31 : [1,2].getD 1 7 = 2 := by decide
 theorem list32 : [1,2].zip [3] = [(1,3)] := by decide
 theorem list33 : [1,2,3].partition (fun x => x < 3) = ([1,2],[3]) := by decide
+theorem list34 : [1,2].contains 2 = true := by decide
+theorem list35 : List.elem 3 [1,2] = false := by decide
+theorem list36 : @List.contains Nat ⟨fun x y => decide (x < y)⟩ [3] 2 = true := by decide
+theorem list37 : @List.elem Nat ⟨fun x y => decide (x < y)⟩ 3 [2] = false := by decide
+theorem list38 [BEq Nat] (a b : Nat) : [a].contains b = (b == a) := by cases h : (b == a) <;> simp [List.contains, List.elem, h]
+theorem list39 [BEq Nat] (a b : Nat) : ([a] == [b]) = (a == b) := by simp
+theorem list40 : [1,2].map ((fun x : Nat => x + 3) ∘ (fun x => x * 2)) = [5,7] := by decide
+theorem list41 (f g : Nat → Nat) (x : Nat) : (f ∘ g) x = f (g x) := by rfl

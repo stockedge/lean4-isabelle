@@ -22,7 +22,7 @@ function replay(dir,local,fixtures,expected){
   assert.deepEqual(entries.map(m=>m[2]),expected)
   entries.forEach((m,i)=>{
     assert.equal(+m[1],i)
-    assert.equal(m[3],(local==='ListOps' || local==='WordOps' || local==='Cases' && [9,12,14].includes(i) || m[2]==='zzWord')?'false':'true')
+    assert.equal(m[3],(local==='ListOps' && i!==41 || local==='WordOps' || local==='Cases' && [9,12,14].includes(i) || m[2]==='zzWord')?'false':'true')
   })
   if(local==='Rules'){
     const proofs=readFileSync(dir+'Replay.thy','utf8').split(/^lemma l\d+:/m).slice(1)
@@ -41,7 +41,7 @@ function replay(dir,local,fixtures,expected){
 }
 
 replay('build/rules/','Rules',[],Array.from({length:11},(_,i)=>'rule'+String(i).padStart(2,'0')))
-replay('build/listops/','ListOps',[],Array.from({length:34},(_,i)=>'list'+String(i).padStart(2,'0')))
+replay('build/listops/','ListOps',[],Array.from({length:42},(_,i)=>'list'+String(i).padStart(2,'0')))
 replay('build/wordops/','WordOps',[],Array.from({length:23},(_,i)=>'check'+String(i).padStart(2,'0')))
 const dir='build/cases/'
 replay(dir,'Cases',[
@@ -60,4 +60,4 @@ rmSync(dir+'Reject.thy',{force:true})
 const reject=spawnSync('lean',['--run','Bridge.lean',dir+'Reject.lean',dir+'Reject.thy'],{encoding:'utf8'})
 assert.ok(reject.status && !existsSync(dir+'Reject.thy'))
 assert.match(reject.stdout+reject.stderr,/forbidden axiom unverified/)
-console.log('PASS: 4 upstream and 92 local typed cases, 11 range proofs, unverified recursive base rejected')
+console.log('PASS: 4 upstream and 100 local typed cases, 11 range proofs, unverified recursive base rejected')

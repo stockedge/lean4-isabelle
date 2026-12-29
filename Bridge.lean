@@ -246,6 +246,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           let inner := (b.instantiate1 tag).liftLooseBVars 0 1
           let .forallE _ _ rest _ := inner | throw "missing equality law"
           return ← emit rest (none :: none :: ctx)
+      -- A bare BEq dictionary need not implement equality. Quantify its
+      -- comparison function, and expose it only at recognized BEq uses.
+      let i := ctx.length
+      let (kind,_) ← domainGuard (fun v c => emit v c) a.appArg! s!"cmpArg{i}" ctx
+      let tag := mkFVar ⟨.str (.num .anonymous i) "customBEq"⟩
+      let body := (b.instantiate1 tag).liftLooseBVars 0 1
+      return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a then
       -- Eliminate a quantified type constrained by equality to an outer
       -- type. The second binder is proof irrelevant. Preserve both slots.
@@ -302,6 +309,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if let .ok result := emit e.headBeta ctx then return result
     if e.isApp && (e.getAppFn.isBVar || e.getAppFn.isLambda) then
       return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
+    if e.isAppOfArity ``Function.comp 5 then
+      let args := e.getAppArgs
+      let g := args[4]!.liftLooseBVars 0 1
+      let f := args[3]!.liftLooseBVars 0 1
+      return ← emit (mkLambda .anonymous .default args[0]! (mkApp f (mkApp g (mkBVar 0)))) ctx
+    if e.isAppOfArity ``Function.comp 6 then
+      let args := e.getAppArgs
+      return ← emit (mkApp args[3]! (mkApp args[4]! args[5]!)) ctx
     if e.isAppOfArity ``Exists 2 then
       let a := e.appFn!.appArg!
       let x := s!"x{ctx.length}"
@@ -574,6 +589,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let q := if fn == ``List.all then "\\<forall>" else "\\<exists>"
         return s!"({q}{v}\\<in>set {← emit a ctx}. {← emit b ctx} {v})"
     if let [t,a,b,c] := as then
+      if fn == ``List.contains || fn == ``List.elem then
+        let (item,xs) := if fn == ``List.contains then (c,b) else (b,c)
+        if standardBEq t a then return s!"({← emit item ctx} \\<in> set {← emit xs ctx})"
+        let v := s!"item{ctx.length}"
+        let cmp ← if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := a then
+            pure s!"cmp{i}"
+          else if a.isAppOfArity ``BEq.mk 2 then emit a.appArg! ctx
+          else throw "unsupported list comparison"
+        return s!"(\\<exists>{v}\\<in>set {← emit xs ctx}. {cmp} {← emit item ctx} {v})"
       if fn == ``List.count && standardBEq t a then
         return s!"(count_list {← emit c ctx} {← emit b ctx})"
       if fn == ``List.getD then
@@ -690,6 +714,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let eq := mkAppN (mkConst ``BEq.beq e.getAppFn.constLevels!) e.getAppArgs
         return s!"(\\<not> {← emit eq ctx})"
       if fn == ``BEq.beq then
+        if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := p then
+          return s!"(cmp{i} {← emit a ctx} {← emit b ctx})"
+        if p.isAppOfArity ``List.instBEq 2 then
+          if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := p.appArg! then
+            return s!"(list_all2 cmp{i} {← emit a ctx} {← emit b ctx})"
         if p.isAppOfArity ``BEq.mk 2 then
           return ← emit (mkApp2 p.appArg! a b).headBeta ctx
         if standardBEq t p then
