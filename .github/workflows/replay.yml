@@ -43,3 +43,4 @@ jobs:
             build/bv/Replay.thy
             build/simprocs/Replay.thy
             build/cases/Replay.thy
+            build/history/Replay.thy

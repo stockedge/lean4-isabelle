@@ -163,10 +163,22 @@ def carrierBinder (t : Expr) : Bool :=
   | .sort (.succ _) | .sort (.param _) => true
   | _ => false
 
--- Recognize a nondependent course-of-values recursion whose only table
--- lookup is the result for the immediate predecessor (or list tail).
+-- A single lookup depth can use the HOL recursor directly. For nested
+-- splits keep the result history, newest first, as the recursor state.
 -- Fresh markers distinguish the outer scrutinee and table from nested binders.
-def primitiveBranches (f : Expr) (isList : Bool) : Except String (Expr × Expr) := do
+def historyName? (e : Expr) : Option String := do
+  let .fvar ⟨.str (.num .anonymous depth) "history"⟩ := e | none
+  return s!"prior{depth}"
+
+partial def historyIndex? (e : Expr) : Option (String × Nat) := do
+  if let some name := historyName? e then return (name,0)
+  let obj ← match e with
+    | .proj name 1 obj => if name == ``PProd then some obj else none
+    | _ => if e.isAppOfArity ``PProd.snd 3 then some e.appArg! else none
+  let (name,k) ← historyIndex? obj
+  return (name,k+1)
+
+def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (Expr × Expr × Bool) := do
   let index := mkFVar ⟨`bridgeIndex⟩
   let table := mkFVar ⟨`bridgeTable⟩
   let prior := mkFVar ⟨`bridgePrior⟩
@@ -185,10 +197,13 @@ def primitiveBranches (f : Expr) (isList : Bool) : Except String (Expr × Expr) 
       if name == ``PProd && obj == table then return prior
     if term.isAppOfArity ``PProd.fst 3 && term.appArg! == table then return prior
     none
-  for branch in [base,simplified] do
-    if branch.containsFVar index.fvarId! || branch.containsFVar table.fvarId! then
-      throw "unsupported recursive table access"
-  return (base,simplified.abstract #[prior])
+  if base.containsFVar index.fvarId! || base.containsFVar table.fvarId! ||
+      simplified.containsFVar index.fvarId! then throw "unsupported recursive table access"
+  if simplified.containsFVar table.fvarId! then
+    let history := mkFVar ⟨.str (.num .anonymous depth) "history"⟩
+    let stepBody := unfolded.replace fun t => if t == table then some history else none
+    return (base,stepBody,true)
+  return (base,simplified.abstract #[prior],false)
 
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
@@ -250,16 +265,53 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
 
+    -- In Lean's below table .1 selects a result and .2 skips one entry.
+    -- Never interpret arbitrary projections or the table itself as a result.
+    if let .proj name 0 obj := e then
+      if name == ``PProd then
+        if let some (r,k) := historyIndex? obj then return s!"({r} ! {k})"
+    if e.isAppOfArity ``PProd.fst 3 then
+      if let some (r,k) := historyIndex? e.appArg! then return s!"({r} ! {k})"
+    if e.isAppOfArity ``Nat.casesOn 5 || e.isAppOfArity ``List.casesOn 6 then
+      let table := e.appArg!
+      unless (historyName? table).isSome do throw "unsupported case continuation"
+      let c := e.appFn!
+      let x ← emit c.appFn!.appFn!.appArg! ctx
+      let z ← emit (mkApp c.appFn!.appArg! table).headBeta.headBeta ctx
+      let k := s!"item{ctx.length}"
+      if fn == ``Nat.casesOn then
+        let branch := (mkApp2 (c.appArg!.liftLooseBVars 0 1) (mkBVar 0) table).headBeta.headBeta
+        let step ← emit branch (some k :: ctx)
+        return s!"(case {x} of 0 \\<Rightarrow> {z} | Suc {k} \\<Rightarrow> {step})"
+      let t := s!"tail{ctx.length}"
+      let branch := (mkApp3 (c.appArg!.liftLooseBVars 0 2) (mkBVar 1) (mkBVar 0) table).headBeta.headBeta
+      let step ← emit branch (some t :: some k :: ctx)
+      return s!"(case {x} of [] \\<Rightarrow> {z} | {k} # {t} \\<Rightarrow> {step})"
     if e.isAppOfArity ``Nat.brecOn 3 || e.isAppOfArity ``List.brecOn 4 then
       let isList := fn == ``List.brecOn
       let .lam _ _ result _ := e.appFn!.appFn!.appArg! | throw "missing recursion motive"
       if result.hasLooseBVar 0 then throw "dependent recursion motive"
-      let (base,body) ← primitiveBranches e.appArg! isList
+      let (base,body,history) ← primitiveBranches e.appArg! isList ctx.length
       let z ← emit base ctx
       let x ← emit e.appFn!.appArg! ctx
       let k := s!"arg{ctx.length}"
       let t := s!"rest{ctx.length}"
       let r := s!"prior{ctx.length}"
+      if history then
+        -- Constructor forms let the HOL simplifier unfold short recursions
+        -- without globally expanding unrelated numerals.
+        let mut target := x
+        let arg := e.appFn!.appArg!
+        if !isList && arg.isAppOfArity ``OfNat.ofNat 3 then
+          if let some n := arg.appFn!.appArg!.rawNatLit? then
+            if n ≤ 64 then
+              target := "0"
+              for _ in [:n] do target := s!"(Suc {target})"
+        let stepCtx := if isList then some t :: some k :: ctx else some k :: ctx
+        let step ← emit body (none :: stepCtx)
+        let recursor := if isList then "rec_list" else "rec_nat"
+        let args := if isList then s!"{k} {t}" else k
+        return s!"(hd ({recursor} [{z}] (\\<lambda>{args} {r}. {step} # {r}) {target}))"
       if isList then
         let step ← emit body (some r :: some t :: some k :: ctx)
         return s!"(rec_list {z} (\\<lambda>{k} {t} {r}. {step}) {x})"
