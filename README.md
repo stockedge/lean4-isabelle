@@ -68,10 +68,10 @@ The current line scanner skips nested block comments, including expected diagnos
 
 Use `gh workflow run survey.yml -f scope=arithmetic` for the four numbered `tests/bench/lia_oss_verify_*.lean` benchmark files alone. In this mode a failed group is recursively split down to individual declarations as needed. The results list each final part in source mapping order. These artifacts have the prefix `arithmetic-` and cannot substitute for a full coverage report. The default `all` also includes the separate failing benchmark.
 
-[Arithmetic run 52427103493](https://github.com/stockedge/lean4-isabelle/actions/runs/52427103493) at c26e4e9 generated 1,902 of 1,902 propositions. Isabelle verified groups containing 1,330 declarations. Groups containing 572 declarations were unconfirmed. The run failed. These counts overlap the upstream survey and must be kept separate. To check the mappings and counts, run the commands below. The report exits with status 1 for incomplete verification.
+[Arithmetic run 52431081040](https://github.com/stockedge/lean4-isabelle/actions/runs/52431081040) at 9812761 generated 1,902 of 1,902 propositions. Isabelle verified groups containing 1,890 declarations. 12 individual declarations were unconfirmed. The run failed. These counts overlap the upstream survey and must be kept separate. To check the mappings and counts, run the commands below. The report exits with status 1 for incomplete verification.
 
 ```sh
-gh run download 52427103493 -D arithmetic
+gh run download 52431081040 -D arithmetic
 node arithmetic-report.mjs arithmetic
 ```
 

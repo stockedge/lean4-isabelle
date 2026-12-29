@@ -450,6 +450,54 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
     term := next
   emit (ds.lower (lowerEnums env term))
 
+def lowDigits : String :=
+  "lemma low_digits:\n" ++
+  "  fixes a b c d r :: int and m n k :: nat\n" ++
+  "  assumes eq: \"a * 2^m + b * 2^n + c * 2^k + d = r * 2^n\"\n" ++
+  "    and hc: \"0 <= c & c < 2^k\" and hd: \"0 <= d & d < 2^k\"\n" ++
+  "    and m: \"m = k+k+k\" and n: \"n = k+k\"\n" ++
+  "  shows \"c = 0 & d = 0\"\n" ++
+  "proof -\n" ++
+  "  let ?B = \"(2::int)^k\"\n" ++
+  "  have zero: \"c * ?B + d = (r - b - a * ?B) * (?B * ?B)\"\n" ++
+  "    using eq by (simp add: m n power_add algebra_simps; linarith)\n" ++
+  "  have upper: \"(c+1) * ?B <= ?B * ?B\" using hc by (intro mult_right_mono; auto)\n" ++
+  "  have small: \"c * ?B + d < ?B * ?B\" using upper hd by (simp add: algebra_simps; linarith)\n" ++
+  "  have nn: \"0 <= c * ?B\" using hc by (intro mult_nonneg_nonneg; auto)\n" ++
+  "  have rem: \"(c * ?B + d) mod (?B * ?B) = c * ?B + d\"\n" ++
+  "    by (rule mod_pos_pos_trivial; use nn hd small in auto)\n" ++
+  "  have z: \"c * ?B + d = 0\" using rem by (simp only: zero mod_mult_self2_is_0)\n" ++
+  "  have \"c * ?B = 0 & d = 0\" using z nn hd by linarith\n" ++
+  "  then show ?thesis by simp\n" ++
+  "qed\n"
+
+-- A single interval or sign constraint can settle a goal even in a large
+-- context. Use syntax only to choose a tactic. Isabelle still checks the
+-- original quantified formula and every application of the selected premise.
+def focusedArith? (prop : String) : Option String := do
+  let parts := prop.splitOn "\\<longrightarrow>"
+  let goal := parts.getLast!
+  let enumeration := (goal.splitOn "\\<or>").length > 5
+  let cast := goal.contains "(int (nat "
+  let bounds := goal.contains "\\<and>" && goal.contains "\\<le>"
+  guard (enumeration || cast || bounds)
+  let subject := if cast then (goal.splitOn "(int (nat ").getLast! else goal
+  let some suffix := (subject.splitOn "x")[1]? | none
+  let digits := String.ofList (suffix.toList.takeWhile Char.isDigit)
+  guard (!digits.isEmpty)
+  let x := "x" ++ digits
+  let mut i := 0
+  for h in parts.dropLast do
+    i := i + 1
+    let interval := enumeration && h.contains ("\\<le> " ++ x ++ ")") && h.contains (x ++ " < ")
+    let sign := cast && (h.contains ("(0::int) \\<le> " ++ x ++ ")") ||
+      h.contains ("(0::int) \\<le> (" ++ x ++ " div "))
+    let cases := bounds && h.contains ("(" ++ x ++ " = ") && h.contains "\\<or>"
+    if interval || sign || cases then
+      let tac := if sign then "(simp add: ac_simps; linarith)" else "presburger"
+      return s!"  apply (rule allI | rule impI)+\n  subgoal premises p using p({i}) by {tac}\n  done"
+  none
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -524,15 +572,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             let fallback := if ((prop.splitOn "\\<longrightarrow>").getLast!.splitOn "\\<or>").length > 5 then
                 "presburger"
               else "linarith | (simp add: algebra_simps; linarith?)"
-            "  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: distrib_left; fail) | " ++ fallback ++ "))"
+            (focusedArith? prop).getD ("  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))")
           else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
-          "  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?)"
+          let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
+          if (prop.splitOn " * ((2::int) ^ ").length >= 5 then
+            "  by (((rule allI | rule impI)+; drule low_digits; (assumption | simp | blast); fail) | (" ++ standard ++ "))"
+          else "  by (" ++ standard ++ ")"
     IO.println s!"l{count} {n} {axs} {(steps value).isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"
 end Bridge
