@@ -102,7 +102,7 @@ Three manual Actions workflows separate different questions.
 
 Inventory matches are heuristic. Comments, diagnostics, custom commands, modules, implicit imports and expected failures can affect counts. Only matching file-level counts and successful HOL session builds receive batch-checked status. The survey separates reported failures from other files and bisects groups on timeout. A nonzero survey exit flags incomplete coverage. Survey files lack the independent statement oracles used for the regression set.
 
-The current line scanner skips nested block comments, including expected diagnostic text. It remains a heuristic. The historical baseline below used the earlier scanner. Large theories are partitioned into groups of up to 48 declarations with the same preamble. Each part retains the original lemma IDs. Only successful Isabelle builds contribute entries to the checked mapping. The JSONL results include each part and its status. A file needs every part and no rejected declarations to pass.
+The current line scanner skips nested block comments, including expected diagnostic text. It remains a heuristic. Large theories are partitioned into groups of up to 48 declarations with the same preamble. Large guarded-list theories with over 30 statements now use one theory per statement. Run `gh workflow run survey.yml -f scope=lists` for the focused grind_list2 survey. Each part retains the original lemma IDs. Only successful Isabelle builds contribute entries to the checked mapping. The JSONL results include each part and its status. A file needs every part and no rejected declarations to pass.
 
 Use `gh workflow run survey.yml -f scope=division` to test the 125 examples in `tests/elab/grind_lia_search_vars.lean`. [Run c389d1c](https://github.com/stockedge/lean4-isabelle/actions/runs/52517118460) verified all 125 statements in eleven groups with transitive oracle checks. All were reproved. To check the extracted artifact, run `node division.mjs path/to/division-0`. This focused result is separate from the full survey. For small common divisors the translator generates residue cases. For selected mixed divisors it derives bounds in HOL and invokes SMT with proof reconstruction on the resulting linear constraints. Both routes reprove statements. A timeout leaves the corresponding translation unverified.
 
@@ -117,12 +117,14 @@ node arithmetic-report.mjs arithmetic
 
 ### Measured baseline
 
-[Survey run 52477938726](https://github.com/stockedge/lean4-isabelle/actions/runs/52477938726) at 0fadf8e failed the full coverage gate. Of 2,530 candidate files, 479 passed file-level replay and 335 had a checked subset. Of 6,091 checked propositions, 961 used proof-guided scripts and 5,130 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
+[Survey run 52501181515](https://github.com/stockedge/lean4-isabelle/actions/runs/52501181515) at d69127c failed the full coverage gate. Of 2,530 candidate files, 510 passed file-level replay and 344 had a checked subset. Of 6,657 checked propositions, 1,014 used proof-guided scripts and 5,643 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
 
-Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52460792336), all 429 previously passing files retained their status. Another 50 passed, including 21 previously partial, 27 unsupported and two unconfirmed files. The number of checked propositions increased by 55. Unconfirmed files increased from 170 to 202. This run predates the later match, equality, bit-vector and list extensions. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. To reproduce the report, run
+Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52477938726), 476 previously passing files retained their status. Another 34 passed, including nine previously partial, 19 unsupported and six unconfirmed files. The checked proposition count increased by 566. Unconfirmed files increased from 202 to 211. Three previously passing files became unconfirmed. The generated theories were byte-identical across runs for `simp_arith1.lean` and `sym_arith_linear.lean`. The proof script changed for `grind_hom_sharing.lean`. These observations alone do not identify the causes.
+
+This run predates the transitive oracle checks and later division improvements. [File-level results](coverage.json) include remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. To reproduce the report, run
 
 ```sh
-gh run download 52477938726 -D artifacts
+gh run download 52501181515 -D artifacts
 node report.mjs artifacts
 ```
 
