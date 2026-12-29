@@ -13,6 +13,7 @@ partial def ty (e : Expr) : Except String String := do
   if e == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
+  if e.isConstOf ``Rat then return "rat"
   if e.isConstOf ``Bool then return "bool"
   if e.isAppOfArity ``List 1 then return s!"({← ty e.appArg!} list)"
   if e.isAppOfArity ``Option 1 then return s!"({← ty e.appArg!} option)"
@@ -95,6 +96,27 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
+    if let [t,inst,x] := as then
+      if t.isConstOf ``Rat then
+        if fn == ``Neg.neg && inst.isConstOf ``Rat.instNeg then return s!"(- {← emit x ctx})"
+        if fn == ``Inv.inv && inst.isConstOf ``Rat.instInv then return s!"(inverse {← emit x ctx})"
+        if fn == ``OfNat.ofNat && x.isAppOfArity ``Rat.instOfNat 1 then
+          if let some n := inst.rawNatLit? then return s!"({n}::rat)"
+    if let [t,inst,a,b] := as then
+      if t.isConstOf ``Rat then
+        for (k,base,op) in [(``LT.lt,``Rat.instLT,"<"),(``LE.le,``Rat.instLE,"\\<le>"),
+            (``GT.gt,``Rat.instLT,">"),(``GE.ge,``Rat.instLE,"\\<ge>")] do
+          if fn == k && inst.isConstOf base then return s!"({← emit a ctx} {op} {← emit b ctx})"
+    if let [t,u,v,inst,a,b] := as then
+      if t.isConstOf ``Rat && v == t then
+        if fn == ``HPow.hPow && u.isConstOf ``Nat && inst.isAppOfArity ``instHPow 3 &&
+            inst.appArg!.isConstOf ``Rat.instPowNat then return s!"({← emit a ctx} ^ {← emit b ctx})"
+        if t == u then
+          for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``Rat.instAdd,"+"),
+              (``HSub.hSub,``instHSub,``Rat.instSub,"-"), (``HMul.hMul,``instHMul,``Rat.instMul,"*"),
+              (``HDiv.hDiv,``instHDiv,``Rat.instDiv,"/")] do
+            if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
+              return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [x] := as then
       if fn == ``Int.toNat then return s!"(nat {← emit x ctx})"
       if fn == ``Int.natAbs then return s!"(nat (abs {← emit x ctx}))"
@@ -482,6 +504,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"
 end Bridge
 

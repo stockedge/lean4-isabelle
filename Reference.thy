@@ -106,6 +106,11 @@ in
   val _ = check @{thm Replay.l97} @{prop "max (4::nat) 2 = 4"}
   val _ = check @{thm Replay.l98} @{prop "ALL x::int. (x = x) = True"}
   val _ = check @{thm Replay.l99} @{prop "ALL x::int. (x < x) = False"}
+  val _ = check @{thm Replay.l100} @{prop "(3::rat) * 2 = 6"}
+  val _ = check @{thm Replay.l101} @{prop "(3::rat) + 2 = 5"}
+  val _ = check @{thm Replay.l102} @{prop "(3::rat) - 2 = 1"}
+  val _ = check @{thm Replay.l103} @{prop "(6::rat) / 2 = 3"}
+  val _ = check @{thm Replay.l104} @{prop "ALL x::rat. x = 3 * 2 --> x = 6"}
 end
 \<close>
 end

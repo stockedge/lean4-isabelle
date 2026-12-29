@@ -1,4 +1,4 @@
-theory Replay imports Main begin
+theory Replay imports Main "HOL.Rat" begin
 lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x :: nat
   by (metis mod_mod_cancel mod_less_eq_dividend)
 datatype bridge_data0 = BridgeC0_0 "nat" | BridgeC0_1 bridge_data0 bridge_data0
@@ -370,5 +370,15 @@ lemma l97: "((max (4::nat) (2::nat)) = (4::nat))"
 lemma l98: "(\<forall>x0::int. ((x0 = x0) = True))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l99: "(\<forall>x0::int. ((x0 < x0) = False))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l100: "(((3::rat) * (2::rat)) = (6::rat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l101: "(((3::rat) + (2::rat)) = (5::rat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l102: "(((3::rat) - (2::rat)) = (1::rat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l103: "(((6::rat) / (2::rat)) = (3::rat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l104: "(\<forall>x0::rat. ((x0 = ((3::rat) * (2::rat))) \<longrightarrow> (x0 = (6::rat))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end
