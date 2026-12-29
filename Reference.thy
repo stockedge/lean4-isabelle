@@ -141,6 +141,15 @@ in
   val _ = check @{thm Replay.l132} @{prop "ALL c::nat. c \<in> {v::nat. v < 55296 | (57344 <= v & v < 1114112)} --> c = c"}
   val _ = check @{thm Replay.l133} @{prop "[97,98,99::nat] @ [100,101,102] = [97,98,99,100,101,102]"}
   val _ = check @{thm Replay.l134} @{prop "True"}
+  val _ = check @{thm Replay.l135} @{prop "ALL n i::nat. i < n --> i < n"}
+  val _ = check @{thm Replay.l136} @{prop "~ (EX i::nat. i < 0 & True)"}
+  val _ = check @{thm Replay.l137} @{prop "ALL p::nat => bool. ALL x::nat. p x --> (ALL y::nat. p y --> x = y --> x = y)"}
+  val _ = check @{thm Replay.l138} @{prop "ALL n i::nat. i < n & i ~= 0 --> i < n"}
+  val _ = check @{thm Replay.l139} @{prop "ALL n::nat. 0 < n --> (0::nat) = 0"}
+  val _ = check @{thm Replay.l140} @{prop "ALL n i::nat. i < n & 0 < i --> 0 < i"}
+  val _ = check @{thm Replay.l141} @{prop "ALL n i::nat. i < n --> (EX j::nat. j < n & j = i)"}
+  val _ = check @{thm Replay.l142} @{prop "ALL x::int. x < 0 & x > 0 --> False"}
+  val _ = check @{thm Replay.l143} @{prop "ALL x y::int. x < y --> (ALL z::int. y <= z & z <= x --> False)"}
 end
 \<close>
 end

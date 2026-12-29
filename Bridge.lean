@@ -65,6 +65,29 @@ def bitsOfInt (w x : String) : String :=
 def bitAt (x i : String) : String :=
   s!"(({x} div (2 ^ {i})) mod 2 = (1::nat))"
 
+-- Each refinement contributes a predicate on the same underlying value.
+-- The predicate is applied under a fresh binder so references to outer
+-- indices (including another subtype) keep their original scope.
+partial def domainGuard (render : Expr → List (Option String) → Except String String)
+    (a : Expr) (x : String) (ctx : List (Option String)) :
+    Except String (String × Option String) := do
+  if a.isAppOfArity ``Subtype 2 then
+    let (t,base) ← domainGuard render a.appFn!.appArg! x ctx
+    let pred := (mkApp (a.appArg!.liftLooseBVars 0 1) (mkBVar 0)).headBeta
+    let test ← render pred (some x :: ctx)
+    if let some g := base then return (t,some s!"({g} \\<and> {test})")
+    return (t,some test)
+  if a.isAppOfArity ``Vector 2 then
+    let (t,g) ← vectorGuard a.appFn!.appArg! x (← render a.appArg! ctx)
+    return (t,some g)
+  if a.isAppOfArity ``BitVec 1 then
+    return ("nat",some s!"{x} < 2 ^ {← render a.appArg! ctx}")
+  if a.isAppOfArity ``Fin 1 then
+    return ("nat",some s!"{x} < {← render a.appArg! ctx}")
+  if let some (domain,t) := carrier? a then
+    return (t,some s!"{x} \\<in> {domain}")
+  return (← ty a,none)
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -73,27 +96,18 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return x
   | .forallE _ a b _ =>
     if a.isAppOfArity ``Decidable 1 then return ← emit b (none :: ctx)
-    if a.isAppOfArity ``Vector 2 then
-      let x := s!"x{ctx.length}"
-      let (t,g) ← vectorGuard a.appFn!.appArg! x (← emit a.appArg! ctx)
-      return s!"(\\<forall>{x}::{t}. {g} \\<longrightarrow> {← emit b (some x :: ctx)})"
-    if a.isAppOfArity ``BitVec 1 then
-      let x := s!"x{ctx.length}"
-      return s!"(\\<forall>{x}::nat. {x} < 2 ^ {← emit a.appArg! ctx} \\<longrightarrow> {← emit b (some x :: ctx)})"
     if let .sort (.succ _) := a then
       let i := ctx.length
       let marker := mkFVar ⟨.num .anonymous i⟩
       let body := (b.instantiate1 marker).liftLooseBVars 0 1
       return s!"(\\<forall>A{i}::'a{i} set. {← emit body (none :: ctx)})"
-    if let some (domain,t) := carrier? a then
-      let x := s!"x{ctx.length}"
-      return s!"(\\<forall>{x}::{t}. {x} \\<in> {domain} \\<longrightarrow> {← emit b (some x :: ctx)})"
-    if a.isAppOfArity ``Fin 1 then
-      let x := s!"x{ctx.length}"
-      return s!"(\\<forall>{x}::nat. {x} < {← emit a.appArg! ctx} \\<longrightarrow> {← emit b (some x :: ctx)})"
-    if let .ok t := ty a then
-      let x := s!"x{ctx.length}"
-      return s!"(\\<forall>{x}::{t}. {← emit b (some x :: ctx)})"
+    let x := s!"x{ctx.length}"
+    if a.isAppOfArity ``Subtype 2 || a.isAppOfArity ``Vector 2 ||
+        a.isAppOfArity ``BitVec 1 || a.isAppOfArity ``Fin 1 || (carrier? a).isSome || (ty a).isOk then
+      let (t,g) ← domainGuard (fun v c => emit v c) a x ctx
+      let out ← emit b (some x :: ctx)
+      if let some test := g then return s!"(\\<forall>{x}::{t}. {test} \\<longrightarrow> {out})"
+      return s!"(\\<forall>{x}::{t}. {out})"
     return s!"({← emit a ctx} \\<longrightarrow> {← emit b (none :: ctx)})"
   | .lam _ t b _ =>
     let x := s!"x{ctx.length}"
@@ -121,16 +135,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let x := s!"x{ctx.length}"
       let b := e.appArg!.liftLooseBVars 0 1
       let body := (mkApp b (mkBVar 0)).headBeta
-      if a.isAppOfArity ``Vector 2 then
-        let (t,g) ← vectorGuard a.appFn!.appArg! x (← emit a.appArg! ctx)
-        return s!"(\\<exists>{x}::{t}. {g} \\<and> {← emit body (some x :: ctx)})"
-      if a.isAppOfArity ``BitVec 1 then
-        return s!"(\\<exists>{x}::nat. {x} < 2 ^ {← emit a.appArg! ctx} \\<and> {← emit body (some x :: ctx)})"
-      if let some (domain,t) := carrier? a then
-        return s!"(\\<exists>{x}::{t}. {x} \\<in> {domain} \\<and> {← emit body (some x :: ctx)})"
-      if a.isAppOfArity ``Fin 1 then
-        return s!"(\\<exists>{x}::nat. {x} < {← emit a.appArg! ctx} \\<and> {← emit body (some x :: ctx)})"
-      return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
+      let (t,g) ← domainGuard (fun v c => emit v c) a x ctx
+      let out ← emit body (some x :: ctx)
+      if let some test := g then return s!"(\\<exists>{x}::{t}. {test} \\<and> {out})"
+      return s!"(\\<exists>{x}::{t}. {out})"
+    if e.isAppOfArity ``Subtype.val 3 then return ← emit e.appArg! ctx
+    if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
     if let [x] := as then
@@ -368,7 +378,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if fn == k then return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,a,b] := as then
       if fn == ``Eq || fn == ``Ne then
-        unless t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 || (carrier? t).isSome do
+        unless t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 || (carrier? t).isSome do
           let _ ← ty t
         let op := if fn == ``Eq then "=" else "\\<noteq>"
         return s!"({← emit a ctx} {op} {← emit b ctx})"
@@ -384,7 +394,7 @@ partial def steps (e : Expr) : Option (List String) := do
       -- Only carrier recognition is needed here, never a printed set name.
       return "rule allI" :: (← steps (body.instantiate1 (mkFVar ⟨.num .anonymous 0⟩)))
     if t.isSort && t != mkSort .zero then none
-    if (carrier? t).isSome || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
+    if (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
       return ["rule allI", "rule impI"] ++ (← steps body)
     let rule := if (ty t).isOk then "allI" else "impI"
     return ("rule " ++ rule) :: (← steps body)
@@ -393,7 +403,7 @@ partial def steps (e : Expr) : Option (List String) := do
   | _ =>
     if e.isAppOfArity ``Exists.intro 4 then
       let t := e.getAppArgs[0]!
-      if (carrier? t).isSome || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
+      if (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
         -- Solve the witness equation before checking the domain restriction.
         guard (e.appArg!.isAppOfArity ``rfl 2 || e.appArg!.isAppOfArity ``Eq.refl 2)
         return ["rule exI", "rule conjI[rotated]", "rule refl",
@@ -424,7 +434,7 @@ partial def steps (e : Expr) : Option (List String) := do
       return "rule conjI" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
     if e.isAppOfArity ``rfl 2 then
       let t := e.getAppArgs[0]!
-      guard ((ty t).isOk || (carrier? t).isSome || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1)
+      guard ((ty t).isOk || (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1)
       return ["rule refl | simp"]
     if e.isAppOfArity ``Eq.refl 2 then return ["rule refl | simp"]
     if e.isAppOfArity ``True.intro 0 then return ["rule TrueI"]

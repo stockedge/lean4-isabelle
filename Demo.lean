@@ -109,3 +109,13 @@ theorem zzzzzzzzzzzzzzzzzzzzzz_d : "".isEmpty = true := by decide
 theorem zzzzzzzzzzzzzzzzzzzzzz_e : ("😀" == "あ") = false := by decide
 theorem zzzzzzzzzzzzzzzzzzzzzz_f (s : String) : s ++ "" = s := by simp
 theorem zzzzzzzzzzzzzzzzzzzzzz_g (c : Char) : c = c := rfl
+
+namespace zzzzzzzzzzzzzzzzzzzzz_subtype
+theorem bound (n : Nat) (x : {i : Nat // i < n}) : x.val < n := x.property
+theorem empty : ¬ ∃ _ : {i : Nat // i < 0}, True := by simp
+theorem eq (p : Nat → Prop) (x y : Subtype p) (h : x.val = y.val) : x = y := Subtype.ext h
+theorem fin (n : Nat) (x : {i : Fin n // i.val ≠ 0}) : x.val.val < n := x.val.isLt
+theorem mk (n : Nat) (h : 0 < n) : (⟨0,h⟩ : {i : Nat // i < n}).val = 0 := rfl
+theorem nested (n : Nat) (x : {a : {i : Nat // i < n} // 0 < a.val}) : 0 < x.val.val := x.property
+theorem witness (n : Nat) (x : {i : Nat // i < n}) : ∃ y : {i : Nat // i < n}, y = x := ⟨x,rfl⟩
+end zzzzzzzzzzzzzzzzzzzzz_subtype

@@ -465,4 +465,32 @@ lemma l133: "((([97,98,99]::nat list) @ ([100,101,102]::nat list)) = ([97,98,99,
 lemma l134: "True"
   apply (rule TrueI)
   done
+lemma l135: "(\<forall>x0::nat. (\<forall>x1::nat. (x1 < x0) \<longrightarrow> (x1 < x0)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l136: "(\<not> (\<exists>x0::nat. (x0 < (0::nat)) \<and> True))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l137: "(\<forall>x0::(nat \<Rightarrow> bool). (\<forall>x1::nat. (x0 x1) \<longrightarrow> (\<forall>x2::nat. (x0 x2) \<longrightarrow> ((x1 = x2) \<longrightarrow> (x1 = x2)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l138: "(\<forall>x0::nat. (\<forall>x1::nat. (x1 < x0 \<and> (x1 \<noteq> (0::nat))) \<longrightarrow> (x1 < x0)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l139: "(\<forall>x0::nat. (((0::nat) < x0) \<longrightarrow> ((0::nat) = (0::nat))))"
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule refl | simp)
+  done
+lemma l140: "(\<forall>x0::nat. (\<forall>x1::nat. ((x1 < x0) \<and> ((0::nat) < x1)) \<longrightarrow> ((0::nat) < x1)))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l141: "(\<forall>x0::nat. (\<forall>x1::nat. (x1 < x0) \<longrightarrow> (\<exists>x2::nat. (x2 < x0) \<and> (x2 = x1))))"
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule exI)
+  apply (rule conjI[rotated])
+  apply (rule refl)
+  apply (assumption | (simp only: mem_Collect_eq if_bool_eq_conj; blast))
+  done
+lemma l142: "(\<forall>x0::int. ((x0 < (0::int)) \<and> (x0 > (0::int))) \<longrightarrow> False)"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l143: "(\<forall>x0::int. (\<forall>x1::int. ((x0 < x1) \<longrightarrow> (\<forall>x3::int. ((x1 \<le> x3) \<and> (x3 \<le> x0)) \<longrightarrow> False))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end
