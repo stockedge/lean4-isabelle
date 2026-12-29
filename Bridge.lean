@@ -222,7 +222,7 @@ partial def historyIndex? (e : Expr) : Option (String × Nat) := do
   let (name,k) ← historyIndex? obj
   return (name,k+1)
 
-def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (Expr × Expr × Bool) := do
+def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) (wf := false) : Except String (Expr × Expr × Bool) := do
   let index := mkFVar ⟨`bridgeIndex⟩
   let table := mkFVar ⟨`bridgeTable⟩
   let prior := mkFVar ⟨`bridgePrior⟩
@@ -242,7 +242,7 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (
       ((inner.liftLooseBVars 0 1).abstract #[arg])
   -- A literal guard can precede the structural split. Distribute the
   -- history argument only when neither branch uses equality evidence.
-  if !isList && body.isAppOfArity ``dite 6 && body.appArg! == table then
+  if !wf && !isList && body.isAppOfArity ``dite 6 && body.appArg! == table then
     let a := body.getAppArgs
     let proof := mkFVar ⟨`bridgeGuard⟩
     let yes := (mkApp a[3]! proof).headBeta
@@ -275,6 +275,19 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (
   unless cases.appFn!.appFn!.appArg! == index do throw "nonstructural case split"
   let base := (mkApp cases.appFn!.appArg! table).headBeta.headBeta
   let step := cases.appArg!
+  if wf then
+    -- The relation justifies termination. Erase its proof argument only
+    -- for calls on the immediate predecessor or list tail.
+    let head := mkFVar ⟨`bridgeHead⟩
+    let pred := mkFVar ⟨`bridgePred⟩
+    let args := if isList then #[head,pred,table] else #[pred,table]
+    let raw := (mkAppN step args).headBeta.headBeta
+    let rhs := raw.replace fun t =>
+      if t.isApp && t.appFn! == mkApp table pred then some prior else none
+    if #[base,rhs].any (fun t => t.containsFVar table.fvarId! || t.containsFVar index.fvarId!) then
+      throw "nonstructural well-founded recursion"
+    let vars := if isList then #[head,pred,prior] else #[pred,prior]
+    return (close 0 base,close vars.size ((rhs.liftLooseBVars 0 vars.size).abstract vars),false)
   let args := if isList then #[mkBVar 2, mkBVar 1, table] else #[mkBVar 1, table]
   let unfolded := (mkAppN (step.liftLooseBVars 0 args.size) args).headBeta.headBeta
   let simplified := unfolded.replace fun term => do
@@ -1061,23 +1074,27 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if (fn == ``List.brecOn && e.getAppNumArgs > 4) ||
        (fn == ``Nat.brecOn && e.getAppNumArgs > 3) then
       return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
-    if e.isAppOfArity ``Nat.brecOn 3 || e.isAppOfArity ``List.brecOn 4 then
-      let isList := fn == ``List.brecOn
-      let .lam _ _ result _ := e.appFn!.appFn!.appArg! | throw "missing recursion motive"
+    let wf := e.isAppOfArity ``WellFounded.Nat.fix 5 || e.isAppOfArity ``WellFounded.fix 6
+    if wf || e.isAppOfArity ``Nat.brecOn 3 || e.isAppOfArity ``List.brecOn 4 then
+      let isList := if wf then e.getAppArgs[0]!.isAppOfArity ``List 1 else fn == ``List.brecOn
+      if wf && !isList && !e.getAppArgs[0]!.isConstOf ``Nat then throw "unsupported recursion domain"
+      let motive := if wf then e.getAppArgs[1]! else e.appFn!.appFn!.appArg!
+      let .lam _ _ result _ := motive | throw "missing recursion motive"
       if result.hasLooseBVar 0 then
-        let motive := e.appFn!.appFn!.appArg!
+        if wf then throw "dependent well-founded recursion"
         unless !isList && result.isAppOfArity ``Fin 1 && !motive.hasFVar && !e.appArg!.hasFVar do
           throw "dependent recursion motive"
-      let (base,body,history) ← primitiveBranches e.appArg! isList ctx.length
+      let stepFn := if wf then e.appFn!.appArg! else e.appArg!
+      let (base,body,history) ← primitiveBranches stepFn isList ctx.length wf
       let z ← emit base ctx
-      let x ← emit e.appFn!.appArg! ctx
+      let arg := if wf then e.appArg! else e.appFn!.appArg!
+      let x ← emit arg ctx
       let k := s!"arg{ctx.length}"
       let t := s!"rest{ctx.length}"
       let r := s!"prior{ctx.length}"
       -- Constructor forms let the HOL simplifier unfold short recursions
       -- without globally expanding unrelated numerals.
       let mut target := x
-      let arg := e.appFn!.appArg!
       if !isList && arg.isAppOfArity ``OfNat.ofNat 3 then
         if let some n := arg.appFn!.appArg!.rawNatLit? then
           if n ≤ 64 then

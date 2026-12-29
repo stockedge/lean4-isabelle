@@ -2,6 +2,8 @@
 
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
+The [well-founded recursion example](sample/Survey2097.thy) checks 30 of 33 declarations in `tests/elab/wfrec-nat.lean`. Both `WellFounded.Nat.fix` and `WellFounded.fix` can translate to HOL primitive recursion when the result type is constant and recursive calls use the immediate predecessor or list tail. The three examples on lines 120–122 contain `sorry` and remain rejected. Run `node survey.mjs upstream tests/elab/wfrec-nat.lean` to reproduce this partial result.
+
 The [literal match example](sample/Survey1590.thy) covers all 30 examples in `tests/elab/match_lit_issues.lean` on Lean 4.37.1. The translator distributes a proof-independent literal guard over the zero and successor cases of natural number recursion. Isabelle reproves the translated statements for Int, Char, Fin, UInt16 and BitVec. Run `node survey.mjs upstream tests/elab/match_lit_issues.lean` to reproduce this check.
 
 The [System F example](sample/Survey2143.thy) covers the full inventory of `tests/elab_bench/cbv_system_f.lean`. Isabelle checked all 80 candidates in this file across two theories. The bridge reproved 79 translated statements, including the fundamental theorem of logical relations and strong normalization. For the remaining example at line 1416 it followed the five constructors of a closed typing derivation to establish that the typing judgment is inhabited. This is a file-level result on Lean 4.37.1. It does not cover the entire upstream suite.

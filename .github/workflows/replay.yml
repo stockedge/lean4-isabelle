@@ -110,6 +110,19 @@ jobs:
           node survey.mjs upstream tests/elab/match_lit_issues.lean
           node -e 'const r=JSON.parse(require("fs").readFileSync("build/survey/results.jsonl")); if(r.file!=="tests/elab/match_lit_issues.lean" || r.status!=="batch-checked" || r.sources.length!==30 || r.mapping.length!==30 || r.rejected.length) process.exit(1)'
           diff -u sample/Survey1590.thy build/survey/Survey1590.thy
+      - name: Check well-founded recursion and reject the three admitted proofs
+        run: |
+          node survey.mjs upstream tests/elab/wfrec-nat.lean
+          node <<'JS'
+          const r = JSON.parse(require("fs").readFileSync("build/survey/results.jsonl"))
+          const eq = require("assert").deepStrictEqual
+          eq(r.file, "tests/elab/wfrec-nat.lean")
+          eq(r.status, "partial-checked")
+          eq(r.sources.length, 33)
+          eq(r.rejected, [28,29,30].map(i => "REJECT axiom T4wfrec.SurveyExample"+i+" forbidden axiom sorryAx"))
+          eq(r.mapping.map(m => m.split(" ")[1]).sort(), r.sources.filter(([line]) => line < 120 || line > 122).map(([,name]) => name).sort())
+          JS
+          diff -u sample/Survey2097.thy build/survey/Survey2097.thy
       - name: Check type selection branches
         run: |
           mkdir -p build/typecases
