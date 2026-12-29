@@ -19,3 +19,16 @@ theorem list17 : [1,2].tail = [2] := by decide
 theorem list18 : [1,2].dropLast = [1] := by decide
 theorem list19 : ([] : List Nat).head? = none := by decide
 theorem list20 : ([] : List Nat).getLast? = none := by decide
+theorem list21 : ([1,2] : List Nat).isEmpty = false := by decide
+theorem list22 : ([] : List Nat).tail? = none := by decide
+theorem list23 : [1,2].tail? = some [2] := by decide
+theorem list24 : ([] : List Nat).headD 7 = 7 := by decide
+theorem list25 : [1,2].tailD [7] = [2] := by decide
+theorem list26 : [1,2].getLastD 7 = 2 := by decide
+theorem list27 : (none : Option Nat).getD 7 = 7 := by decide
+theorem list28 : [1,2].take 3 = [1,2] := by decide
+theorem list29 : [1,2].drop 1 = [2] := by decide
+theorem list30 : [1,2].getD 2 7 = 7 := by decide
+theorem list31 : [1,2].getD 1 7 = 2 := by decide
+theorem list32 : [1,2].zip [3] = [(1,3)] := by decide
+theorem list33 : [1,2,3].partition (fun x => x < 3) = ([1,2],[3]) := by decide

@@ -533,11 +533,30 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [_,xs] := as then
       for (k,op) in [(``List.flatten,"concat"),(``List.tail,"tl"),(``List.dropLast,"butlast")] do
         if fn == k then return s!"({op} {← emit xs ctx})"
+      if fn == ``List.isEmpty then return s!"({← emit xs ctx} = [])"
+      if fn == ``List.tail? then
+        let l ← emit xs ctx
+        return s!"(if {l} = [] then None else Some (tl {l}))"
       if fn == ``List.head? || fn == ``List.getLast? then
         let op := if fn == ``List.head? then "hd" else "last"
         let l ← emit xs ctx
         return s!"(if {l} = [] then None else Some ({op} {l}))"
     if let [_,a,b] := as then
+      if fn == ``List.headD || fn == ``List.tailD || fn == ``List.getLastD then
+        let op := if fn == ``List.headD then "hd" else if fn == ``List.tailD then "tl" else "last"
+        let l ← emit a ctx
+        return s!"(if {l} = [] then {← emit b ctx} else {op} {l})"
+      if fn == ``Option.getD then
+        let o' ← emit a ctx
+        return s!"(if {o'} = None then {← emit b ctx} else the {o'})"
+      if fn == ``List.take || fn == ``List.drop then
+        let op := if fn == ``List.take then "take" else "drop"
+        return s!"({op} {← emit a ctx} {← emit b ctx})"
+      if fn == ``List.partition then
+        let p ← emit a ctx
+        let l ← emit b ctx
+        let v := s!"item{ctx.length}"
+        return s!"(filter {p} {l}, filter (\\<lambda>{v}. \\<not> ({p} {v})) {l})"
       if fn == ``List.head then return s!"(hd {← emit a ctx})"
       if fn == ``List.getLast then return s!"(last {← emit a ctx})"
       if fn == ``List.filter then return s!"(filter {← emit a ctx} {← emit b ctx})"
@@ -552,6 +571,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [t,a,b,c] := as then
       if fn == ``List.count && standardBEq t a then
         return s!"(count_list {← emit c ctx} {← emit b ctx})"
+      if fn == ``List.getD then
+        let l ← emit a ctx
+        let i ← emit b ctx
+        return s!"(if {i} < length {l} then {l} ! {i} else {← emit c ctx})"
+      if fn == ``List.zip then return s!"(zip {← emit b ctx} {← emit c ctx})"
       if fn == ``List.set then return s!"({← emit a ctx}[{← emit b ctx} := {← emit c ctx}])"
       if fn == ``List.flatMap then return s!"(concat (map {← emit b ctx} {← emit c ctx}))"
       if fn == ``List.filterMap then

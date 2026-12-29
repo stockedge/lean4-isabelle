@@ -30,7 +30,7 @@ function replay(dir,local,fixtures,expected){
     {stdio:'inherit',shell:process.platform==='win32',env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 }
 
-replay('build/listops/','ListOps',[],Array.from({length:21},(_,i)=>'list'+String(i).padStart(2,'0')))
+replay('build/listops/','ListOps',[],Array.from({length:34},(_,i)=>'list'+String(i).padStart(2,'0')))
 replay('build/wordops/','WordOps',[],Array.from({length:23},(_,i)=>'check'+String(i).padStart(2,'0')))
 const dir='build/cases/'
 replay(dir,'Cases',[

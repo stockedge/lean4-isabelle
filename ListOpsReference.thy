@@ -27,6 +27,19 @@ in
   val _ = check @{thm Replay.l18} @{prop "butlast [1,2::nat] = [1]"}
   val _ = check @{thm Replay.l19} @{prop "(if ([]::nat list) = [] then None else Some (hd [])) = (None::nat option)"}
   val _ = check @{thm Replay.l20} @{prop "(if ([]::nat list) = [] then None else Some (last [])) = (None::nat option)"}
+  val _ = check @{thm Replay.l21} @{prop "([1,2::nat] = []) = False"}
+  val _ = check @{thm Replay.l22} @{prop "(if ([]::nat list) = [] then None else Some (tl [])) = (None::nat list option)"}
+  val _ = check @{thm Replay.l23} @{prop "(if [1,2::nat] = [] then None else Some (tl [1,2])) = Some [2::nat]"}
+  val _ = check @{thm Replay.l24} @{prop "(if ([]::nat list) = [] then 7 else hd []) = (7::nat)"}
+  val _ = check @{thm Replay.l25} @{prop "(if [1,2::nat] = [] then [7] else tl [1,2]) = [2::nat]"}
+  val _ = check @{thm Replay.l26} @{prop "(if [1,2::nat] = [] then 7 else last [1,2]) = (2::nat)"}
+  val _ = check @{thm Replay.l27} @{prop "(if (None::nat option) = None then 7 else the None) = (7::nat)"}
+  val _ = check @{thm Replay.l28} @{prop "take 3 [1,2::nat] = [1,2]"}
+  val _ = check @{thm Replay.l29} @{prop "drop 1 [1,2::nat] = [2]"}
+  val _ = check @{thm Replay.l30} @{prop "(if 2 < length [1,2::nat] then [1,2::nat] ! 2 else 7) = 7"}
+  val _ = check @{thm Replay.l31} @{prop "(if 1 < length [1,2::nat] then [1,2::nat] ! 1 else 7) = 2"}
+  val _ = check @{thm Replay.l32} @{prop "zip [1,2::nat] [3::nat] = [(1,3)]"}
+  val _ = check @{thm Replay.l33} @{prop "(filter (\<lambda>x. x < 3) [1,2,3::nat], filter (\<lambda>i. \<not> ((\<lambda>x. x < 3) i)) [1,2,3::nat]) = ([1,2],[3])"}
 end
 \<close>
 end
