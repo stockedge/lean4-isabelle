@@ -53,6 +53,7 @@ jobs:
           if [[ "$SCOPE" == division ]]; then
             unset SHARD
             node survey.mjs upstream /grind_lia_search_vars.lean
+            node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_lia_search_vars.lean');eq(r.status,'batch-checked');eq(r.mapping.length,125)"
           elif [[ "$SCOPE" == arithmetic ]]; then
             part=$((SHARD+1))
             unset SHARD

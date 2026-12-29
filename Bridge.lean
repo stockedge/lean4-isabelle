@@ -1372,6 +1372,67 @@ def residueCases (d : Nat) : String :=
   let cover := String.intercalate " \\<or> " (rs.map fun r => s!"x mod {d} = {r}")
   s!"lemma bridge_cases_{d}:\n  fixes P :: \"int \\<Rightarrow> bool\"\n  assumes {cases}\n  shows \"\\<forall>x. P x\"\nproof\n  fix x :: int\n  have eq: \"x = {d} * (x div {d}) + x mod {d}\" by (simp add: mult.commute)\n  have bounds: \"0 \\<le> x mod {d}\" \"x mod {d} < {d}\" by simp_all\n  have \"{cover}\" using bounds by linarith\n  then show \"P x\" by (subst eq; elim disjE; simp only: assms)\nqed\n"
 
+-- Abstract quotients and remainders after deriving their bounds in HOL.
+-- Reconstruction proves a universally quantified linear implication. Matching
+-- instantiates that theorem at the original terms before using its premises.
+def mixedDivision : String :=
+  r#"declare [[smt_oracle = false]]
+lemma bridge_div:
+  fixes a b :: int assumes "0 < b"
+  shows "b * (a div b) \<le> a \<and> a < b * (a div b) + b"
+proof -
+  have "b * (a div b) + a mod b = a" by (simp add: mult.commute)
+  with pos_mod_bound[OF assms, of a] pos_mod_sign[OF assms, of a] show ?thesis by linarith
+qed
+lemma bridge_mod:
+  fixes a b :: int assumes "0 < b"
+  shows "0 \<le> a mod b \<and> a mod b < b \<and> (0 \<le> a \<longrightarrow> a mod b \<le> a)"
+  using assms by (auto intro: zmod_le_nonneg_dividend)
+lemma bridge_rem:
+  fixes a b :: int assumes "0 < b"
+  shows "0 \<le> a mod b \<and> a mod b < b \<and> b * (a div b) + a mod b = a"
+  using assms by (simp add: mult.commute)
+
+method_setup bridge_bounds = \<open>
+  Scan.succeed (fn ctxt => SIMPLE_METHOD' (Subgoal.FOCUS (fn {context, prems, concl, ...} =>
+    let
+      fun fact (f $ a $ b) fs =
+            let
+              val th = if f aconv @{term "(div) :: int \<Rightarrow> int \<Rightarrow> int"} then SOME @{thm bridge_div}
+                else if f aconv @{term "(mod) :: int \<Rightarrow> int \<Rightarrow> int"} then SOME (if is_Free a then @{thm bridge_mod} else @{thm bridge_rem})
+                else NONE
+            in
+              (case th of NONE => fs | SOME rule =>
+                let
+                  val inst = Drule.infer_instantiate context
+                    [(("a",0),Thm.cterm_of context a),(("b",0),Thm.cterm_of context b)] rule
+                  val pos = Goal.prove context [] [] (Thm.term_of (Thm.cprem_of inst 1))
+                    (fn _ => simp_tac context 1)
+                in Thm.add_thm (inst OF [pos]) fs end)
+            end
+        | fact _ fs = fs
+      fun visit t fs = (case t of f $ x => visit x (visit f (fact t fs)) | _ => fs)
+      val fs = fold visit (Thm.term_of concl :: map Thm.prop_of prems) []
+      fun split th = if (case HOLogic.dest_Trueprop (Thm.prop_of th) of Const (@{const_name HOL.conj}, _) $ _ $ _ => true | _ => false)
+        then split (th RS @{thm conjunct1}) @ split (th RS @{thm conjunct2}) else [th]
+      fun gather (f $ a $ b) ts =
+            if f aconv @{term "(div) :: int \<Rightarrow> int \<Rightarrow> int"} orelse
+               f aconv @{term "(mod) :: int \<Rightarrow> int \<Rightarrow> int"}
+            then insert (op aconv) (f $ a $ b) ts else gather (f $ a) (gather b ts)
+        | gather (f $ x) ts = gather f (gather x ts)
+        | gather _ ts = ts
+      val facts = maps split fs @ prems
+      val goal = Logic.list_implies (map Thm.prop_of facts, Thm.term_of concl)
+      val orig = gather goal []
+      val (names,_) = Variable.variant_fixes (map (K "qr") orig) context
+      val vars = map (fn s => Free (s,@{typ int})) names
+      val linear = fold_rev Logic.all vars (Term.subst_free (orig ~~ vars) goal)
+      val result = Goal.prove context [] [] linear (fn {context,...} => SMT_Solver.smt_tac' context [] 1)
+      val spec = Thm.instantiate (Thm.match (Thm.cprop_of result, Thm.cterm_of context goal)) result
+    in resolve_tac context [spec OF facts] 1 end) ctxt))
+\<close>
+"#
+
 def residueAlgebra : String :=
   r#"lemma bridge_mul: "a * (n*k + r) = n*(a*k) + a*r" for a n k r :: int
   by (simp add: algebra_simps)
@@ -1523,6 +1584,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else if let some (d,vars) := commonModulus? prop then
             let split := String.join (List.replicate vars s!"rule bridge_cases_{d}; ")
             "  by ((" ++ split ++ "(simp only: bridge_mul bridge_add mod_mult_self4 div_mult_self4 numeral_neq_zero)?; simp; linarith; fail) | (" ++ standard ++ "))"
+          else if prop.startsWith "(\\<forall>x0::int. " && prop.contains " mod (" &&
+              prop.contains " div (" && (prop.splitOn "::int. ").length >= 4 then
+            "  by (intro allI impI; (simp add: algebra_simps)?; bridge_bounds)"
           else if prop.contains "mod (2 ^" || prop.contains "div (2 ^" then
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
@@ -1544,6 +1608,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       toString count ++ "\"\\<close>\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if out.contains "bridge_bounds)" then
+    out := out.replace "lemma l0:" (mixedDivision ++ "lemma l0:")
   if out.contains "rule bridge_cases_" then
     let mut header := residueAlgebra
     for d in [2:9] do

@@ -113,6 +113,8 @@ function check(group){
   const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',process.env.SCOPE==='division'?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
+  if(process.env.SCOPE==='division')
+    console.log('HOL',group.map(s=>s.name+' ('+s.map.length+')').join(', '),p.status,p.error?.code||'')
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
   writeFileSync(base+'/session'+(attempt++)+'.log',log)
   if(p.status===0){
