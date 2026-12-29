@@ -240,6 +240,34 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (
   let close := fun (n : Nat) (value : Expr) => params.foldr (init := value) fun (arg,t) inner =>
     mkLambda .anonymous .default (t.liftLooseBVars 0 n)
       ((inner.liftLooseBVars 0 1).abstract #[arg])
+  -- A literal guard can precede the structural split. Distribute the
+  -- history argument only when neither branch uses equality evidence.
+  if !isList && body.isAppOfArity ``dite 6 && body.appArg! == table then
+    let a := body.getAppArgs
+    let proof := mkFVar ⟨`bridgeGuard⟩
+    let yes := (mkApp a[3]! proof).headBeta
+    let no := (mkApp a[4]! proof).headBeta
+    if yes.isAppOfArity ``Eq.ndrec_symm 6 && no.isAppOfArity ``Nat.casesOn 4 &&
+        no.getAppArgs[1]! == index then
+      let y := yes.getAppArgs
+      let family := (mkApp y[2]! proof).headBeta.headBeta
+      let hit := (mkApp y[3]! table).headBeta
+      let base := (mkApp no.getAppArgs[2]! table).headBeta
+      let pred := mkFVar ⟨`bridgePred⟩
+      let step := (mkApp2 no.appArg! pred table).headBeta.headBeta
+      let result := a[0]!.headBeta
+      if result.isForall && result.bindingBody!.isConstOf ``Nat &&
+          ![family,hit,no,a[1]!,a[2]!].any (·.containsFVar proof.fvarId!) then
+        let guard := fun x => mkApp5 (mkConst ``ite [.succ .zero]) (mkConst ``Nat) a[1]! a[2]! hit x
+        let zero := (guard base).replace fun e => if e == index then some (mkConst ``Nat.zero) else none
+        let succ := (guard step).replace fun e => if e == index then some (mkApp (mkConst ``Nat.succ) pred) else none
+        let simplified := succ.replace fun e => do
+          if let .proj name 0 obj := e then
+            if name == ``PProd && obj == table then return prior
+          if e.isAppOfArity ``PProd.fst 3 && e.appArg! == table then return prior
+          none
+        unless zero.containsFVar table.fvarId! || simplified.containsFVar table.fvarId! do
+          return (close 0 zero,close 2 ((simplified.liftLooseBVars 0 2).abstract #[pred,prior]),false)
   unless body.isAppOfArity (if isList then ``List.casesOn else ``Nat.casesOn)
       (if isList then 6 else 5) && body.appArg! == table do
     throw "unsupported course-of-values recursion"
@@ -4157,6 +4185,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by (intro allI impI; (simp add: algebra_simps)?; bridge_bounds)"
           else if prop.contains "mod (2 ^" && (prop.splitOn "(let x").length > 2 then
             "  by ((intro allI impI; simp only: Let_def bridge_double; simp add: mult.assoc[symmetric] mult.commute; (rule mod_less; linarith)?; fail) | (" ++ standard ++ "))"
+          else if prop.contains "(rec_nat (\\<lambda>" && prop.contains "prior" &&
+              prop.contains " then x" && prop.contains " else (x" then
+            "  by ((intro allI impI; simp_all?; (case_tac x0; simp_all)?; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod (2 ^" || prop.contains "div (2 ^" then
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"

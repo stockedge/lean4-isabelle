@@ -105,6 +105,11 @@ jobs:
           node survey.mjs upstream tests/elab_bench/cbv_system_f.lean
           node systemf.mjs
           diff -u sample/Survey2143.thy build/survey/Survey2143.thy
+      - name: Reprove literal matches over natural number recursion
+        run: |
+          node survey.mjs upstream tests/elab/match_lit_issues.lean
+          node -e 'const r=JSON.parse(require("fs").readFileSync("build/survey/results.jsonl")); if(r.file!=="tests/elab/match_lit_issues.lean" || r.status!=="batch-checked" || r.sources.length!==30 || r.mapping.length!==30 || r.rejected.length) process.exit(1)'
+          diff -u sample/Survey1590.thy build/survey/Survey1590.thy
       - name: Check type selection branches
         run: |
           mkdir -p build/typecases
