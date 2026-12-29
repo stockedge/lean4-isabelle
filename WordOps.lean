@@ -21,3 +21,8 @@ theorem check19 : BitVec.smulOverflow 12#4 3#4 = true := by decide
 theorem check20 : BitVec.smulOverflow 12#4 2#4 = false := by decide
 theorem check21 : BitVec.negOverflow 0#0 = false := by decide
 theorem check22 : (13#4).reverse.toNat = 11 := by decide
+theorem check23 (n : Nat) (x : Fin n) (k : Nat) : (x^k).val = x.val^k % n := Fin.val_pow x k
+theorem check24 (w : Nat) (x : BitVec w) (k : Nat) : (x^k).toNat = x.toNat^k % 2^w := BitVec.toNat_pow x k
+theorem check25 : (0#0 ^ (0 : Nat)).toNat = 0 := by decide
+theorem check26 : ((4 : Fin 5) ^ (3 : Nat)).val = 4 := by decide
+theorem check27 : (5#3 ^ (3 : Nat)).toNat = 5 := by decide

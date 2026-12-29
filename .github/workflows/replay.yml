@@ -87,6 +87,14 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay finite and modular powers
+        run: |
+          for case in grind_pow_identity:7:1268 lean_nat_powmod:20:1512; do
+            IFS=: read -r src count theory <<< "$case"
+            node survey.mjs upstream "/$src.lean"
+            node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count);eq(r.rejected.length,0)"
+            diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
+          done
       - name: Replay list and array slices
         run: node slices.mjs upstream
       - name: Replay polymorphic integer ranges
@@ -136,6 +144,8 @@ jobs:
             build/slices/SliceReference.thy
             build/range-results.jsonl
             build/survey/Survey1693*.thy
+            build/survey/Survey1268.thy
+            build/survey/Survey1512.thy
             build/survey/Survey1837*.thy
             build/survey/Survey998.thy
             build/history/Replay.thy

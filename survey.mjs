@@ -77,7 +77,7 @@ for (const [i,r] of candidates.entries()){
     if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+limit).join('')+'end\n')
     parts.push({r,name:part,map:map.slice(start,start+limit)})
   }
-  for(const part of parts)scripts.push({...part,parts,original:name})
+  for(const part of parts)scripts.push({...part,parts,original:name,modularPower:header.includes('definition bridge_powmod ')})
 }
 function record(s,status){
   const part=s.parts.find(p=>p.name===s.name)
@@ -114,7 +114,7 @@ function isolate(s){
 let attempt=0
 function check(group){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',process.env.SCOPE==='division'?'timeout=180':'timeout=35','-D','build/survey'],
+  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower))?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   if(process.env.SCOPE==='division')
@@ -149,6 +149,12 @@ function check(group){
 scripts.sort((a,b)=>a.map.length-b.map.length)
 let batch=[]
 for(const script of scripts){
+  // Large exponents require many kernel-checked arithmetic reductions.
+  // Keep this proof budget independent of unrelated theories.
+  if(script.modularPower){
+    check([script])
+    continue
+  }
   if(batch.length===(process.env.SCOPE==='division'?1:20) || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
     check(batch)
     batch=[]

@@ -1002,6 +1002,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
             (``GT.gt,``Rat.instLT,">"),(``GE.ge,``Rat.instLE,"\\<ge>")] do
           if fn == k && inst.isConstOf base then return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,u,v,inst,a,b] := as then
+      if fn == ``HPow.hPow && u.isConstOf ``Nat && t == v && inst.isAppOfArity ``instHPow 3 then
+        let pow := inst.appArg!
+        if t.isAppOfArity ``Fin 1 && pow.isAppOfArity ``instPowNat 2 &&
+            pow.appArg!.isAppOfArity ``Fin.instNatPow 1 then
+          return s!"(({← emit a ctx} ^ {← emit b ctx}) mod {← emit t.appArg! ctx})"
+        if t.isAppOfArity ``BitVec 1 && pow.isAppOfArity ``BitVec.instPowNat 1 then
+          return s!"(({← emit a ctx} ^ {← emit b ctx}) mod (2 ^ {← emit t.appArg! ctx}))"
       if t.isConstOf ``Rat && v == t then
         if fn == ``HPow.hPow && u.isConstOf ``Nat && inst.isAppOfArity ``instHPow 3 &&
             inst.appArg!.isConstOf ``Rat.instPowNat then return s!"({← emit a ctx} ^ {← emit b ctx})"
@@ -1079,6 +1086,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           let m ← emit t.appArg! ctx
           let r := s!"((nat (abs {x})) mod {m})"
           return s!"(if (0::int) \\<le> {x} then {r} else (({m} - {r}) mod {m}))"
+      if fn == ``Nat.powMod then
+        return s!"(bridge_powmod {← emit t ctx} {← emit n ctx} {← emit inst ctx})"
       -- NeZero refers to the selected Zero instance. Only use HOL's
       -- natural zero when the source instance denotes that same value.
       if fn == ``NeZero && t.isConstOf ``Nat && n.isAppOfArity ``Zero.ofOfNat0 2 &&
@@ -1297,7 +1306,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``HAppend.hAppend && t == u && u == v && t.isAppOfArity ``List 1 &&
           inst.isAppOfArity ``instHAppendOfAppend 2 && inst.appArg!.isAppOfArity ``List.instAppend 1 then
         return s!"({← emit a ctx} @ {← emit b ctx})"
-      if fn == ``HPow.hPow && u.isConstOf ``Nat && t == v &&
+      if fn == ``HPow.hPow && u.isConstOf ``Nat && t == v.consumeMData &&
           inst.isAppOfArity ``instHPow 3 && inst.appArg!.isAppOfArity ``instPowNat 2 &&
           ((t.isConstOf ``Nat && inst.appArg!.appArg!.isConstOf ``instNatPowNat) ||
            (t.isConstOf ``Int && inst.appArg!.appArg!.isConstOf ``Int.instNatPow)) then
@@ -1427,6 +1436,10 @@ partial def steps (e : Expr) : Option (List String) := do
       return "rule FalseE" :: (← steps e.appArg!)
     if e.isAppOfArity ``Or.symm 2 then
       return ["rule impI", "erule disjE", "rule disjI2", "assumption", "rule disjI1", "assumption"]
+    -- The valuation rules are reflexivity after lowering to residues.
+    if e.isAppOfArity ``Fin.val_pow 3 || e.isAppOfArity ``BitVec.toNat_pow 3 then
+      return ["rule refl"]
+    if e.isAppOfArity ``Nat.powMod_def 3 then return ["simp only: bridge_powmod_def"]
     if e.isAppOfArity ``Nat.le_refl 1 then return ["rule order_refl"]
     if e.isAppOfArity ``Nat.add_assoc 3 then return ["rule add.assoc"]
     if e.isAppOfArity ``Nat.mul_assoc 3 then return ["rule mult.assoc"]
@@ -2005,10 +2018,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if counts then
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
+        else if prop.contains "(bridge_powmod " then
+          "  by simp"
         else if prop.contains "(bridge_digit_char " then
           "  by (auto simp: bridge_digit_char_def split: if_splits; presburger)"
         else if prop.contains "(take " && (prop.splitOn "(drop ").length >= 3 then
           "  by ((simp add: take_drop; fail) | auto)"
+        else if prop.contains " < (2::nat)" && prop.contains " mod (2::nat)" then
+          "  by ((auto simp: bridge_lt_two; fail) | auto)"
         else if prop.contains "(bridge_indices " then
           "  by (simp add: upt_conv_Cons)"
         else if portable || native?.isSome then
@@ -2134,6 +2151,26 @@ lemma bridge_append_acc [simp]:
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
+  if out.contains "(bridge_powmod " then
+    let equations := r#"definition bridge_powmod :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "bridge_powmod b e m = b ^ e mod m"
+lemma bridge_powmod_zero [simp]: "bridge_powmod b 0 m = 1 mod m"
+  by (simp add: bridge_powmod_def)
+lemma bridge_powmod_one [simp]: "bridge_powmod b (Suc 0) m = b mod m"
+  by (simp add: bridge_powmod_def)
+lemma bridge_powmod_even [simp]:
+  "bridge_powmod b (numeral (Num.Bit0 k)) m = (bridge_powmod b (numeral k) m)^2 mod m"
+  by (simp only: bridge_powmod_def power_mod; simp only: power2_eq_square; simp only: power_numeral_even Let_def)
+lemma bridge_powmod_odd [simp]:
+  "bridge_powmod b (numeral (Num.Bit1 k)) m = b * ((bridge_powmod b (numeral k) m)^2 mod m) mod m"
+  by (simp only: bridge_powmod_def power_mod mod_mult_right_eq; simp only: power2_eq_square; simp only: power_numeral_odd Let_def mult.assoc)
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "simp: bridge_lt_two" then
+    let two := r#"lemma bridge_lt_two: "x < (2::nat) \<longleftrightarrow> x = 0 \<or> x = 1"
+  by presburger
+"#
+    out := out.replace "lemma l0:" (two ++ "lemma l0:")
   if out.contains "(bridge_indices " then
     let indices := r#"definition bridge_indices :: "nat \<Rightarrow> nat list" where
   "bridge_indices n = [0..<n]"
