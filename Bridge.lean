@@ -862,6 +862,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
       unless e.getAppNumArgs == 1 do throw "invalid projection"
       return s!"(bridge_field{i}_{j} {← emit e.appArg! ctx})"
+    if let .fvar ⟨.str (.num .anonymous i) "treeOp"⟩ := e.getAppFn then
+      let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
+      return "(" ++ String.intercalate " " (s!"bridge_tree_op{i}" :: args) ++ ")"
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "ctor"⟩ := e.getAppFn then
       let args ← e.getAppArgs.toList.mapM fun arg => emit arg ctx
       return "(" ++ String.intercalate " " (s!"BridgeC{i}_{j}" :: args) ++ ")"
@@ -2203,11 +2206,15 @@ def lowerEnums (env : Environment) (e : Expr) : Expr :=
 
 structure DataEnv where
   symbols : NameMap Expr := {}
+  phantom : NameMap Expr := {}
+  functions : Nat := 0
   declarations : String := ""
   count : Nat := 0
 
 def DataEnv.lower (ds : DataEnv) (e : Expr) : Expr :=
   let marked := e.replace fun node => do
+    if let .app (.const n _) _ := node then
+      if let some v := ds.phantom.find? n then return v
     let .const n _ := node | none
     ds.symbols.find? n
   Id.run do
@@ -2285,7 +2292,110 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
   if let some idx := indexMarker? env d key then
     symbols := symbols.insert (mkCtorIdxName n) idx
   let line := s!"datatype bridge_data{i} = " ++ String.intercalate " | " cases.toList
-  return ⟨symbols, ds.declarations ++ line ++ "\n", i+1⟩
+  return {ds with symbols, declarations := ds.declarations ++ line ++ "\n", count := i+1}
+
+-- Erase a single type parameter only when every constructor field is
+-- either Nat or a direct recursive occurrence at that same parameter.
+def DataEnv.addTree (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
+  let some (.inductInfo d) := env.constants.map₂.find? n | none
+  let u := mkSort (.succ .zero)
+  guard (d.numParams == 1 && d.numIndices == 0 && d.all.length == 1 && d.isRec &&
+    !d.isUnsafe && d.levelParams.isEmpty && d.type.isForall &&
+    d.type.bindingDomain! == u && d.type.bindingBody! == u)
+  let tag := mkFVar ⟨`treeParameter⟩
+  let self := mkApp (mkConst n) tag
+  let i := ds.count
+  let key := Name.num .anonymous i
+  let mut phantom := ds.phantom.insert n (mkFVar ⟨.str key "datatype"⟩)
+  let mut cases := #[]
+  let mut base := false
+  for k in d.ctors do
+    let some (.ctorInfo c) := env.find? k | none
+    let mut t := c.type.bindingBody!.instantiate1 tag
+    let mut recursive := false
+    let mut fields := ""
+    for _ in [:c.numFields] do
+      let .forallE _ a b _ := t | none
+      guard (!b.hasLooseBVars)
+      if a == self then
+        recursive := true
+        fields := fields ++ s!" bridge_data{i}"
+      else
+        guard (a.isConstOf ``Nat)
+        fields := fields ++ " nat"
+      t := b
+    guard (t == self)
+    base := base || !recursive
+    cases := cases.push (s!"BridgeC{i}_{c.cidx}" ++ fields)
+    phantom := phantom.insert k (mkFVar ⟨.str (.num key c.cidx) "ctor"⟩)
+  guard base
+  let line := s!"datatype bridge_data{i} = " ++ String.intercalate " | " cases.toList
+  return {ds with phantom, count := i+1, declarations := ds.declarations ++ line ++ "\n"}
+
+-- Require a full constructor partition and independently check each
+-- defining equation by conversion, without adding any HOL axioms.
+def DataEnv.addTreeOp (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
+  let some (.defnInfo d) := env.constants.map₂.find? n | none
+  guard (d.levelParams.isEmpty && d.safety == .safe && d.type.isForall &&
+    d.type.bindingDomain! == mkSort (.succ .zero) && (ds.phantom.find? n).isNone)
+  let tag := mkFVar ⟨`treeParameter⟩
+  let mut t := d.type.bindingBody!.instantiate1 tag
+  let mut kinds := #[]
+  let mut owner := Name.anonymous
+  while t.isForall do
+    let a := t.bindingDomain!
+    if !a.isConstOf ``Nat then
+      let k ← a.getAppFn.constName?
+      guard (a == mkApp (mkConst k) tag && (ds.phantom.find? k).isSome &&
+        (owner == .anonymous || owner == k))
+      owner := k
+    kinds := kinds.push (← (ty (ds.lower a)).toOption)
+    t := t.bindingBody!
+    guard (!t.hasLooseBVars)
+  let some (.inductInfo ind) := env.find? owner | none
+  guard (t.isConstOf ``Nat || t == mkApp (mkConst owner) tag)
+  kinds := kinds.push (← (ty (ds.lower t)).toOption)
+  let i := ds.functions
+  let mark := mkFVar ⟨.str (.num .anonymous i) "treeOp"⟩
+  let next := {ds with phantom := ds.phantom.insert n mark, functions := i+1}
+  let mut lines := #[]
+  let mut position := none
+  for k in ind.ctors do
+    let some (.ctorInfo c) := env.find? k | none
+    let some (.thmInfo eq) := env.find? (.str n s!"eq_{c.cidx+1}") | none
+    guard (eq.levelParams.isEmpty && eq.type.isForall &&
+      eq.type.bindingDomain! == mkSort (.succ .zero))
+    let mut goal := eq.type
+    let mut ctx := []
+    let mut args := #[]
+    while goal.isForall do
+      let dom := goal.bindingDomain!
+      args := args.push dom
+      ctx := some s!"v{ctx.length}" :: ctx
+      goal := goal.bindingBody!
+    guard (goal.isAppOfArity ``Eq 3)
+    let lhs := goal.appFn!.appArg!
+    let rhs := goal.appArg!
+    let close := fun x => args.foldr (fun a b => mkLambda .anonymous .default a b) x
+    guard (lhs.isAppOfArity n kinds.size && lhs.getAppArgs[0]! == mkBVar (args.size-1) &&
+      (Kernel.isDefEq env {} (close lhs) (close rhs)).toOption == some true)
+    let mut seen := #[]
+    let mut found := false
+    for (x,j) in (lhs.getAppArgs.toList.drop 1).zipIdx do
+      if x.isAppOfArity k (c.numFields+1) then
+        guard (!found && position.getD j == j && x.getAppArgs[0]! == lhs.getAppArgs[0]!)
+        position := some j
+        found := true
+        seen := seen ++ (x.getAppArgs.extract 1 x.getAppNumArgs)
+      else seen := seen.push x
+    guard (found && seen.size + 1 == args.size &&
+      (List.range seen.size).all (fun j => seen.contains (mkBVar j)))
+    let l ← (emit (next.lower lhs) ctx).toOption
+    let r ← (emit (next.lower rhs) ctx).toOption
+    lines := lines.push ("\"" ++ l ++ " = " ++ r ++ "\"")
+  let decl := s!"fun bridge_tree_op{i} :: \"" ++ String.intercalate " \\<Rightarrow> " kinds.toList ++
+    "\" where\n  " ++ String.intercalate "\n| " lines.toList ++ "\n"
+  return {next with declarations := ds.declarations ++ decl}
 
 -- Only unfold definitions in this input. Never delta-reduce library primitives
 -- or interpret an opaque declaration by consulting executable code.
@@ -2910,6 +3020,27 @@ private def tagObligation? (env : Environment) (input : Expr) : Option Expr := d
   guard (!term.hasFVar && (Kernel.check env {} term).toOption == some (mkSort .zero))
   return term
 
+private def treeInduction? (prop : String) : Option String := do
+  guard (prop.contains "(bridge_tree_op" && !prop.contains "BridgeC")
+  let head := "(\\<forall>"
+  let mut body := prop
+  let mut target := ""
+  let mut others := #[]
+  let mut script := "proof (intro allI)\n"
+  while body.startsWith head do
+    let some decl := ((body.drop head.length).toString.splitOn ". ").head? | none
+    let [name, kind] := decl.splitOn "::" | none
+    guard (kind == "nat" || kind.startsWith "bridge_data" || kind.endsWith " set")
+    script := script ++ s!"  fix {name} :: \"{kind}\"\n"
+    if target.isEmpty && kind.startsWith "bridge_data" then
+      target := name
+    else if !kind.endsWith " set" then
+      others := others.push name
+    body := ((body.drop (head.length + decl.length + 2)).dropEnd 1).toString
+  guard (!target.isEmpty)
+  let arb := if others.isEmpty then "" else " arbitrary: " ++ String.intercalate " " others.toList
+  return script ++ s!"  show \"{body}\"\n    by (induction {target}{arb}; auto split: if_splits; presburger)\nqed"
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -2919,6 +3050,27 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     if let some ext := ds.extend env n then
       IO.println s!"DATA {n} bridge_data{ds.count}"
       ds := ext
+  for n in names.mergeSort Name.lt do
+    if let some ext := ds.addTree env n then ds := ext
+  if !ds.phantom.isEmpty then
+    -- Equation theorems are lazy. Request them only for functions that
+    -- recurse on an accepted tree. Keep the original source inventory.
+    for n in names do
+      let some (.defnInfo d) := env.constants.map₂.find? n | continue
+      unless d.levelParams.isEmpty && d.type.isForall &&
+          d.type.bindingDomain! == mkSort (.succ .zero) do continue
+      if (d.value.find? fun x => match x.constName? with
+          | some (.str k "brecOn") => (ds.phantom.find? k).isSome
+          | _ => false).isSome then
+        try
+          discard <| Meta.MetaM.run' (Meta.getEqnsFor? n)
+        catch _ => pure ()
+    let eqEnv ← getEnv
+    for _ in [:2] do
+      for n in names.mergeSort Name.lt do
+        if let some ext := ds.addTreeOp eqEnv n then
+          IO.println s!"TREE {n}"
+          ds := ext
   out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
     let some info := env.find? n | continue
@@ -2987,7 +3139,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let rules? := if !original.isOk || counts || portable || native?.isSome then none else steps value
+    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "(bridge_tree_op" then none else steps value
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
@@ -2995,7 +3147,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else rules
         String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if prop.contains "::'key set" then
+        if let some script := treeInduction? prop then script
+        else if prop.contains "(bridge_tree_op" then "  by auto"
+        else if prop.contains "::'key set" then
           "  by blast"
         else if prop.contains "(rec_nat " && prop.contains " - Suc j" then
           "  proof -\n    have d: \"i < (n::nat) \\<Longrightarrow> n-i = Suc (n-Suc i)\" for i n by presburger\n    show ?thesis by (intro allI impI; (subst d, assumption)?; simp)\n  qed"

@@ -90,6 +90,14 @@ jobs:
           diff -u sample/TimeChecks.thy build/tchecks/Replay.thy
           echo 'session TimeChecks = HOL + theories Replay' > build/tchecks/ROOT
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/tchecks
+      - name: Reprove four System F substitution and shift lemmas
+        run: |
+          mkdir -p build/tree
+          printf '65,129,193,199' > build/tree/lines
+          lean --run Bridge.lean --survey upstream/tests/elab_bench/cbv_system_f.lean build/tree/Replay.thy build/tree/lines
+          diff -u sample/TreeChecks.thy build/tree/Replay.thy
+          echo 'session TreeTest = HOL + theories Replay' > build/tree/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/tree
       - name: Check type selection branches
         run: |
           mkdir -p build/typecases
