@@ -629,6 +629,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.val 3 then return ← emit e.appArg! ctx
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
+    if e.isAppOfArity ``Nonempty 1 || e.isAppOfArity ``Option.choice 1 then
+      let some (domain,t) := carrier? e.appArg! | throw "unsupported choice carrier"
+      let empty := "(" ++ domain ++ " = {})"
+      if fn == ``Nonempty then return s!"(\\<not> {empty})"
+      return s!"(if {empty} then None else Some (SOME v::{t}. v \\<in> {domain}))"
     if e.isAppOfArity ``Nat.ctorIdx 1 then
       return s!"(if {← emit e.appArg! ctx} = 0 then (0::nat) else 1)"
     if e.isAppOfArity ``Bool.ctorIdx 1 then
@@ -926,6 +931,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Inhabited.default then
         if let .fvar ⟨.str (.num .anonymous i) "defaultValue"⟩ := y then
           return s!"fallback{i}"
+      if fn == ``Inhabited.default && x.isAppOfArity ``Option 1 && y.isAppOfArity `instInhabitedOption 1 then
+        let (t,_) ← domainGuard (fun v c => emit v c) x.appArg! "unused" ctx
+        return s!"(None::{t} option)"
       if fn == ``Inhabited.default && x.isConstOf ``Nat && y.isConstOf ``instInhabitedNat then
         return "(0::nat)"
       if fn == ``Inhabited.default && x.isConstOf ``Char && y.isConstOf ``Char.instInhabited then
@@ -967,6 +975,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let l ← emit a ctx
         return s!"(if {l} = [] then {← emit b ctx} else {op} {l})"
       if fn == ``Option.get then return s!"(the {← emit a ctx})"
+      if fn == ``Option.guard then
+        let test ← emit (mkApp a b).headBeta ctx
+        return s!"(if {test} then Some {← emit b ctx} else None)"
       if fn == ``Option.or then
         let o' ← emit a ctx
         return s!"(if {o'} = None then {← emit b ctx} else {o'})"
@@ -1170,6 +1181,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if fn == k && ((t.isConstOf ``Nat && p.isConstOf natInst) ||
             (t.isConstOf ``Int && p.isConstOf intInst)) then
           return s!"({op} {← emit a ctx} {← emit b ctx})"
+        if fn == k && t.isAppOfArity ``Option 1 &&
+            p.isAppOfArity (if k == ``Max.max then ``Option.instMax else ``Option.instMin) 2 &&
+            ((t.appArg!.isConstOf ``Nat && p.appArg!.isConstOf natInst) ||
+             (t.appArg!.isConstOf ``Int && p.appArg!.isConstOf intInst)) then
+          let l ← emit a ctx
+          let r ← emit b ctx
+          let both := s!"Some ({op} (the {l}) (the {r}))"
+          if k == ``Min.min then return s!"(if {l} = None \\<or> {r} = None then None else {both})"
+          return s!"(if {l} = None then {r} else if {r} = None then {l} else {both})"
       if fn == ``cond then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
       if fn == ``Prod.mk then return s!"({← emit a ctx}, {← emit b ctx})"
       if fn == ``bne then
@@ -1178,6 +1198,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``BEq.beq then
         if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := p then
           return s!"(cmp{i} {← emit a ctx} {← emit b ctx})"
+        if p.isAppOfArity ``instBEqOption 2 then
+          if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := p.appArg! then
+            let l ← emit a ctx
+            let r ← emit b ctx
+            return s!"(if {l} = None then {r} = None else if {r} = None then False else cmp{i} (the {l}) (the {r}))"
         if p.isAppOfArity ``List.instBEq 2 then
           if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := p.appArg! then
             return s!"(list_all2 cmp{i} {← emit a ctx} {← emit b ctx})"
@@ -1585,7 +1610,11 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``Eq.mp 4 || e.isAppOfArity ``Eq.mpr 4 then
       guard (e.getAppFn.constLevels! == [.zero])
       let rule := if e.isAppOf ``Eq.mp then "rule iffD1" else "rule iffD2"
-      return rule :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
+      -- A congruence rewrite can simplify the transported reflexive
+      -- equivalence to True before the final introduction step.
+      let finalSteps ← steps e.appArg!
+      let last := if e.appArg!.isAppOfArity ``Iff.rfl 1 then ["rule refl | rule TrueI"] else finalSteps
+      return rule :: ((← steps e.appFn!.appArg!) ++ last)
     if e.isAppOfArity ``And.left 3 && !e.appArg!.isBVar then
       return "rule conjunct1" :: (← steps e.appArg!)
     if e.isAppOfArity ``And.right 3 && !e.appArg!.isBVar then
@@ -2345,6 +2374,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           -- Simplify set, append and map operations before searching over
           -- the quantified carrier assumptions of polymorphic list functions.
           "  by (auto)"
+        else if prop.contains "else f z = undefined" && prop.contains "None" then
+          "  by ((auto split: if_splits; fail) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
         else if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
