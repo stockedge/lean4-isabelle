@@ -1827,6 +1827,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
+    let proof := if rules?.isNone && proof.startsWith "  by " && prop.contains "(lists " &&
+        prop.contains "(map " && (prop.contains "(foldl " || prop.contains "(foldr ") then
+        "  by ((intro allI impI; simp add: bridge_folds; fail) | (" ++ (proof.drop 5).toString ++ "))"
+      else proof
     -- Move carrier hypotheses back into the induction predicate so that
     -- simplification can use membership of both the head and the tail.
     let proof := Id.run do
@@ -1891,6 +1895,37 @@ lemma bridge_append_acc [simp]:
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
+  if out.contains "simp add: bridge_folds" then
+    let equations := r#"lemma bridge_foldr_guard:
+  assumes "xs \<in> lists A" "z \<in> B" "\<And>x y. x \<in> A \<Longrightarrow> y \<in> B \<Longrightarrow> f x y \<in> B"
+  shows "foldr (\<lambda>x. if x \<in> A then (\<lambda>y. if y \<in> B then f x y else undefined) else undefined) xs z = foldr f xs z"
+proof -
+  have closed: "ts \<in> lists A \<Longrightarrow> foldr f ts z \<in> B" for ts
+    by (induction ts) (auto intro: assms)
+  show ?thesis using assms(1) by (induction xs) (auto simp: closed)
+qed
+lemma bridge_foldl_guard:
+  assumes "xs \<in> lists A" "z \<in> B" "\<And>x y. x \<in> A \<Longrightarrow> y \<in> B \<Longrightarrow> f y x \<in> B"
+  shows "foldl (\<lambda>y. if y \<in> B then (\<lambda>x. if x \<in> A then f y x else undefined) else undefined) z xs = foldl f z xs"
+  using assms(1,2) by (induction xs arbitrary: z) (auto intro: assms(3))
+lemma bridge_foldr_map: "foldr (\<lambda>x y. f x # y) xs z = map f xs @ z"
+  by (induction xs) auto
+lemma bridge_foldr_filter: "foldr (\<lambda>x y. if p x then f x # y else y) xs z = map f (filter p xs) @ z"
+  by (induction xs) auto
+lemma bridge_foldl_map: "foldl (\<lambda>y x. f x # y) z xs = rev (map f xs) @ z"
+  by (induction xs arbitrary: z) auto
+lemma bridge_foldr_concat: "foldr (\<lambda>x y. f x @ y) xs z = concat (map f xs) @ z"
+  by (induction xs) auto
+lemma bridge_foldl_concat: "foldl (\<lambda>y x. y @ f x) z xs = z @ concat (map f xs)"
+  by (induction xs arbitrary: z) auto
+lemma bridge_foldr_rev: "foldr (\<lambda>x y. y @ f x) xs z = z @ concat (rev (map f xs))"
+  by (induction xs) auto
+lemma bridge_foldl_rev: "foldl (\<lambda>y x. f x @ y) z xs = concat (rev (map f xs)) @ z"
+  by (induction xs arbitrary: z) auto
+lemmas bridge_folds = bridge_foldr_guard bridge_foldl_guard bridge_foldr_map bridge_foldr_filter
+  bridge_foldl_map bridge_foldr_concat bridge_foldl_concat bridge_foldr_rev bridge_foldl_rev
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "simp only: bridge_map_id" then
     let equations := r#"lemma bridge_map_id [simp]:
   "xs \<in> lists A \<Longrightarrow> map (\<lambda>x. if x \<in> A then x else undefined) xs = xs"
