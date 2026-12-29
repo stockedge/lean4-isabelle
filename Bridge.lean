@@ -741,6 +741,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if t.isSort && !body.hasLooseBVar 0 then
           let seq ← sliceView e.appArg! (fun x => emit x ctx) true
           return s!"(replicate (length {seq}) {← emit body (none :: ctx)})"
+    if let [t,op] := e.getAppArgs.toList then
+      for (cls,pred) in [(``Std.Associative,"bridge_assoc"), (``Std.Commutative,"bridge_comm"),
+          (``Std.IdempotentOp,"bridge_idem")] do
+        if fn == cls then
+          let some (domain,_) := carrier? t | throw "unsupported algebra carrier"
+          return s!"({pred} {domain} {← emit op ctx})"
+    if e.isAppOfArity ``Std.LawfulIdentity 3 then
+      let some (domain,_) := carrier? e.getAppArgs[0]! | throw "unsupported identity carrier"
+      return s!"(bridge_unit {domain} {← emit e.appFn!.appArg! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Std.LawfulOrderLT 3 ||
         (e.getAppNumArgs == 2 && [``Std.IsPreorder,``Std.IsPartialOrder,``Std.IsLinearPreorder,``Std.IsLinearOrder].contains fn) then
       return ← orderLaw e (fun v c => emit v c) ctx
@@ -2075,6 +2084,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if counts then
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
+        else if prop.contains "(bridge_assoc " || prop.contains "(bridge_comm " ||
+            prop.contains "(bridge_idem " || prop.contains "(bridge_unit " then
+          "  by (intro allI impI; (frule bridge_swap, assumption)?; (frule bridge_contract, assumption)?; simp add: bridge_laws)"
         else if prop.contains "ordLE" || prop.contains "ordLT" then
           "  by (intro allI impI; metis)"
         else if prop.contains "(bridge_powmod " then
@@ -2210,6 +2222,26 @@ lemma bridge_append_acc [simp]:
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
+  if ["(bridge_assoc ", "(bridge_comm ", "(bridge_idem ", "(bridge_unit "].any (fun op => out.contains op) then
+    let laws := r#"definition bridge_assoc where
+  "bridge_assoc A f = (\<forall>x\<in>A. \<forall>y\<in>A. \<forall>z\<in>A. f (f x y) z = f x (f y z))"
+definition bridge_comm where
+  "bridge_comm A f = (\<forall>x\<in>A. \<forall>y\<in>A. f x y = f y x)"
+definition bridge_idem where
+  "bridge_idem A f = (\<forall>x\<in>A. f x x = x)"
+definition bridge_unit where
+  "bridge_unit A f e = (\<forall>x\<in>A. f e x = x \<and> f x e = x)"
+lemma bridge_swap:
+  "bridge_assoc A f \<Longrightarrow> bridge_comm A f \<Longrightarrow>
+   \<forall>x\<in>A. \<forall>y\<in>A. \<forall>z\<in>A. f x (f y z) = f y (f x z)"
+  unfolding bridge_assoc_def bridge_comm_def by metis
+lemma bridge_contract:
+  "bridge_assoc A f \<Longrightarrow> bridge_idem A f \<Longrightarrow>
+   \<forall>x\<in>A. \<forall>y\<in>A. f x (f x y) = f x y"
+  unfolding bridge_assoc_def bridge_idem_def by metis
+lemmas bridge_laws = bridge_assoc_def bridge_comm_def bridge_idem_def bridge_unit_def
+"#
+    out := out.replace "lemma l0:" (laws ++ "lemma l0:")
   if out.contains "(bridge_powmod " then
     let equations := r#"definition bridge_powmod :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
   "bridge_powmod b e m = b ^ e mod m"

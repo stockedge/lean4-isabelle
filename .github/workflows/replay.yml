@@ -87,6 +87,11 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay algebraic laws on guarded carriers
+        run: |
+          node survey.mjs upstream /grind_ac_1.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_ac_1.lean');eq(r.status,'batch-checked');eq(r.sources.length,14);eq(r.mapping.length,14)"
+          diff -u sample/Survey940.thy build/survey/Survey940.thy
       - name: Replay inherited and abstract orders
         run: |
           node survey.mjs upstream /grind_11745
@@ -152,6 +157,7 @@ jobs:
             build/range-results.jsonl
             build/survey/Survey1693*.thy
             build/orders/Replay.thy
+            build/survey/Survey940.thy
             build/survey/Survey872.thy
             build/survey/Survey873.thy
             build/survey/Survey1268.thy
