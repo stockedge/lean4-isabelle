@@ -1788,6 +1788,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp; fail) | auto)"
         else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
           "  by ((intro allI impI; (rule bridge_filter_le | rule bridge_filter_lt); auto; fail) | auto)"
+        else if prop.contains "(lists " && ["(hd ", "(last ", "(tl ", " ! ", " := "].any (fun op => prop.contains op) then
+          "  by (auto simp: hd_map last_map map_tl hd_rev last_rev hd_conv_nth last_conv_nth nth_tl nth_butlast nth_append list_update_append split: if_splits; (linarith | presburger)?)"
         else if prop.contains "(lists A" && prop.contains "else undefined" &&
             (prop.contains "(map " || prop.contains "(foldr ") then
           "  by ((intro allI impI; (rule ext)?; simp only: bridge_map_id bridge_filter_some bridge_fold_cons cong: if_cong; fail) | auto intro!: ext)"
@@ -1864,6 +1866,11 @@ lemma bridge_append_acc [simp]:
   by (induction xs) auto
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "nth_butlast nth_append" then
+    let indexLaw := r#"lemma bridge_last_index [simp]: "length xs - Suc 0 < length xs \<longleftrightarrow> xs \<noteq> []"
+  by (cases xs) auto
+"#
+    out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
   if out.contains "simp only: bridge_map_id" then
     let equations := r#"lemma bridge_map_id [simp]:
   "xs \<in> lists A \<Longrightarrow> map (\<lambda>x. if x \<in> A then x else undefined) xs = xs"
