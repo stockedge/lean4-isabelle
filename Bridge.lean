@@ -2345,8 +2345,9 @@ def DataEnv.addTreeOp (ds : DataEnv) (env : Environment) (n : Name) : Option Dat
   while t.isForall do
     let a := t.bindingDomain!
     if !a.isConstOf ``Nat then
-      let k ← a.getAppFn.constName?
-      guard (a == mkApp (mkConst k) tag && (ds.phantom.find? k).isSome &&
+      let elem := if a.isAppOfArity ``List 1 then a.appArg! else a
+      let k ← elem.getAppFn.constName?
+      guard (elem == mkApp (mkConst k) tag && (ds.phantom.find? k).isSome &&
         (owner == .anonymous || owner == k))
       owner := k
     kinds := kinds.push (← (ty (ds.lower a)).toOption)
@@ -2391,7 +2392,15 @@ def DataEnv.addTreeOp (ds : DataEnv) (env : Environment) (n : Name) : Option Dat
     guard (found && seen.size + 1 == args.size &&
       (List.range seen.size).all (fun j => seen.contains (mkBVar j)))
     let l ← (emit (next.lower lhs) ctx).toOption
-    let r ← (emit (next.lower rhs) ctx).toOption
+    -- Expand local wrappers around List.map before erasing tree parameters.
+    let expanded := rhs.replace fun app => do
+      let some name := app.getAppFn.constName? | none
+      let some (.defnInfo wrapper) := env.constants.map₂.find? name | none
+      guard (wrapper.safety == .safe && wrapper.levelParams.isEmpty && name != n)
+      let body := (mkAppN wrapper.value app.getAppArgs).headBeta
+      guard (body.isAppOfArity ``List.map 4)
+      return body
+    let r ← (emit (next.lower expanded) ctx).toOption
     lines := lines.push ("\"" ++ l ++ " = " ++ r ++ "\"")
   let decl := s!"fun bridge_tree_op{i} :: \"" ++ String.intercalate " \\<Rightarrow> " kinds.toList ++
     "\" where\n  " ++ String.intercalate "\n| " lines.toList ++ "\n"
@@ -2654,6 +2663,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
         guard (fields.size == c.numParams + c.numFields)
         return (mkAppN fields[c.numParams + i]! e.getAppArgs).headBeta
       let .const n levels := e.getAppFn | none
+      if (ds.phantom.find? n).isSome then failure
       -- A proposition with precisely the constructor (p : Prop) → p → C p
       -- is logically equivalent to its parameter. Check the entire shape,
       -- including the result, before removing the wrapper.
@@ -3023,7 +3033,8 @@ private def tagObligation? (env : Environment) (input : Expr) : Option Expr := d
 -- Keep each proof self-contained when the survey bisects a failing theory.
 -- Signatures suggest candidate laws only. HOL must prove each one locally.
 private def treeLaws (ds : DataEnv) (prop : String) (trees : Nat) : String × String := Id.run do
-  if trees < 2 then return ("", "")
+  let mapped := prop.contains "(map (bridge_tree_op"
+  if trees < 2 && !mapped then return ("", "")
   let mut shift := ""
   let mut subst := ""
   for i in [:ds.functions] do
@@ -3032,14 +3043,18 @@ private def treeLaws (ds : DataEnv) (prop : String) (trees : Nat) : String × St
     let some line := (ds.declarations.splitOn "\n").find? (·.startsWith ("fun " ++ op ++ " :: \"nat ")) | continue
     match (line.splitOn "\\<Rightarrow>").length with
     | 3 => shift := op
-    | 4 => subst := op
+    | 4 => if !line.contains " list)" then subst := op
     | _ => pure ()
-  if shift.isEmpty || subst.isEmpty || (prop.splitOn ("(" ++ shift ++ " ")).length < 4 && trees < 3 then
+  if shift.isEmpty || (!mapped && (subst.isEmpty || ((prop.splitOn ("(" ++ shift ++ " ")).length < 4 && trees < 3))) then
     return ("", "")
   let comm := s!"  have comm: \"d \\<le> n \\<Longrightarrow> {shift} d ({shift} n t) = {shift} (Suc n) ({shift} d t)\" for d n t\n    by (induction t arbitrary: n d; auto split: if_splits; presburger)\n"
-  if trees == 2 then return (comm, "simp: comm ")
+  if mapped && subst.isEmpty then return (comm, "simp: comm ")
+  if !mapped && trees == 2 then return (comm, "simp: comm ")
   let lift := s!"  have lift_sub: \"{subst} (Suc n) ({shift} d t) ({shift} d u) = {shift} d ({subst} n t u)\" if \"d \\<le> n\" for n d t u\n    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)\n"
   let cancel := s!"  have cancel_sub: \"{subst} n ({shift} n t) u = t\" for n t u\n    by (induction t arbitrary: n u; auto split: if_splits; presburger)\n"
+  if mapped then
+    let maps := s!"  have maps: \"{shift} 0 \\<circ> {shift} n = {shift} (Suc n) \\<circ> {shift} 0\" for n by (auto simp: fun_eq_iff comm)\n"
+    return (comm ++ cancel ++ maps, "simp: cancel_sub maps nth_Cons' ")
   return (comm ++ lift ++ cancel, "simp: comm lift_sub cancel_sub ")
 
 private def treeInduction? (ds : DataEnv) (prop : String) : Option String := do
@@ -3053,7 +3068,8 @@ private def treeInduction? (ds : DataEnv) (prop : String) : Option String := do
   while body.startsWith head do
     let some decl := ((body.drop head.length).toString.splitOn ". ").head? | none
     let [name, kind] := decl.splitOn "::" | none
-    guard (kind == "nat" || kind.startsWith "bridge_data" || kind.endsWith " set")
+    guard (kind == "nat" || kind.startsWith "bridge_data" || kind.endsWith " set" ||
+      (kind.startsWith "(bridge_data" && kind.endsWith " list)"))
     script := script ++ s!"  fix {name} :: \"{kind}\"\n"
     if kind.startsWith "bridge_data" then trees := trees + 1
     if target.isEmpty && kind.startsWith "bridge_data" then
@@ -3061,6 +3077,12 @@ private def treeInduction? (ds : DataEnv) (prop : String) : Option String := do
     else if !kind.endsWith " set" then
       others := others.push name
     body := ((body.drop (head.length + decl.length + 2)).dropEnd 1).toString
+  if prop.contains "(bridge_data" && prop.contains " list)" then
+    if target.isEmpty && (prop.splitOn "(map (bridge_tree_op").length >= 5 then
+      let (laws, _) := treeLaws ds prop trees
+      guard (!laws.isEmpty)
+      return "proof -\n" ++ laws ++ "  show ?thesis by (auto simp: comm)\nqed"
+    guard (trees >= 2 && prop.contains " # " && !prop.contains "BridgeC")
   guard (!target.isEmpty && (!prop.contains "BridgeC" || (prop.splitOn "(bridge_tree_op").length >= 5))
   let (laws, simpArgs) := treeLaws ds prop trees
   let arb := if others.isEmpty then "" else " arbitrary: " ++ String.intercalate " " others.toList
@@ -3172,7 +3194,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else rules
         String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if let some script := treeInduction? ds prop then script
+        if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
+          "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
+        else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
         else if prop.contains "::'key set" then
           "  by blast"
