@@ -1788,6 +1788,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp; fail) | auto)"
         else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
           "  by ((intro allI impI; (rule bridge_filter_le | rule bridge_filter_lt); auto; fail) | auto)"
+        else if (prop.contains "(last (" && prop.contains " @ " && !prop.contains " ! ") ||
+            prop.contains "set ([]::" then
+          "  by auto"
         else if prop.contains "(lists " && ["(hd ", "(last ", "(tl ", " ! ", " := "].any (fun op => prop.contains op) then
           "  by (auto simp: hd_map last_map map_tl hd_rev last_rev hd_conv_nth last_conv_nth nth_tl nth_butlast nth_append list_update_append split: if_splits; (linarith | presburger)?)"
         else if prop.contains "(lists A" && prop.contains "else undefined" &&
