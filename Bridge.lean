@@ -4,6 +4,36 @@ import Lean.AutoDecl
 open Lean
 
 namespace Bridge
+-- Exact nanoseconds per fixed-length unit. Calendar months and years
+-- have no fixed scale and are deliberately excluded.
+def timeScales : List (Name × Nat) :=
+  [(`Std.Time.Nanosecond,1), (`Std.Time.Millisecond,1000000),
+   (`Std.Time.Second,1000000000), (`Std.Time.Minute,60000000000),
+   (`Std.Time.Hour,3600000000000), (`Std.Time.Day,86400000000000),
+   (`Std.Time.Week,604800000000000)]
+
+def timeOffset? (t : Expr) : Option (Name × Nat) :=
+  timeScales.find? fun (n,_) => t.isConstOf (.str n "Offset")
+
+def timeBinary (add : Bool) (l r out inst : Expr) (x y : String) : Except String String := do
+  let some (left,s) := timeOffset? l | throw "unknown left unit"
+  let some (_,t) := timeOffset? r | throw "unknown right unit"
+  let some (_,u) := timeOffset? out | throw "unknown result unit"
+  unless u == min s t && s % u == 0 && t % u == 0 do throw "inexact time conversion"
+  let op := if add then "Add" else "Sub"
+  if s == t then
+    unless inst.isAppOfArity (if add then ``instHAdd else ``instHSub) 2 &&
+        inst.appArg!.isConstOf (.str left ("inst" ++ op ++ "Offset")) do throw "custom offset operation"
+  else
+    -- The 42 heterogeneous instances for the seven standard units.
+    -- Their Lean types determine the two operands and the result scale.
+    let base := "instH" ++ op ++ "OffsetOffset"
+    unless (List.range 42).any (fun i =>
+        inst.isConstOf (.str `Std.Time (if i == 0 then base else base ++ "_" ++ toString i))) do
+      throw "custom mixed-unit operation"
+  let sign := if add then "+" else "-"
+  return s!"(({x} * {s/u}) {sign} ({y} * {t/u}))"
+
 partial def ty (e : Expr) : Except String String := do
   if let .fvar ⟨.str (.num .anonymous arity) "finFiber"⟩ := e.getAppFn then
     if e.getAppNumArgs == arity then return "'fiber"
@@ -19,6 +49,7 @@ partial def ty (e : Expr) : Except String String := do
   if e == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
+  if (timeOffset? e).isSome then return "int"
   if e.isConstOf ``Rat then return "rat"
   if e.isConstOf ``Bool then return "bool"
   if e.isAppOfArity ``List 1 || e.isAppOfArity ``Array 1 then return s!"({← ty e.appArg!} list)"
@@ -1091,6 +1122,45 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if [`Std.HashMap,`Std.HashSet,`Std.DHashMap].contains owner &&
           ["contains","get?","get!","getD"].contains op then
         return ← hashObservation owner op e (fun x => emit x ctx)
+    if let [t,n,d] := e.getAppArgs.toList then
+      if let some (unit,_) := timeOffset? t then
+        if fn == ``OfNat.ofNat && d.isAppOfArity (.str unit "instOfNatOffset") 1 then
+          if let some k := n.rawNatLit? then return s!"({k}::int)"
+        if fn == ``Neg.neg && n.isConstOf (.str unit "instNegOffset") then
+          return s!"(- {← emit d ctx})"
+    if fn == ``HAdd.hAdd || fn == ``HSub.hSub then
+      if let [l,r,out,d,x,y] := e.getAppArgs.toList then
+        if (timeOffset? out).isSome then
+          return ← timeBinary (fn == ``HAdd.hAdd) l r out d (← emit x ctx) (← emit y ctx)
+    if e.isAppOfArity `Std.Time.Internal.UnitVal.toInt 2 then return ← emit e.appArg! ctx
+    if let .str (.str unit "Offset") op := fn then
+      if e.getAppNumArgs == 1 && timeScales.any (fun p => p.1 == unit) then
+        if op == "ofInt" then return ← emit e.appArg! ctx
+        if op == "ofNat" then return s!"(int {← emit e.appArg! ctx})"
+    if e.isAppOfArity `Std.Time.Internal.Bounded.LE.toFin 4 ||
+        e.isAppOfArity `Std.Time.Internal.Bounded.LE.toNat 3 ||
+        e.isAppOfArity `Std.Time.Internal.Bounded.LE.toInt 3 then
+      let a := e.getAppArgs
+      let v := a[2]!
+      if v.isAppOfArity `Std.Time.Second.Ordinal.ofInt 3 then
+        let x ← emit v.appFn!.appArg! ctx
+        if fn == `Std.Time.Internal.Bounded.LE.toInt then return x
+        return s!"(nat {x})"
+      if v.isAppOfArity ``OfNat.ofNat 3 then
+        let .str unit "Ordinal" := v.getAppArgs[0]!.getAppFn.constName?.getD .anonymous
+          | throw "unknown ordinal"
+        unless (timeScales.take 6).any (fun p => p.1 == unit) || unit == `Std.Time.Week.OfYear do
+          throw "unsupported time ordinal"
+        unless v.appArg!.isAppOfArity (.str unit "instOfNatOrdinal") (if unit == `Std.Time.Second then 2 else 1) do
+          throw "custom ordinal literal"
+        let some k := v.appFn!.appArg!.rawNatLit? | throw "nonliteral ordinal"
+        let lo ← emit a[0]! ctx
+        -- Second.Ordinal true widens the carrier after the ordinary
+        -- modulo-60 literal conversion (Std.Time.Time.Unit.Second).
+        let hi ← if unit == `Std.Time.Second then pure "(59::int)" else emit a[1]! ctx
+        let wrapped := s!"((({k}::int) - {lo}) mod ({hi} - {lo} + 1) + {lo})"
+        if fn == `Std.Time.Internal.Bounded.LE.toInt then return wrapped
+        return s!"(nat {wrapped})"
     if e.isAppOfArity ``String.map 2 then
       return s!"(map {← emit e.appFn!.appArg! ctx} {← emit e.appArg! ctx})"
     if e.isAppOfArity ``Rat.ceil 1 then return s!"(ceiling {← emit e.appArg! ctx})"

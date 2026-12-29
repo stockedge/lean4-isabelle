@@ -79,6 +79,17 @@ jobs:
           node survey.mjs upstream /grind_array_set_chain.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_array_set_chain.lean');eq(r.status,'batch-checked');eq(r.sources.length,5);eq(r.mapping.length,5)"
           diff -u sample/Survey954.thy build/survey/Survey954.thy
+      - name: Replay fixed time units and ordinal boundaries
+        run: |
+          node survey.mjs upstream tests/elab/timeAPI.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/timeAPI.lean');eq(r.status,'batch-checked');eq(r.sources.length,175);eq(r.mapping.length,143);eq(r.programs.length,32);eq(r.rejected.length,0)"
+          diff -u sample/Survey2009.thy build/survey/Survey2009.thy
+          mkdir -p build/tchecks
+          printf '5,6,7,8' > build/tchecks/lines
+          lean --run Bridge.lean --survey TimeChecks.lean build/tchecks/Replay.thy build/tchecks/lines
+          diff -u sample/TimeChecks.thy build/tchecks/Replay.thy
+          echo 'session TimeChecks = HOL + theories Replay' > build/tchecks/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/tchecks
       - name: Replay finite index equations
         run: |
           node survey.mjs upstream tests/elab/grind_fin.lean
@@ -235,6 +246,8 @@ jobs:
             build/survey/Survey1268.thy
             build/survey/Survey1512.thy
             build/survey/Survey1837*.thy
+            build/survey/Survey2009*.thy
+            build/tchecks/Replay.thy
             build/survey/Survey559*.thy
             build/survey/Survey562*.thy
             build/survey/Survey1065*.thy
