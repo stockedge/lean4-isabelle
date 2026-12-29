@@ -5,6 +5,8 @@ open Lean
 
 namespace Bridge
 partial def ty (e : Expr) : Except String String := do
+  if e.isAppOfArity ``Sum 2 then
+    return s!"({← ty e.appFn!.appArg!} + {← ty e.appArg!})"
   if e.isAppOfArity ``Prod 2 then
     return s!"({← ty e.appFn!.appArg!} \\<times> {← ty e.appArg!})"
   if let .fvar ⟨.str (.num .anonymous i) "datatype"⟩ := e then return s!"bridge_data{i}"
@@ -90,7 +92,7 @@ def machineType? (e : Expr) := e.constName?.bind machineWidth?
 partial def guardedType (t : Expr) : Bool :=
   if (machineType? t).isSome || (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 ||
       t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then true
-  else if t.isAppOfArity ``Prod 2 then
+  else if t.isAppOfArity ``Prod 2 || t.isAppOfArity ``Sum 2 then
     guardedType t.appFn!.appArg! || guardedType t.appArg!
   else if t.isAppOfArity ``List 1 || t.isAppOfArity ``Array 1 || t.isAppOfArity ``Option 1 then
     guardedType t.appArg!
@@ -106,6 +108,15 @@ partial def guardedType (t : Expr) : Bool :=
 partial def domainGuard (render : Expr → List (Option String) → Except String String)
     (a : Expr) (x : String) (ctx : List (Option String)) (depth : Nat := 0) :
     Except String (String × Option String) := do
+  if a.isAppOfArity ``Sum 2 then
+    let z := s!"branch{ctx.length}_{depth}"
+    let (s,l) ← domainGuard render a.appFn!.appArg! z ctx (depth+1)
+    let (t,r) ← domainGuard render a.appArg! z ctx (depth+1)
+    let kind := s!"({s} + {t})"
+    if l.isNone && r.isNone then return (kind,none)
+    let left := l.getD "True"
+    let right := r.getD "True"
+    return (kind,some s!"(case {x} of Inl {z} => {left} | Inr {z} => {right})")
   if a.isAppOfArity ``Prod 2 then
     let (s,l) ← domainGuard render a.appFn!.appArg! s!"(fst {x})" ctx (depth+1)
     let (t,r) ← domainGuard render a.appArg! s!"(snd {x})" ctx (depth+1)
@@ -542,6 +553,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let .fvar ⟨.str (.num .anonymous i) "propParam"⟩ := e then return s!"x{i}"
     if let .app (.fvar ⟨.str (.num .anonymous i) "proofList"⟩) _ := e then
       return s!"choice{i}"
+    if let .fvar ⟨.str (.num (.num .anonymous i) count) "ctorIndex"⟩ := e.getAppFn then
+      let args := e.getAppArgs
+      unless args.size == count + 1 do throw "missing constructor index argument"
+      let mut alts := #[]
+      for j in [:args.size - 1] do
+        let .lit (.natVal arity) := args[j]! | throw "invalid constructor index metadata"
+        let slots := String.join (List.replicate arity " _")
+        alts := alts.push s!"BridgeC{i}_{j}{slots} => ({j}::nat)"
+      return "(case " ++ (← emit args.back! ctx) ++ " of " ++ String.intercalate " | " alts.toList ++ ")"
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
       unless e.getAppNumArgs == 1 do throw "invalid projection"
       return s!"(bridge_field{i}_{j} {← emit e.appArg! ctx})"
@@ -609,6 +629,20 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.val 3 then return ← emit e.appArg! ctx
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
+    if e.isAppOfArity ``Nat.ctorIdx 1 then
+      return s!"(if {← emit e.appArg! ctx} = 0 then (0::nat) else 1)"
+    if e.isAppOfArity ``Bool.ctorIdx 1 then
+      return s!"(if {← emit e.appArg! ctx} then (1::nat) else 0)"
+    if e.isAppOfArity ``List.ctorIdx 2 || e.isAppOfArity ``Option.ctorIdx 2 then
+      let empty := if fn == ``List.ctorIdx then "[]" else "None"
+      return s!"(if {← emit e.appArg! ctx} = {empty} then (0::nat) else 1)"
+    if e.isAppOfArity ``Sum.ctorIdx 3 then
+      return s!"(case {← emit e.appArg! ctx} of Inl _ => (0::nat) | Inr _ => 1)"
+    if e.isAppOfArity ``Sum.inl 3 || e.isAppOfArity ``Sum.inr 3 then
+      let tag := if fn == ``Sum.inl then "Inl" else "Inr"
+      let sum := mkApp2 (mkConst ``Sum) e.getAppArgs[0]! e.getAppArgs[1]!
+      let (t,_) ← domainGuard (fun v c => emit v c) sum "unused" ctx
+      return s!"({tag} {← emit e.appArg! ctx} :: {t})"
 
     -- In Lean's below table .1 selects a result and .2 skips one entry.
     -- Never interpret arbitrary projections or the table itself as a result.
@@ -1290,6 +1324,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``BitVec.toInt then return signedBits (← emit w ctx) (← emit x ctx)
       if fn == ``BitVec.ofInt then return bitsOfInt (← emit w ctx) (← emit x ctx)
       if fn == ``BitVec.msb then return s!"(2 * {← emit x ctx} \\<ge> (2 ^ {← emit w ctx}::nat))"
+      if fn == ``Nat.hasNotBit then return s!"(\\<not> {bitAt (← emit w ctx) (← emit x ctx)})"
       if fn == ``Nat.testBit then return bitAt (← emit w ctx) (← emit x ctx)
       if fn == ``BitVec.ofNat then return s!"({← emit x ctx} mod (2 ^ {← emit w ctx}))"
     if let [t,u,v,inst,a,b] := as then
@@ -1591,6 +1626,32 @@ def DataEnv.lower (ds : DataEnv) (e : Expr) : Expr :=
       term := next
     return term
 
+-- Verify every branch on arbitrary fields before replacing a local
+-- constructor index with a HOL case expression. Never trust the suffix alone.
+private def indexMarker? (env : Environment) (d : InductiveVal) (key : Name) : Option Expr := do
+  let idx := mkCtorIdxName d.name
+  let some (.defnInfo defn) := env.find? idx | none
+  guard (defn.levelParams.isEmpty && defn.safety == .safe &&
+    defn.type == mkForall .anonymous .default (mkConst d.name) (mkConst ``Nat))
+  let mut marker := mkFVar ⟨.str (.num key d.ctors.length) "ctorIndex"⟩
+  for k in d.ctors do
+    let some (.ctorInfo c) := env.find? k | none
+    guard c.levelParams.isEmpty
+    let mut t := c.type
+    let mut fields := #[]
+    let mut obj := mkConst k
+    for j in [:c.numFields] do
+      let .forallE _ a b _ := t | none
+      fields := fields.push a
+      obj := mkApp obj (mkBVar (c.numFields - j - 1))
+      t := b
+    let close := fun body => fields.foldr (fun a b => mkLambda .anonymous .default a b) body
+    let lhs := close (mkApp (mkConst idx) obj)
+    let rhs := close (mkRawNatLit c.cidx)
+    guard ((Kernel.isDefEq env {} lhs rhs).toOption == some true)
+    marker := mkApp marker (mkRawNatLit c.numFields)
+  return marker
+
 -- Only first-order, monomorphic datatypes with an inhabited base case.
 -- Never interpolate a user-supplied identifier into the target grammar.
 def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
@@ -1626,6 +1687,8 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
     cases := cases.push (s!"BridgeC{i}_{c.cidx}" ++ fields)
     symbols := symbols.insert k (mkFVar ⟨.str (.num key c.cidx) "ctor"⟩)
   guard base
+  if let some idx := indexMarker? env d key then
+    symbols := symbols.insert (mkCtorIdxName n) idx
   let line := s!"datatype bridge_data{i} = " ++ String.intercalate " | " cases.toList
   return ⟨symbols, ds.declarations ++ line ++ "\n", i+1⟩
 
