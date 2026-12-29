@@ -440,7 +440,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       | none =>
         if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
-            "  by (intro allI impI; (linarith | (simp add: algebra_simps; linarith?)))"
+            if (prop.splitOn "\\<or>").length > 5 then
+              "  by (intro allI impI; presburger)"
+            else
+              "  by (intro allI impI; (linarith | (simp add: algebra_simps; linarith?)))"
           else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""

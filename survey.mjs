@@ -85,6 +85,26 @@ function record(s,status){
     checked.length!==s.parts.length || s.r.rejected.length?'partial-checked':'batch-checked'
   report(s.r,final,{theory:s.original,mapping,parts:s.parts.map(({name,status,map})=>({name,status,map}))})
 }
+// Keep the original source order and partition even a single failed theory.
+// Every child needs a fresh successful build before any proof gets credit.
+function isolate(s){
+  const source=readFileSync(base+'/'+s.name+'.thy','utf8')
+  const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+  const header=blocks.shift()
+  const index=s.parts.findIndex(p=>p.name===s.name)
+  if(index<0 || blocks.length!==s.map.length) throw Error('invalid partition '+s.name)
+  const mid=Math.floor(blocks.length/2)
+  const children=[0,mid].map((start,i)=>{
+    const name=s.name+(i?'R':'L')
+    const end=i?blocks.length:mid
+    const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
+    if(prefix===header)throw Error('invalid header '+s.name)
+    writeFileSync(base+'/'+name+'.thy',prefix+blocks.slice(start,end).join('')+'end\n')
+    return {name,r:s.r,map:s.map.slice(start,end)}
+  })
+  s.parts.splice(index,1,...children)
+  for(const child of children)check([{...child,parts:s.parts,original:s.original}])
+}
 let attempt=0
 function check(group){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
@@ -106,6 +126,10 @@ function check(group){
         s.r.file==='tests/lake/tests/'+test+'/Solution.lean')
       const rejected=negative && readFileSync(base+'/'+s.name+'.thy','utf8').includes('lemma l0: "False"') &&
         log.split('\n').some(line=>line.includes('/'+s.name+'.thy') && line.includes('Failed to apply initial proof method (line 5 '))
+      if(!negative && s.map.length>1 && process.env.SCOPE==='arithmetic'){
+        isolate(s)
+        continue
+      }
       record(s,rejected?'expected-hol-rejection':'batch-unconfirmed')
     }
     if(failed.length && failed.length<group.length)check(group.filter(s=>!failed.includes(s)))
