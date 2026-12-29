@@ -432,6 +432,51 @@ def orderLaw (e : Expr) (render : Expr → List (Option String) → Except Strin
     laws := laws ++ [s!"({two}{le} oa ob \\<or> {le} ob oa))"]
   return "(" ++ String.intercalate " \\<and> " laws ++ ")"
 
+def natRangeSequence (shape : String) (r : Expr) (render : Expr → Except String String) : Except String String := do
+    let initial := ["Rio","Ric"].contains shape
+    let strict := ["Roo","Roc"].contains shape
+    let closed := ["Rcc","Roc","Ric"].contains shape
+    unless (closed || ["Rco","Rio","Roo"].contains shape) &&
+        r.isAppOfArity (.str (.str `Std shape) "mk") (if initial then 2 else 3) &&
+        r.getAppArgs[0]!.isConstOf ``Nat do throw "unsupported natural range"
+    let a ← if initial then pure "(0::nat)" else render r.appFn!.appArg!
+    let b ← render r.appArg!
+    let lo := if strict then s!"(Suc {a})" else a
+    let hi := if closed then s!"(Suc {b})" else b
+    return s!"(map (\\<lambda>ri::nat. {lo} + ri) (bridge_indices ({hi} - {lo})))"
+
+def idPure? (e : Expr) : Option Expr := do
+  guard (e.isAppOfArity ``Pure.pure 4)
+  let a := e.getAppArgs
+  guard (a[0]!.isConstOf ``Id && a[1]!.isAppOfArity ``Applicative.toPure 2 &&
+    a[1]!.appArg!.isAppOfArity ``Monad.toApplicative 2 && a[1]!.appArg!.appArg!.isConstOf `Id.instMonad)
+  return a[3]!
+
+def natForInShape (dict : Expr) : Except String String := do
+  unless dict.isAppOfArity `instForInOfForIn' 5 do throw "custom ForIn"
+  let d := dict.appArg!
+  let .str (.str (.str .anonymous "Std") shape) name := d.getAppFn.constName?.getD .anonymous
+    | throw "unsupported ForIn producer"
+  let le := ["Rcc","Rco","Roc","Ric"].contains shape
+  let lt := ["Rco","Roc","Roo","Rio"].contains shape
+  let least := ["Ric","Rio"].contains shape
+  let expected := "instForIn'InferInstanceMembershipOfLawfulUpwardEnumerable" ++
+    (if le then "OfLawfulUpwardEnumerableLE" else "") ++
+    (if lt then "OfLawfulUpwardEnumerableLT" else "") ++
+    (if least then "OfLawfulUpwardEnumerableLeast?" else "") ++ "OfMonadOfFiniteIteratorId"
+  unless name == expected && d.isApp && d.appFn!.getAppArgs.all (fun a =>
+      [`Nat,`Id,`Id.instMonad,`instLENat,`instLTNat,`Nat.decLe,`Nat.decLt,
+       `Std.PRange.instUpwardEnumerableNat,`Std.PRange.instLeast?Nat,
+       `Std.PRange.instLawfulUpwardEnumerableNat,`Std.PRange.instLawfulUpwardEnumerableLENat,
+       `Std.PRange.instLawfulUpwardEnumerableLTNat,`Std.PRange.instLawfulUpwardEnumerableLeast?Nat].any a.isConstOf) do
+    throw "nonstandard range enumeration"
+  return shape
+
+partial def stripLoopLets : Expr → Expr
+  | .mdata _ e => stripLoopLets e
+  | .letE _ _ v b _ => stripLoopLets (b.instantiate1 v)
+  | e => e
+
 partial def iterSequence (it inst : Expr) (render : Expr → Except String String) : Except String String := do
   let fn := it.getAppFn.constName?.getD .anonymous
   let args := inst.getAppArgs
@@ -458,12 +503,7 @@ partial def iterSequence (it inst : Expr) (render : Expr → Except String Strin
         (!strict || it.appFn!.appArg!.isConstOf `Std.PRange.instUpwardEnumerableNat) &&
         it.appArg!.isAppOfArity (.str (.str `Std shape) "mk") (if initial then 2 else 3) do
       throw "unsupported iterator bounds"
-    let r := it.appArg!
-    let a ← if initial then pure "(0::nat)" else render r.appFn!.appArg!
-    let b ← render r.appArg!
-    let lo := if strict then s!"(Suc {a})" else a
-    let hi := if closed then s!"(Suc {b})" else b
-    return s!"(map (\\<lambda>ri::nat. {lo} + ri) (bridge_indices ({hi} - {lo})))"
+    return ← natRangeSequence shape it.appArg! render
   if let .str (.str (.str .anonymous "Std") "Iter") op := fn then
     if op == "zip" && standard "Zip" && args.size == 8 && args[7]!.isConstOf `Id.instMonad &&
         it.getAppNumArgs == 8 && it.getAppArgs[4]! == args[3]! && it.getAppArgs[5]! == args[6]! then
@@ -918,6 +958,56 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Fin.castLT then return ← emit a ctx
       if fn == ``Fin.castLE || fn == ``Fin.cast then return ← emit b ctx
       if fn == ``Fin.subNat then return s!"({← emit a ctx} - {← emit m ctx})"
+    if e.isAppOfArity ``String.foldl 4 then
+      let a := e.getAppArgs
+      return s!"(foldl {← emit a[1]! ctx} {← emit a[2]! ctx} {← emit a[3]! ctx})"
+    if e.isAppOfArity ``String.toNat? 1 then
+      if let .lit (.strVal s) := e.appArg! then
+        if s.toList.all Char.isDigit then
+          let xs ← emit e.appArg! ctx
+          return s!"(if {xs} = [] then None else Some (foldl (\\<lambda>n c. n * 10 + (c - 48)) (0::nat) {xs}))"
+    if e.isAppOfArity ``Array.filter 5 then
+      let a := e.getAppArgs
+      return s!"(filter {← emit a[1]! ctx} (drop {← emit a[3]! ctx} (take {← emit a[4]! ctx} {← emit a[2]! ctx})))"
+    if e.isAppOfArity ``String.contains 7 then
+      let a := e.getAppArgs
+      let xs ← emit a[4]! ctx
+      let p := a[5]!
+      let search := a[6]!
+      if search.isAppOfArity `String.Slice.Pattern.ForwardSliceSearcher.instToForwardSearcher_1 1 &&
+          a[2]!.isConstOf `String.Slice.Pattern.ForwardSliceSearcher.instIteratorIdSearchStep &&
+          a[3]!.isConstOf `String.Slice.Pattern.ForwardSliceSearcher.instIteratorLoopIdSearchStep then
+        return s!"(bridge_contains {← emit p ctx} {xs})"
+      let std := fun (d : Expr) (name : Name) => d.isLambda && d.bindingBody!.isAppOfArity name 4 &&
+        d.bindingBody!.appArg!.isAppOfArity `String.Slice.Pattern.CharPred.instForwardPatternForallCharBool 1
+      unless std a[2]! `String.Slice.Pattern.ToForwardSearcher.DefaultForwardSearcher.instIteratorIdSearchStepOfForwardPattern &&
+          std a[3]! `String.Slice.Pattern.ToForwardSearcher.DefaultForwardSearcher.instIteratorLoopIdSearchStep do
+        throw "nonstandard string search"
+      if search.isAppOfArity `String.Slice.Pattern.Char.instToForwardSearcherCharDefaultForwardSearcherForallBoolBeq 1 then
+        return s!"({← emit p ctx} \\<in> set {xs})"
+      if search.isAppOfArity `String.Slice.Pattern.CharPred.instToForwardSearcherForallCharBoolDefaultForwardSearcher 1 then
+        let v := s!"x{ctx.length}"
+        let test ← emit (mkApp (p.liftLooseBVars 0 1) (mkBVar 0)).headBeta (some v :: ctx)
+        return s!"(\\<exists>{v}\\<in>set {xs}. {test})"
+    if let some x := idPure? e then return ← emit x ctx
+    if e.isAppOfArity ``Bind.bind 6 then
+      let args := e.getAppArgs
+      if args[0]!.isConstOf ``Id && args[1]!.isAppOfArity ``Monad.toBind 2 &&
+          args[1]!.appArg!.isConstOf `Id.instMonad && args[5]!.isLambda then
+        let x := s!"x{ctx.length}"
+        return s!"(let {x} = {← emit args[4]! ctx} in {← emit args[5]!.bindingBody! (some x :: ctx)})"
+    if e.isAppOfArity ``ForIn.forIn 8 then
+      let args := e.getAppArgs
+      if args[0]!.isConstOf ``Id && args[2]!.isConstOf ``Nat then
+        let shape ← natForInShape args[3]!
+        let xs ← natRangeSequence shape args[5]! (fun x => emit x ctx)
+        let .lam _ _ (.lam _ _ b _) _ := args[7]! | throw "unsupported range body"
+        let some y := idPure? (stripLoopLets b) | throw "unsupported range effects"
+        unless y.isAppOfArity ``ForInStep.yield 2 do throw "unsupported early exit"
+        let i := s!"x{ctx.length}"
+        let acc := s!"x{ctx.length+1}"
+        let step ← emit y.appArg! (some acc :: some i :: ctx)
+        return s!"(foldl (\\<lambda>{acc} {i}. {step}) {← emit args[6]! ctx} {xs})"
     if [`Std.Iter.toList,`Std.Iter.toArray].contains fn && e.getAppNumArgs == 4 then
       return ← iterSequence e.appArg! e.appFn!.appArg! (fun x => emit x ctx)
     if e.isAppOfArity `Std.Iter.fold 8 then
@@ -2735,6 +2825,12 @@ lemma bridge_powmod_odd [simp]:
   by presburger
 "#
     out := out.replace "lemma l0:" (two ++ "lemma l0:")
+  if out.contains "(bridge_contains " then
+    let containsDef := r#"primrec bridge_contains :: "nat list \<Rightarrow> nat list \<Rightarrow> bool" where
+  "bridge_contains p [] = (p = [])"
+| "bridge_contains p (x # xs) = (take (length p) (x # xs) = p \<or> bridge_contains p xs)"
+"#
+    out := out.replace "lemma l0:" (containsDef ++ "lemma l0:")
   if out.contains "(bridge_indices " then
     let indices := r#"definition bridge_indices :: "nat \<Rightarrow> nat list" where
   "bridge_indices n = [0..<n]"
