@@ -10,6 +10,8 @@ partial def ty (e : Expr) : Except String String := do
   if let .fvar ⟨.str (.num .anonymous i) "datatype"⟩ := e then return s!"bridge_data{i}"
   if let .forallE _ a b _ := e then
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
+  if e.isConstOf ``Unit || e.isConstOf ``PUnit then return "unit"
+  if e.isAppOfArity ``Id 1 then return ← ty e.appArg!
   if e == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
@@ -153,6 +155,41 @@ partial def domainGuard (render : Expr → List (Option String) → Except Strin
       return (s!"({s} \\<Rightarrow> {t})", some s!"(\\<forall>{z}::{s}. {point})")
   return (← ty a,none)
 
+-- A bare universe parameter ranges over data universes as well as Prop.
+-- Proving the set-parametric statement covers empty and singleton carriers.
+-- A concrete Prop binder must keep its original logical interpretation.
+def carrierBinder (t : Expr) : Bool :=
+  match t with
+  | .sort (.succ _) | .sort (.param _) => true
+  | _ => false
+
+-- Recognize a nondependent course-of-values recursion whose only table
+-- lookup is the result for the immediate predecessor (or list tail).
+-- Fresh markers distinguish the outer scrutinee and table from nested binders.
+def primitiveBranches (f : Expr) (isList : Bool) : Except String (Expr × Expr) := do
+  let index := mkFVar ⟨`bridgeIndex⟩
+  let table := mkFVar ⟨`bridgeTable⟩
+  let prior := mkFVar ⟨`bridgePrior⟩
+  let body := (mkApp2 f index table).headBeta
+  unless body.isAppOfArity (if isList then ``List.casesOn else ``Nat.casesOn)
+      (if isList then 6 else 5) && body.appArg! == table do
+    throw "unsupported course-of-values recursion"
+  let cases := body.appFn!
+  unless cases.appFn!.appFn!.appArg! == index do throw "nonstructural case split"
+  let base := (mkApp cases.appFn!.appArg! table).headBeta.headBeta
+  let step := cases.appArg!
+  let args := if isList then #[mkBVar 2, mkBVar 1, table] else #[mkBVar 1, table]
+  let unfolded := (mkAppN (step.liftLooseBVars 0 args.size) args).headBeta.headBeta
+  let simplified := unfolded.replace fun term => do
+    if let .proj name 0 obj := term then
+      if name == ``PProd && obj == table then return prior
+    if term.isAppOfArity ``PProd.fst 3 && term.appArg! == table then return prior
+    none
+  for branch in [base,simplified] do
+    if branch.containsFVar index.fvarId! || branch.containsFVar table.fvarId! then
+      throw "unsupported recursive table access"
+  return (base,simplified.abstract #[prior])
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -161,7 +198,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return x
   | .forallE _ a b _ =>
     if a.isAppOfArity ``Decidable 1 then return ← emit b (none :: ctx)
-    if let .sort (.succ _) := a then
+    if carrierBinder a then
       let i := ctx.length
       let marker := mkFVar ⟨.num .anonymous i⟩
       let body := (b.instantiate1 marker).liftLooseBVars 0 1
@@ -213,6 +250,44 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
 
+    if e.isAppOfArity ``Nat.brecOn 3 || e.isAppOfArity ``List.brecOn 4 then
+      let isList := fn == ``List.brecOn
+      let .lam _ _ result _ := e.appFn!.appFn!.appArg! | throw "missing recursion motive"
+      if result.hasLooseBVar 0 then throw "dependent recursion motive"
+      let (base,body) ← primitiveBranches e.appArg! isList
+      let z ← emit base ctx
+      let x ← emit e.appFn!.appArg! ctx
+      let k := s!"arg{ctx.length}"
+      let t := s!"rest{ctx.length}"
+      let r := s!"prior{ctx.length}"
+      if isList then
+        let step ← emit body (some r :: some t :: some k :: ctx)
+        return s!"(rec_list {z} (\\<lambda>{k} {t} {r}. {step}) {x})"
+      let step ← emit body (some r :: some k :: ctx)
+      return s!"(rec_nat {z} (\\<lambda>{k} {r}. {step}) {x})"
+    if e.isConstOf ``Unit.unit || e.isConstOf ``PUnit.unit then return "()"
+    if let [_,x] := e.getAppArgs.toList then
+      if fn == ``id || fn == ``Id.run then return ← emit x ctx
+    if let [_,x,z,f] := e.getAppArgs.toList then
+      if fn == ``Bool.casesOn then return s!"(if {← emit x ctx} then {← emit f ctx} else {← emit z ctx})"
+      if fn == ``Nat.casesOn then
+        let k := s!"pred{ctx.length}"
+        let body := (mkApp (f.liftLooseBVars 0 1) (mkBVar 0)).headBeta
+        return s!"(case {← emit x ctx} of 0 \\<Rightarrow> {← emit z ctx} | Suc {k} \\<Rightarrow> {← emit body (some k :: ctx)})"
+      if fn == ``Nat.recOn then return s!"(rec_nat {← emit z ctx} {← emit f ctx} {← emit x ctx})"
+      if fn == ``Nat.rec then return s!"(rec_nat {← emit x ctx} {← emit z ctx} {← emit f ctx})"
+    if let [_,_,x,z,f] := e.getAppArgs.toList then
+      if fn == ``List.recOn then return s!"(rec_list {← emit z ctx} {← emit f ctx} {← emit x ctx})"
+      if fn == ``List.rec then return s!"(rec_list {← emit x ctx} {← emit z ctx} {← emit f ctx})"
+      if fn == ``Option.casesOn then
+        let k := s!"item{ctx.length}"
+        let body := (mkApp (f.liftLooseBVars 0 1) (mkBVar 0)).headBeta
+        return s!"(case {← emit x ctx} of None \\<Rightarrow> {← emit z ctx} | Some {k} \\<Rightarrow> {← emit body (some k :: ctx)})"
+      if fn == ``List.casesOn then
+        let h := s!"item{ctx.length}"
+        let t := s!"tail{ctx.length}"
+        let body := (mkApp2 (f.liftLooseBVars 0 2) (mkBVar 1) (mkBVar 0)).headBeta
+        return s!"(case {← emit x ctx} of [] \\<Rightarrow> {← emit z ctx} | {h} # {t} \\<Rightarrow> {← emit body (some t :: some h :: ctx)})"
     if let [x] := e.getAppArgs.toList then
       if fn == ``Fin.last then return ← emit x ctx
     if let [n,x] := e.getAppArgs.toList then
@@ -717,7 +792,7 @@ partial def steps (e : Expr) : Option (List String) := do
   | .mdata _ body => steps body
   | .lam _ t body _ =>
     if t.isAppOfArity ``Decidable 1 then none
-    if let .sort (.succ _) := t then
+    if carrierBinder t then
       -- Replace the type binder by the same marker shape used by emit.
       -- Only carrier recognition is needed here, never a printed set name.
       return "rule allI" :: (← steps (body.instantiate1 (mkFVar ⟨.num .anonymous 0⟩)))

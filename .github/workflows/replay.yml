@@ -32,6 +32,7 @@ jobs:
           diff -u sample/Replay.thy build/Replay.thy
           node sharing.mjs
           node fin.mjs
+          node cases.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -41,3 +42,4 @@ jobs:
             build/fins/Replay.thy
             build/bv/Replay.thy
             build/simprocs/Replay.thy
+            build/cases/Replay.thy
