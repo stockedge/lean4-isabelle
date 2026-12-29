@@ -292,8 +292,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let .lam _ _ result _ := e.appFn!.appFn!.appArg! | throw "missing recursion motive"
       if result.hasLooseBVar 0 then
         let motive := e.appFn!.appFn!.appArg!
-        unless !isList && result.isAppOfArity ``Fin 1 && !motive.hasLooseBVars &&
-            !e.appArg!.hasLooseBVars && !motive.hasFVar && !e.appArg!.hasFVar do
+        unless !isList && result.isAppOfArity ``Fin 1 && !motive.hasFVar && !e.appArg!.hasFVar do
           throw "dependent recursion motive"
       let (base,body,history) ← primitiveBranches e.appArg! isList ctx.length
       let z ← emit base ctx
@@ -985,30 +984,64 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
 -- or interpret an opaque declaration by consulting executable code.
 -- Quantify over every natural input, even when the source statement uses
 -- only a single numeral. Each dependent recursor must prove its own range.
-def dependentCalls (term : Expr) : Array Expr := runST fun world => do
-  let calls : ST.Ref world (Array Expr) ← ST.mkRef (#[] : Array Expr)
-  term.forEach (ω := world) fun e => do
-    if e.isAppOfArity ``Nat.brecOn 3 then
-      let motive := e.appFn!.appFn!.appArg!
-      if let .lam _ _ result _ := motive then
-        if result.hasLooseBVar 0 && result.isAppOfArity ``Fin 1 then
-          let call := mkApp2 e.appFn!.appFn! (mkBVar 0) e.appArg!
-          calls.modify fun xs => if xs.contains call then xs else xs.push call
-  calls.get
+structure BoundCollection where
+  seen : Std.HashSet (Expr × List Bool) := {}
+  calls : Array Expr := #[]
 
-def renderTerm (term : Expr) : Except String (String × Array String) := do
+-- A shared expression may occur under distinct binder types. Memoize the
+-- scope as well as the term, and reject any unverified capture.
+partial def collectBounds (e : Expr) (scope : List Bool) :
+    StateT BoundCollection (Except String) Unit := do
+  if (← get).seen.contains (e,scope) then return
+  modify fun st => { st with seen := st.seen.insert (e,scope) }
+  if e.isAppOfArity ``Nat.brecOn 3 then
+    let motive := e.appFn!.appFn!.appArg!
+    if let .lam _ _ result _ := motive then
+      if result.hasLooseBVar 0 && result.isAppOfArity ``Fin 1 then
+        -- Introduce the universally quantified index without capturing any
+        -- free parameter in the return family or the recursive step.
+        let call := mkApp2 (e.appFn!.appFn!.liftLooseBVars 0 1) (mkBVar 0)
+          (e.appArg!.liftLooseBVars 0 1)
+        for i in [1:call.looseBVarRange] do
+          if call.hasLooseBVar i && scope[i-1]? != some true then
+            throw "unsupported recursive parameter"
+        modify fun st => if st.calls.contains call then st else { st with calls := st.calls.push call }
+  match e with
+  | .app f x => collectBounds f scope; collectBounds x scope
+  | .forallE _ t b _ | .lam _ t b _ =>
+    collectBounds t scope
+    collectBounds b (t.isConstOf ``Nat :: scope)
+  | .letE _ t v b _ =>
+    collectBounds t scope
+    collectBounds v scope
+    collectBounds b (t.isConstOf ``Nat :: scope)
+  | .mdata _ x | .proj _ _ x => collectBounds x scope
+  | _ => pure ()
+
+def renderTerm (term : Expr) : Except String (String × Array (List String × String)) := do
   let prop ← emit term
+  if (term.find? (·.isAppOfArity ``Nat.brecOn 3)).isNone then return (prop,#[])
+  let (_,st) ← (collectBounds term []).run {}
   let mut bounds := #[]
-  for call in dependentCalls term do
+  for call in st.calls do
     let .lam _ _ result _ := call.appFn!.appFn!.appArg! | throw "missing index"
-    let value ← emit call [some "idx"]
-    let limit ← emit result.appArg! [some "idx"]
+    let mut ctx := [some "idx"]
+    let mut params := ["idx"]
+    for i in [1:call.looseBVarRange] do
+      if call.hasLooseBVar i then
+        let name := s!"param{i}"
+        ctx := ctx ++ [some name]
+        params := name :: params
+      else ctx := ctx ++ [none]
+    let value ← emit call ctx
+    -- Instantiate the motive at the same index as the generalized call.
+    let limit ← emit (result.appArg!.instantiate1 (mkBVar 0)) ctx
     let bound := s!"({value} < {limit})"
     if bound.contains platformWidth then throw "platform-dependent recursion bound"
-    bounds := bounds.push bound
+    bounds := bounds.push (params,bound)
   return (prop,bounds)
 
-def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except String (String × Array String) := do
+def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except String (String × Array (List String × String)) := do
   let mut term := input
   for _ in [:12] do
     if let .ok result := renderTerm (ds.lower (lowerEnums env term)) then return result
@@ -1187,7 +1220,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     IO.println s!"l{count} {n} {axs} {rules?.isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     for h : j in [:bounds.size] do
-      out := out ++ s!"lemma range_{count}_{j}: \"(\\<forall>idx::nat. {bounds[j]})\"\nproof\n  fix idx :: nat\n  show \"{bounds[j]}\" by (induction idx) auto\nqed\n"
+      let (params,bound) := bounds[j]
+      let typed := params.map fun p => p ++ " :: nat"
+      let goal := typed.foldr (fun p body => s!"(\\<forall>{p}. {body})") bound
+      let fixed := String.intercalate " and " typed
+      out := out ++ s!"lemma range_{count}_{j}: \"{goal}\"\nproof (intro allI)\n  fix {fixed}\n  show \"{bound}\" by (induction idx) auto\nqed\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
