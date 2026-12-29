@@ -2091,6 +2091,86 @@ def nativeCertificate? (env : Environment) (n : Name) (prop proof : Expr) : Opti
   guard (decl.type == expected)
   return ax
 
+-- A sufficient HOL obligation for the fragment that observes an indexed
+-- value only via ctorIdx. Quantifying over all naturals overapproximates
+-- the possible tags. HEq gives equality of tags only at matching indices.
+private structure TagBinder where
+  value : Expr
+  family : Expr
+  tag : Expr
+  indexFn : Expr
+
+private def tagPremise? (env : Environment) (lc : LocalContext)
+    (tags : Array TagBinder) (typeEqs : Array (Expr × Expr)) (h : Expr) : Option Expr := do
+  guard (h.isAppOfArity ``HEq 4)
+  let #[a,x,b,y] := h.getAppArgs | none
+  let some t := tags.find? (fun t => t.value == x && t.family == a) | none
+  guard (a.getAppFn == b.getAppFn)
+  let some (.inductInfo d) := env.find? a.getAppFn.constName! | none
+  let some (.ctorInfo ctor) := env.find? (← y.getAppFn.constName?) | none
+  guard (ctor.induct == d.name && a.getAppNumArgs == b.getAppNumArgs)
+  let mut guards := #[]
+  let mut kind := d.type.instantiateLevelParams d.levelParams a.getAppFn.constLevels!
+  for u in a.getAppArgs, v in b.getAppArgs do
+    let .forallE _ dom body _ := kind | none
+    if u != v then
+      if dom.isConstOf ``Nat then
+        guards := guards.push (mkApp3 (mkConst ``Eq [.succ .zero]) dom u v)
+      else if dom.isSort then
+        guard (typeEqs.contains (u,v) || typeEqs.contains (v,u))
+      else
+        -- Equality proofs are unique once previous indices agree.
+        guard (dom.isAppOfArity ``Eq 3)
+    kind := body.instantiate1 u
+  let rhs := mkApp (mkAppN t.indexFn b.getAppArgs) y
+  guard ((Kernel.check env lc rhs).toOption == some (mkConst ``Nat))
+  let ordinal := mkRawNatLit ctor.cidx
+  guard ((Kernel.isDefEq env lc rhs ordinal).toOption == some true)
+  let eq := mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Nat) t.tag ordinal
+  return guards.foldr (fun g rest => mkForall .anonymous .default g rest) eq
+
+private def tagObligation? (env : Environment) (input : Expr) : Option Expr := do
+  guard (input.find? (·.isAppOfArity ``HEq 4)).isSome
+  let mut lc : LocalContext := {}
+  let mut tags : Array TagBinder := #[]
+  let mut typeEqs : Array (Expr × Expr) := #[]
+  let mut binders : Array (Expr × Expr) := #[]
+  let mut term := input
+  let mut used := false
+  while term.isForall do
+    let .forallE n a body _ := term | none
+    let id : FVarId := ⟨.num `source binders.size⟩
+    let x := mkFVar id
+    let mut binder := (x,a)
+    if a.isAppOfArity ``HEq 4 then
+      guard (!body.hasLooseBVar 0)
+      binder := (x, ← tagPremise? env lc tags typeEqs a)
+      used := true
+    else if a.isAppOfArity ``Eq 3 && a.getAppArgs[0]!.isSort then
+      guard (!body.hasLooseBVar 0)
+      typeEqs := typeEqs.push (a.appFn!.appArg!,a.appArg!)
+      binder := (x,mkConst ``True)
+    else if let some name := a.getAppFn.constName? then
+      if let some (.inductInfo d) := env.constants.map₂.find? name then
+        if d.numIndices > 0 && !d.isUnsafe && a.getAppNumArgs == d.numIndices + d.numParams then
+          let tag := mkFVar ⟨.num `ordinal binders.size⟩
+          let idx := mkConst (mkCtorIdxName name) a.getAppFn.constLevels!
+          tags := tags.push ⟨x,a,tag,idx⟩
+          binder := (tag,mkConst ``Nat)
+    binders := binders.push binder
+    lc := lc.mkLocalDecl id n a
+    term := body.instantiate1 x
+  guard used
+  for t in tags do
+    let app := mkApp (mkAppN t.indexFn t.family.getAppArgs) t.value
+    term := term.replace fun e => if e == app then some t.tag else none
+    binders := binders.map fun (x,a) => (x,a.replace fun e => if e == app then some t.tag else none)
+  for (x,a) in binders.reverse do
+    term := mkForall .anonymous .default a (term.abstract #[x])
+  -- Any other use of a family value leaves an unbound source variable.
+  guard (!term.hasFVar && (Kernel.check env {} term).toOption == some (mkSort .zero))
+  return term
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -2152,7 +2232,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
     let original := translateType env ds info.type
-    let translated := if original.isOk then original else translateType env ds info.type true
+    let ordinary := if original.isOk then original else translateType env ds info.type true
+    let translated := if ordinary.isOk then ordinary else
+      match tagObligation? env info.type with
+      | some obligation => translateType env ds obligation true
+      | none => ordinary
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"

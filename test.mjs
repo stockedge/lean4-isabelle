@@ -109,6 +109,11 @@ for (const [src,reason] of [
   ['theorem otherZero (x : Nat) (h : @NeZero Nat ⟨9⟩ x) : x ≠ 9 := h.out','unsupported expression NeZero'],
   ['theorem customZero : @List.sum Nat instAddNat ⟨9⟩ [] = 9 := rfl','unsupported expression'],
   ['theorem customPlus : @List.sum Nat ⟨fun _ _ => 4⟩ ⟨0⟩ [1] = 4 := rfl','unsupported expression'],
+  [`inductive Indexed : Nat → Type where
+  | leaf (n payload : Nat) : Indexed n
+  | other : Indexed 0
+theorem keepPayload (n : Nat) (x : Indexed n) (h : x ≍ Indexed.leaf n 0) :
+    x = Indexed.leaf n 0 := eq_of_heq h`,'unsupported expression Indexed'],
   ['def foo : Nat := 0','no named theorems']
 ]) {
   writeFileSync('build/Reject.lean',src+'\n')
@@ -117,4 +122,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 112 upstream examples, 132 local lemmas, 12 rejection tests, 244 reference statements and 1 mutation')
+console.log('PASS: 112 upstream examples, 132 local lemmas, 13 rejection tests, 244 reference statements and 1 mutation')
