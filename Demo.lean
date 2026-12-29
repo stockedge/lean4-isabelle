@@ -151,3 +151,8 @@ theorem d : (127 : Int8) + 1 < 0 := by decide
 theorem e (x : UInt64) : x.toNat < 2^64 := x.toBitVec.isLt
 theorem f : ((300 : UInt32) * 2).toUInt8 = 88 := rfl
 end zzzzzzzzzzzzzzzzzzzzz_xmachine
+
+namespace zzzzzzzzzzzzzzzzzzzzz_zwidth
+theorem a (x : USize) : x.toNat < USize.size := x.toBitVec.isLt
+theorem b : System.Platform.numBits = 32 ∨ System.Platform.numBits = 64 := System.Platform.numBits_eq
+end zzzzzzzzzzzzzzzzzzzzz_zwidth

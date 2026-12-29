@@ -65,18 +65,21 @@ def bitsOfInt (w x : String) : String :=
 def bitAt (x i : String) : String :=
   s!"(({x} div (2 ^ {i})) mod 2 = (1::nat))"
 
--- Store machine integers as their bit patterns. Platform-dependent sizes
--- require a separate width parameter and are deliberately excluded.
-def machineWidth? (name : Name) : Option (Nat × Bool) :=
+-- Store machine integers as their bit patterns. The width marker is
+-- specialized consistently across the entire proposition before HOL replay.
+def platformWidth := "bridge_platform_bits"
+def machineWidth? (name : Name) : Option (String × Bool) :=
   match name with
-  | ``UInt8 => some (8,false)
-  | ``UInt16 => some (16,false)
-  | ``UInt32 => some (32,false)
-  | ``UInt64 => some (64,false)
-  | ``Int8 => some (8,true)
-  | ``Int16 => some (16,true)
-  | ``Int32 => some (32,true)
-  | ``Int64 => some (64,true)
+  | ``UInt8 => some ("8",false)
+  | ``UInt16 => some ("16",false)
+  | ``UInt32 => some ("32",false)
+  | ``UInt64 => some ("64",false)
+  | ``Int8 => some ("8",true)
+  | ``Int16 => some ("16",true)
+  | ``Int32 => some ("32",true)
+  | ``Int64 => some ("64",true)
+  | ``ISize => some (platformWidth,true)
+  | ``USize => some (platformWidth,false)
   | _ => none
 
 def machineType? (e : Expr) := e.constName?.bind machineWidth?
@@ -210,28 +213,34 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
 
+    if e.isConstOf ``System.Platform.numBits then return s!"({platformWidth}::nat)"
     if let .str owner op := fn then
       if let some (w,signed) := machineWidth? owner then
         let m := s!"(2 ^ {w}::nat)"
+        if e.isConst && op == "size" then return m
         if e.isConst && signed then
-          if op == "minValue" then return s!"(2 ^ {w-1}::nat)"
-          if op == "maxValue" then return s!"((2 ^ {w-1}::nat) - 1)"
+          let top := if w == platformWidth then s!"({w} - 1)" else toString (w.toNat! - 1)
+          if op == "minValue" then return s!"(2 ^ {top}::nat)"
+          if op == "maxValue" then return s!"((2 ^ {top}::nat) - 1)"
         if let [arg] := e.getAppArgs.toList then
           let x ← emit arg ctx
           if ["toBitVec","ofBitVec"].contains op then return x
-          if signed && op == s!"toUInt{w}" then return x
-          if !signed && (["toFin","ofFin","toNat"].contains op || op == s!"toInt{w}") then return x
+          if signed && op == (if w == platformWidth then "toUSize" else s!"toUInt{w}") then return x
+          if !signed && (["toFin","ofFin","toNat"].contains op || op == (if w == platformWidth then "toISize" else s!"toInt{w}")) then return x
           if op == "ofNat" then return s!"({x} mod {m})"
-          if signed && op == "ofInt" then return bitsOfInt (toString w) x
+          if signed && op == "ofInt" then return bitsOfInt w x
           if signed then
-            let i := signedBits (toString w) x
+            let i := signedBits w x
             if op == "toInt" then return i
             if op == "toNatClampNeg" then return s!"(nat {i})"
             if op == "abs" then return s!"(nat (abs {i}) mod {m})"
-          for v in [8,16,32,64] do
+          if w != platformWidth then
+            if signed && op == "toISize" then return bitsOfInt platformWidth (signedBits w x)
+            if !signed && op == "toUSize" then return s!"({x} mod (2 ^ {platformWidth}))"
+          for v in ["8","16","32","64"] do
             if v == w then continue
             if signed && op == s!"toInt{v}" then
-              return bitsOfInt (toString v) (signedBits (toString w) x)
+              return bitsOfInt v (signedBits w x)
             if !signed && op == s!"toUInt{v}" then return s!"({x} mod (2 ^ {v}))"
     let as := e.getAppArgs.toList
     if let t :: _ := as then
@@ -247,7 +256,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if let [_,inst,a,b] := as then
           for (k,c,op) in [(``LT.lt,"LT","<"),(``LE.le,"LE","\\<le>")] do
             if fn == k && inst.isConstOf (std c) then
-              let repr := fun x => if signed then signedBits (toString w) x else x
+              let repr := fun x => if signed then signedBits w x else x
               return s!"({repr (← emit a ctx)} {op} {repr (← emit b ctx)})"
         if let [_,u,v,inst,a,b] := as then
           if u == t && v == t then
@@ -735,6 +744,23 @@ def focusedArith? (prop : String) : Option String := do
       return s!"  apply (rule allI | rule impI)+\n  subgoal premises p using p({i}) by {tac}\n  done"
   none
 
+-- Extract only a direct native_decide certificate for this exact statement.
+-- Discard the certificate and require HOL to prove the statement from scratch.
+-- No other use of an extra axiom is permitted.
+def nativeCertificate? (env : Environment) (n : Name) (prop proof : Expr) : Option Name := do
+  let p := proof.consumeMData
+  guard (p.isAppOfArity ``of_decide_eq_true 3)
+  let #[goal, inst, cert] := p.getAppArgs | none
+  guard (goal == prop)
+  let .const ax [] := cert.consumeMData | none
+  let .str parent suffix := ax | none
+  guard (parent == n ++ `_native.native_decide && suffix.startsWith "ax_")
+  let some (.axiomInfo decl) := env.constants.map₂.find? ax | none
+  let test := mkApp2 (mkConst ``Decidable.decide) prop inst
+  let expected := mkApp3 (mkConst ``Eq [.succ .zero]) (mkConst ``Bool) test (mkConst ``Bool.true)
+  guard (decl.type == expected)
+  return ax
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -790,7 +816,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           IO.println s!"AUX {n} (enum size metadata)"
           continue
     let axs ← collectAxioms n
-    if let some ax := axs.find? (fun a => ![``propext, ``Classical.choice, ``Quot.sound].contains a) then
+    let native? := nativeCertificate? env n info.type value
+    if let some ax := axs.find? (fun a => native? != some a && ![``propext, ``Classical.choice, ``Quot.sound].contains a) then
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
@@ -799,10 +826,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
       continue
-    let proof := match steps value with
+    -- System.Platform.numBits_eq permits precisely these two cases.
+    -- Both are independent HOL obligations, even on a 64-bit build host.
+    let portable := prop.contains platformWidth
+    let prop := if portable then
+        "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
+      else prop
+    let rules? := if portable || native?.isSome then none else steps value
+    let proof := match rules? with
       | some rules => String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if prop.contains "else f z = undefined" then
+        if portable || native?.isSome then
+          "  by ((simp; fail) | auto)"
+        else if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
             -- The fail combinator backtracks if simplification leaves any goal.
@@ -817,7 +853,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           if (prop.splitOn " * ((2::int) ^ ").length >= 5 then
             "  by (((rule allI | rule impI)+; drule low_digits; (assumption | simp | blast); fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
-    IO.println s!"l{count} {n} {axs} {(steps value).isSome}"
+    IO.println s!"l{count} {n} {axs} {rules?.isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"

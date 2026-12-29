@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 const fixtures = {
+  sint_conversions: ['da0d7659d12728cf9a28f7f0765cd1c90599fc15',33],
   'sint-abs': ['3bde3bb03e6459c7ce590352aa41e220c4db30c6',4],
   StringLit: ['4a8db835302f5da1b6e8e48a0a9f2b001402a4f0',2,'pkg/leanchecker/LeanCheckerTests'],
   '16108': ['de8aac5406f5db0a9d175cbd1d9c59a430829b34',3],
@@ -37,6 +38,13 @@ for (const [name,[sha,count,dir='elab']] of Object.entries(fixtures)) {
   }
   writeFileSync('build/'+name+'.lean',raw)
   execFileSync('lean',['build/'+name+'.lean'],{stdio:'inherit'})
+  if(name==='sint_conversions'){
+    const ns='zzzzzzzzzzzzzzzzzzzzz_zcasts'
+    let i=0
+    input+='\nnamespace '+ns+'\n'+raw.toString().replace(/^example\b/gm,()=> 'theorem t'+String(++i).padStart(2,'0'))+'\nend '+ns+'\n'
+    if(i!==count) throw Error('signed conversion example count mismatch')
+    continue
+  }
   if(name==='sint-abs'){
     const ns='zzzzzzzzzzzzzzzzzzzzz_zabs'
     let i=0
@@ -59,7 +67,7 @@ writeFileSync('build/All.lean',input)
 writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==173) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==208) throw Error('missing lemmas')
 // Require guided cases to keep their introduction/elimination rules even
 // if fallback automation could also establish the statement.
 const generated = readFileSync(target,'utf8')
@@ -94,6 +102,7 @@ for (const [src,reason] of [
   ['theorem dep (α : Nat → Type) (x : α 0) : x = x := rfl','unsupported expression'],
   ['local instance : Add Nat := ⟨fun _ _ => 0⟩\ntheorem overrideAdd (x : Nat) : x + x = 0 := rfl','unsupported expression'],
   ['local instance : Membership Nat (List Nat) := ⟨fun _ _ => True⟩\ntheorem overrideMem : 1 ∈ ([] : List Nat) := True.intro','unsupported expression'],
+  ['axiom disguised._native.native_decide.ax_1 : False\ntheorem disguised : False := disguised._native.native_decide.ax_1','forbidden axiom'],
   ['def foo : Nat := 0','no named theorems']
 ]) {
   writeFileSync('build/Reject.lean',src+'\n')
@@ -102,4 +111,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 49 upstream examples, 124 local lemmas, 6 rejection tests, 173 reference statements and 1 mutation')
+console.log('PASS: 82 upstream examples, 126 local lemmas, 7 rejection tests, 208 reference statements and 1 mutation')

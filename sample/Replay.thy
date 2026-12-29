@@ -571,4 +571,86 @@ lemma l171: "((nat (abs (let u = ((2 ^ 31::nat)::nat); m = (2 ^ 32::nat) in if 2
 lemma l172: "((nat (abs (let u = ((2 ^ 63::nat)::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 64::nat)) = (2 ^ 63::nat))"
   apply (rule refl | simp)
   done
+lemma l173: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  by ((simp; fail) | auto)
+lemma l174: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l175: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  by ((simp; fail) | auto)
+lemma l176: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l177: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))"
+  by ((simp; fail) | auto)
+lemma l178: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l179: "((((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))) \<and> (((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))))"
+  by ((simp; fail) | auto)
+lemma l180: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  by ((simp; fail) | auto)
+lemma l181: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l182: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  by ((simp; fail) | auto)
+lemma l183: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l184: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))"
+  by ((simp; fail) | auto)
+lemma l185: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l186: "((((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))) \<and> (((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))))"
+  by ((simp; fail) | auto)
+lemma l187: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  by ((simp; fail) | auto)
+lemma l188: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l189: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  by ((simp; fail) | auto)
+lemma l190: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l191: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat)))"
+  by ((simp; fail) | auto)
+lemma l192: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l193: "((((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat)))) \<and> (((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat)))))"
+  by ((simp; fail) | auto)
+lemma l194: "((((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat)))) \<and> (((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat)))))"
+  by ((simp; fail) | auto)
+lemma l195: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  by ((simp; fail) | auto)
+lemma l196: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l197: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  by ((simp; fail) | auto)
+lemma l198: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l199: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat)))"
+  by ((simp; fail) | auto)
+lemma l200: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat)))"
+  apply (rule refl | simp)
+  done
+lemma l201: "(((((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat))) \<or> ((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))))) \<and> ((((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat))) \<or> ((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))))))"
+  by ((simp; fail) | auto)
+lemma l202: "((((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))) \<and> (((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))))"
+  by ((simp; fail) | auto)
+lemma l203: "((((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))) \<and> (((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))))"
+  by ((simp; fail) | auto)
+lemma l204: "((((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat)))) \<and> (((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat)))))"
+  by ((simp; fail) | auto)
+lemma l205: "(((((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat))) \<or> ((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))))) \<and> ((((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat))) \<or> ((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))))))"
+  by ((simp; fail) | auto)
+lemma l206: "(((\<forall>x0::nat. x0 < 2 ^ 32 \<longrightarrow> (x0 < (2 ^ 32::nat)))) \<and> ((\<forall>x0::nat. x0 < 2 ^ 64 \<longrightarrow> (x0 < (2 ^ 64::nat)))))"
+  by ((simp; fail) | auto)
+lemma l207: "(((((32::nat) = (32::nat)) \<or> ((32::nat) = (64::nat)))) \<and> ((((64::nat) = (32::nat)) \<or> ((64::nat) = (64::nat)))))"
+  by ((simp; fail) | auto)
 end
