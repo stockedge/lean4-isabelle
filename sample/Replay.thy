@@ -307,11 +307,11 @@ lemma l74: "(\<forall>x0::(nat \<times> bool). (((fst x0), (snd x0)) = x0))"
   apply (rule refl | simp)
   done
 lemma l75: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 + ((0::nat) mod (2 ^ (8::nat)))) mod (2 ^ (8::nat))) = x0))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l76: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 * ((1::nat) mod (2 ^ (8::nat)))) mod (2 ^ (8::nat))) = x0))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l77: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> (((x0 + (2 ^ (8::nat)) - x0) mod (2 ^ (8::nat))) = ((0::nat) mod (2 ^ (8::nat)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l78: "(\<forall>x0::nat. ((if (x0 = (0::nat)) then (1::nat) else (1::nat)) = (1::nat)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l79: "(\<forall>x0::nat. ((nat (int x0)) = x0))"
@@ -524,7 +524,7 @@ lemma l153: "(\<forall>x0::nat. x0 < 2 ^ (4::nat) \<longrightarrow> (\<forall>x1
   apply (rule refl | simp)
   done
 lemma l154: "((((((3::nat) mod (2 ^ (4::nat))) * (2 ^ ((5::nat) mod (2 ^ (3::nat))))) mod (2 ^ (4::nat))), ((((12::nat) mod (2 ^ (4::nat))) div (2 ^ ((2::nat) mod (2 ^ (3::nat))))), (((((9::nat) mod (2 ^ (4::nat))) * (2 ^ (1::nat))) mod (2 ^ (4::nat))), (((15::nat) mod (2 ^ (4::nat))) div (2 ^ (4::nat)))))) = ((0::nat), ((3::nat), ((2::nat), (0::nat)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l155: "(\<forall>x0::nat. (\<forall>x1::(nat \<times> nat). ((fst x1) < x0 \<and> (snd x1) < 2 ^ (5::nat)) \<longrightarrow> ((fst x1) < x0)))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l156: "(\<forall>x0::nat. (\<forall>x1::(((nat \<times> nat) option) list). (\<forall>z1_0::((nat \<times> nat) option). z1_0 \<in> set x1 \<longrightarrow> (\<forall>z1_1::(nat \<times> nat). z1_0 = Some z1_1 \<longrightarrow> (fst z1_1) < x0)) \<longrightarrow> ((rev (rev x1)) = x1)))"
@@ -553,7 +553,7 @@ lemma l165: "((nat ((let u = ((((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod 
   apply (rule refl | simp)
   done
 lemma l166: "((let u = (((((127::nat) mod (2 ^ 8::nat)) + ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) < (let u = (((0::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l167: "(\<forall>x0::nat. x0 < 2 ^ 64 \<longrightarrow> (x0 < ((2::nat) ^ (64::nat))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l168: "((((((300::nat) mod (2 ^ 32::nat)) * ((2::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)) mod (2 ^ 8)) = ((88::nat) mod (2 ^ 8::nat)))"
@@ -654,33 +654,33 @@ lemma l206: "(((\<forall>x0::nat. x0 < 2 ^ 32 \<longrightarrow> (x0 < (2 ^ 32::n
 lemma l207: "(((((32::nat) = (32::nat)) \<or> ((32::nat) = (64::nat)))) \<and> ((((64::nat) = (32::nat)) \<or> ((64::nat) = (64::nat)))))"
   by ((simp; fail) | auto)
 lemma l208: "(((42::nat) mod (2 ^ 8::nat)) = ((42::nat) mod (2 ^ 8::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l209: "(((42::nat) mod (2 ^ 16::nat)) = ((42::nat) mod (2 ^ 16::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l210: "(((42::nat) mod (2 ^ 32::nat)) = ((42::nat) mod (2 ^ 32::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l211: "(((42::nat) mod (2 ^ 64::nat)) = ((42::nat) mod (2 ^ 64::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l212: "(((((42::nat) mod (2 ^ 32::nat)) = ((42::nat) mod (2 ^ 32::nat)))) \<and> ((((42::nat) mod (2 ^ 64::nat)) = ((42::nat) mod (2 ^ 64::nat)))))"
   by ((simp; fail) | auto)
 lemma l213: "(((42::nat) mod (2 ^ 8::nat)) = ((42::nat) mod (2 ^ (8::nat))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l214: "(((42::nat) mod (2 ^ 16::nat)) = ((42::nat) mod (2 ^ (16::nat))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l215: "(((42::nat) mod (2 ^ 32::nat)) = ((42::nat) mod (2 ^ (32::nat))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l216: "(((42::nat) mod (2 ^ 64::nat)) = ((42::nat) mod (2 ^ (64::nat))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l217: "(((((42::nat) mod (2 ^ 32::nat)) = ((42::nat) mod (2 ^ (32::nat))))) \<and> ((((42::nat) mod (2 ^ 64::nat)) = ((42::nat) mod (2 ^ (64::nat))))))"
   by ((simp; fail) | auto)
 lemma l218: "(((42::nat) mod (2 ^ (8::nat))) = ((42::nat) mod (2 ^ 8::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l219: "(((42::nat) mod (2 ^ (16::nat))) = ((42::nat) mod (2 ^ 16::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l220: "(((42::nat) mod (2 ^ (32::nat))) = ((42::nat) mod (2 ^ 32::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l221: "(((42::nat) mod (2 ^ (64::nat))) = ((42::nat) mod (2 ^ 64::nat)))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l222: "(((((42::nat) mod (2 ^ (32::nat))) = ((42::nat) mod (2 ^ 32::nat)))) \<and> ((((42::nat) mod (2 ^ (64::nat))) = ((42::nat) mod (2 ^ 64::nat)))))"
   by ((simp; fail) | auto)
 lemma l223: "((((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)) = ((255::nat) mod (2 ^ 8::nat)))"
@@ -722,11 +722,11 @@ lemma l236: "(((42::nat) mod (2 ^ 64::nat)) = ((42::nat) mod (2 ^ 64::nat)))"
 lemma l237: "(((((42::nat) mod (2 ^ 32::nat)) = ((42::nat) mod (2 ^ 32::nat)))) \<and> ((((42::nat) mod (2 ^ 64::nat)) = ((42::nat) mod (2 ^ 64::nat)))))"
   by ((simp; fail) | auto)
 lemma l238: "(((nat ((sgn (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) * sgn (let u = (((3::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) * (abs (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) div abs (let u = (((3::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m))) mod (2 ^ 8::int))), (nat ((sgn (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) * (abs (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod abs (let u = (((3::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m))) mod (2 ^ 8::int)))) = ((((2 ^ 8::nat) - ((2::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)), (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l239: "(((nat ((sgn (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) * sgn (let u = (((0::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) * (abs (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) div abs (let u = (((0::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m))) mod (2 ^ 8::int))), (nat ((sgn (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) * (abs (let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod abs (let u = (((0::nat) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m))) mod (2 ^ 8::int)))) = (((0::nat) mod (2 ^ 8::nat)), (((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l240: "(((nat (((let u = ((((2 ^ 8::nat) - ((7::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) div (2 ^ ((((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)) mod 8))) mod (2 ^ 8::int))), (((((1::nat) mod (2 ^ 8::nat)) * (2 ^ (((9::nat) mod (2 ^ 8::nat)) mod 8))) mod (2 ^ 8::nat)), (((12::nat) mod (2 ^ 8::nat)) div (2 ^ (((10::nat) mod (2 ^ 8::nat)) mod 8))))) = ((((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)), (((2::nat) mod (2 ^ 8::nat)), ((3::nat) mod (2 ^ 8::nat)))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l241: "(\<forall>x0::nat. x0 < 2 ^ 16 \<longrightarrow> (\<forall>x1::nat. x1 < 2 ^ 16 \<longrightarrow> (((x0 AND x1), ((x0 OR x1), ((x0 XOR x1), ((2 ^ 16::nat) - 1 - x0)))) = ((x0 AND x1), ((x0 OR x1), ((x0 XOR x1), ((2 ^ 16::nat) - 1 - x0)))))))"
   apply (rule allI)
   apply (rule impI)
@@ -735,7 +735,7 @@ lemma l241: "(\<forall>x0::nat. x0 < 2 ^ 16 \<longrightarrow> (\<forall>x1::nat.
   apply (rule refl | simp)
   done
 lemma l242: "(((((13::nat) mod (2 ^ (8::nat))) div ((5::nat) mod (2 ^ (8::nat)))), ((((13::nat) mod (2 ^ (8::nat))) mod ((5::nat) mod (2 ^ (8::nat)))), ((((7::nat) mod (2 ^ 32::nat)) div ((0::nat) mod (2 ^ 32::nat))), (((7::nat) mod (2 ^ 32::nat)) mod ((0::nat) mod (2 ^ 32::nat)))))) = (((2::nat) mod (2 ^ (8::nat))), (((3::nat) mod (2 ^ (8::nat))), (((0::nat) mod (2 ^ 32::nat)), ((7::nat) mod (2 ^ 32::nat))))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 lemma l243: "(((10::nat) mod (3::nat)) = (1::nat))"
   apply (rule refl | simp)
   done

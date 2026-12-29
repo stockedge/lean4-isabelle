@@ -37,7 +37,7 @@ for (const [i,r] of candidates.entries()){
   const manifest=base+'/lines'
   const lines=r.candidates.map(([line])=>line)
   writeFileSync(manifest,lines.join(','))
-  const p=spawnSync('lean',['--run',bridge,'--survey',input,output,manifest],{cwd:base,timeout:45000,maxBuffer:4000000,encoding:'utf8'})
+  const p=spawnSync('lean',['--run',bridge,'--survey',input,output,manifest],{cwd:base,timeout:process.platform==='win32'?180000:45000,maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
   r.rejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
   r.programs=log.split(/\r?\n/).filter(s=>s.startsWith("PROGRAM "))

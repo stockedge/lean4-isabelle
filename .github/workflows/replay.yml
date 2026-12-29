@@ -53,6 +53,10 @@ jobs:
           node survey.mjs upstream /grind_bool_prop.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));require('assert').strictEqual(r.file,'tests/elab/grind_bool_prop.lean');require('assert').strictEqual(r.mapping.length,29)"
           diff -u sample/Survey970.thy build/survey/Survey970.thy
+      - name: Replay Lean bit-vector simplification examples
+        run: |
+          node survey.mjs upstream /bitvec_simproc.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/bitvec_simproc.lean');eq(r.status,'batch-checked');eq(r.mapping.length,70)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,3 +71,4 @@ jobs:
             build/indexed/Replay.thy
             build/survey/Survey168.thy
             build/survey/Survey970.thy
+            build/survey/Survey469*.thy

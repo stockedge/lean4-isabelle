@@ -665,7 +665,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         return s!"({← emit a ctx} * 2 ^ {← emit t.appArg! ctx} + {← emit b ctx})"
     if let [_,m,a,b] := as then
       if fn == ``BitVec.append then return s!"({← emit a ctx} * 2 ^ {← emit m ctx} + {← emit b ctx})"
-      if fn == ``BitVec.setWidth' then return ← emit b ctx
+      if fn == ``BitVec.setWidth' || fn == ``BitVec.cast then return ← emit b ctx
     if let [w,a] := as then
       if fn == ``BitVec.abs then
         let n ← emit w ctx
@@ -871,8 +871,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,inst,a,b] := as then
-      if t.isAppOfArity ``Fin 1 then
-        for (k,base,op) in [(``LT.lt,``instLTFin,"<"),(``LE.le,``instLEFin,"\\<le>")] do
+      if t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
+        let (lt,le) := if t.isAppOfArity ``Fin 1 then (``instLTFin,``instLEFin)
+          else (``instLTBitVec,``instLEBitVec)
+        for (k,base,op) in [(``LT.lt,lt,"<"),(``LE.le,le,"\\<le>"),
+            (``GT.gt,lt,">"),(``GE.ge,le,"\\<ge>")] do
           if fn == k && inst.isAppOfArity base 1 then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
       if t.isConstOf ``Int then
@@ -1313,6 +1316,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if (prop.splitOn " * ((2::int) ^ ").length >= 5 then
             "  by (((rule allI | rule impI)+; drule low_digits; (assumption | simp | blast); fail) | (" ++ standard ++ "))"
+          else if prop.contains "mod (2 ^" || prop.contains "div (2 ^" then
+            -- Normalize nested shifts before attempting arithmetic search.
+            "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
     IO.println s!"l{count} {n} {axs} {rules?.isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
