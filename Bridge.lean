@@ -1627,6 +1627,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else if prop.startsWith "(\\<forall>x0::int. " && prop.contains " mod (" &&
               prop.contains " div (" && (prop.splitOn "::int. ").length >= 4 then
             "  by (intro allI impI; (simp add: algebra_simps)?; bridge_bounds)"
+          else if prop.contains "mod (2 ^" && (prop.splitOn "(let ").length > 2 then
+            "  by ((intro allI impI; simp only: Let_def bridge_double; simp add: mult.assoc[symmetric] mult.commute; (rule mod_less; linarith)?; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod (2 ^" || prop.contains "div (2 ^" then
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
@@ -1655,6 +1657,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     for d in [2:9] do
       if out.contains s!"rule bridge_cases_{d};" then header := header ++ residueCases d
     out := out.replace "lemma l0:" (header ++ "lemma l0:")
+  if out.contains "Let_def bridge_double" then
+    let doubling := r#"lemma bridge_double: "(a mod m + a mod m) mod m = (2*a) mod m" for a m :: nat
+  by (metis mult_2 mod_add_eq)
+"#
+    out := out.replace "lemma l0:" (doubling ++ "lemma l0:")
   if out.contains "(tl " then
     let tails := r#"lemma bridge_tl_update [simp]: "tl (xs[Suc i := a]) = (tl xs)[i := a]"
   by (cases xs) simp_all
