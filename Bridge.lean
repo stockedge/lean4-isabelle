@@ -477,6 +477,26 @@ partial def stripLoopLets : Expr → Expr
   | .letE _ _ v b _ => stripLoopLets (b.instantiate1 v)
   | e => e
 
+-- Translate the result of an Id loop body only if every path yields.
+-- Early exits need separate control flow and cannot use an ordinary fold.
+partial def loopYield (body : Expr) (render : Expr → Except String String) : Except String String := do
+  let b := stripLoopLets body
+  if let some y := idPure? b then
+    unless y.isAppOfArity ``ForInStep.yield 2 do throw "unsupported early exit"
+    return ← render y.appArg!
+  if b.isAppOfArity ``ite 5 then
+    let a := b.getAppArgs
+    let cond ← render a[1]!
+    let yes ← loopYield a[3]! render
+    let no ← loopYield a[4]! render
+    return s!"(if {cond} then {yes} else {no})"
+  if b.isAppOfArity ``Bind.bind 6 then
+    let a := b.getAppArgs
+    if a[0]!.isConstOf ``Id && a[1]!.isAppOfArity ``Monad.toBind 2 &&
+        a[1]!.appArg!.isConstOf `Id.instMonad && a[5]!.isLambda then
+      return ← loopYield (a[5]!.bindingBody!.instantiate1 a[4]!) render
+  throw "unsupported range effects"
+
 partial def iterSequence (it inst : Expr) (render : Expr → Except String String) : Except String String := do
   let fn := it.getAppFn.constName?.getD .anonymous
   let args := inst.getAppArgs
@@ -505,6 +525,17 @@ partial def iterSequence (it inst : Expr) (render : Expr → Except String Strin
       throw "unsupported iterator bounds"
     return ← natRangeSequence shape it.appArg! render
   if let .str (.str (.str .anonymous "Std") "Iter") op := fn then
+    if op == "flatMap" && standard "Flatten" && args.size == 7 &&
+        args[4]!.isConstOf `Id.instMonad && args[5]!.isAppOfArity `Std.Iterators.Types.Map.instIterator 9 &&
+        args[5]!.getAppArgs[5]!.isConstOf `Id.instMonad && it.getAppNumArgs == 8 &&
+        it.getAppArgs[4]! == args[5]!.getAppArgs[6]! && it.getAppArgs[5]! == args[6]! then
+      let .lam n t body bi := it.getAppArgs[6]! | throw "unsupported flatMap producer"
+      unless body.isAppOfArity `List.iter 2 || body.isAppOfArity `Array.iter 2 do
+        throw "unsupported flatMap result"
+      -- Retain the input binder when rendering the inner sequence.
+      let f ← iterSequence body args[6]! (fun seq => render (mkLambda n bi t seq))
+      let xs ← iterSequence it.appArg! it.getAppArgs[4]! render
+      return s!"(concat (map {f} {xs}))"
     if op == "zip" && standard "Zip" && args.size == 8 && args[7]!.isConstOf `Id.instMonad &&
         it.getAppNumArgs == 8 && it.getAppArgs[4]! == args[3]! && it.getAppArgs[5]! == args[6]! then
       let left ← iterSequence it.getAppArgs[6]! args[3]! render
@@ -1013,11 +1044,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let shape ← natForInShape args[3]!
         let xs ← natRangeSequence shape args[5]! (fun x => emit x ctx)
         let .lam _ _ (.lam _ _ b _) _ := args[7]! | throw "unsupported range body"
-        let some y := idPure? (stripLoopLets b) | throw "unsupported range effects"
-        unless y.isAppOfArity ``ForInStep.yield 2 do throw "unsupported early exit"
         let i := s!"x{ctx.length}"
         let acc := s!"x{ctx.length+1}"
-        let step ← emit y.appArg! (some acc :: some i :: ctx)
+        let step ← loopYield b (fun x => emit x (some acc :: some i :: ctx))
         return s!"(foldl (\\<lambda>{acc} {i}. {step}) {← emit args[6]! ctx} {xs})"
     if [`Std.Iter.toList,`Std.Iter.toArray].contains fn && e.getAppNumArgs == 4 then
       return ← iterSequence e.appArg! e.appFn!.appArg! (fun x => emit x ctx)
@@ -1035,6 +1064,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
             args[4]!.getAppArgs[6]!.isConstOf `Id.instMonad &&
             args[4]!.getAppArgs[7]!.isConstOf `Id.instMonad do throw "custom reverse iterator"
         return s!"(foldl {← emit args[5]! ctx} {← emit args[6]! ctx} (rev {← emit args[7]!.appArg! ctx}))"
+      if args[7]!.isAppOfArity `Std.Iter.map 6 &&
+          args[3]!.isAppOfArity `Std.Iterators.Types.Map.instIterator 9 &&
+          args[4]!.isAppOfArity `Std.Iterators.Types.Map.instIteratorLoop 11 &&
+          args[4]!.getAppArgs[6]!.isConstOf `Id.instMonad &&
+          args[4]!.getAppArgs[7]!.isConstOf `Id.instMonad &&
+          args[4]!.getAppArgs[8]! == args[3]!.getAppArgs[6]! then
+        let xs ← iterSequence args[7]! args[3]! (fun x => emit x ctx)
+        return s!"(foldl {← emit args[5]! ctx} {← emit args[6]! ctx} {xs})"
       if args[7]!.isAppOfArity `List.iter 2 && args[4]!.isAppOfArity `Std.Iterators.Types.ListIterator.instIteratorLoop 5 &&
           args[4]!.getAppArgs[2]!.isConstOf `Id.instMonad && args[4]!.appArg!.isConstOf `Id.instMonad then
         let xs ← iterSequence args[7]! args[3]! (fun x => emit x ctx)
@@ -2622,6 +2659,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: take_drop; fail) | auto)"
         else if prop.contains " < (2::nat)" && prop.contains " mod (2::nat)" then
           "  by ((auto simp: bridge_lt_two; fail) | auto)"
+        else if prop.contains "(concat (map " && prop.contains "(replicate " then
+          "  by (simp add: eval_nat_numeral)"
         else if prop.contains "(ceiling " then
           "  by (simp add: ceiling_def)"
         else if prop.contains "(bridge_indices " then
