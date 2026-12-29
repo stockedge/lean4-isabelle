@@ -81,10 +81,10 @@ node arithmetic-report.mjs arithmetic
 
 ### Measured baseline
 
-[Survey run 52338190067](https://github.com/stockedge/lean4-isabelle/actions/runs/52338190067) at 41bbe85 was incomplete. Of 2,557 candidate files, 313 passed file-level replay and 248 had a checked subset. Across those files 268 scripts were proof-guided and 2,211 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
+[Survey run 52436076514](https://github.com/stockedge/lean4-isabelle/actions/runs/52436076514) at d677504 was incomplete. Of 2,530 candidate files, 375 passed file-level replay and 345 had a checked subset. Of 5,344 checked propositions, 663 scripts were proof-guided and 4,681 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. This run predates the bitwise operator changes. To reproduce the report, run
 
 ```sh
-gh run download 52338190067 -D artifacts
+gh run download 52436076514 -D artifacts
 node report.mjs artifacts
 ```
 

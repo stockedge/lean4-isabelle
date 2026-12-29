@@ -1,16 +1,61 @@
 import {readFileSync,writeFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
 const root = process.argv[2]
-const list = []
+const commit='6be762c4573d467cf3159beda61a8e74cc269a36'
+const inventory=readFileSync(root+'/survey-0/inventory.json','utf8')
+const {summary,rows}=JSON.parse(inventory)
+assert.equal(summary.commit,commit)
+const expected=rows.filter(x=>x.candidates.length)
+const index=new Map(expected.map(({file},i)=>[file,i]))
+const list=[]
 for(let i=0;i<4;i++){
- const src=readFileSync(root+'/survey-'+i+'/survey/results.jsonl','utf8')
+ const base=root+'/survey-'+i+'/'
+ assert.ok(readFileSync(base+'inventory.json','utf8')===inventory,'inconsistent inventories')
+ const src=readFileSync(base+'survey/results.jsonl','utf8')
+ const totals={}
  for(const line of src.trim().split('\n')){
-   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[]}=JSON.parse(line)
+   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts}=JSON.parse(line)
+   const id=index.get(file)
+   assert.equal(id%4,i,file)
+   const candidates=expected[id].candidates
+   assert.equal(candidates.length,possibleDeclarations,file)
+   totals[status]=(totals[status]||0)+1
    const passed=status==='batch-checked'||status==='partial-checked'
+   if(passed){
+     assert.equal(theory,'Survey'+id,file)
+     assert.deepEqual(sources.map(([n])=>n).sort((a,b)=>a-b),candidates.map(([n])=>n),file)
+     assert.equal(missing.length,0,file)
+     assert.ok(mapping.length>0,file)
+     const checked=[]
+     const all=[]
+     for(const part of parts){
+       assert.match(part.name,new RegExp('^'+theory+'(P[0-9]+[LR]*)?$'))
+       const text=readFileSync(base+'survey/'+part.name+'.thy','utf8')
+       assert.ok(text.startsWith('theory '+part.name+' imports '),part.name)
+       const ids=Array.from(text.matchAll(/^lemma (l\d+):/gm),m=>m[1])
+       assert.deepEqual(ids,part.map.map(x=>x.split(' ')[0]),part.name)
+       all.push(...part.map)
+       if(part.status==='batch-checked')checked.push(...part.map)
+       else assert.equal(part.status,'batch-unconfirmed')
+     }
+     assert.deepEqual(mapping,checked,file)
+     assert.equal(status==='batch-checked',all.length===checked.length && rejected.length===0,file)
+     const names=all.map((x,j)=>{
+       const m=x.match(/^l(\d+) (.+) #\[.*\] (true|false)$/)
+       assert.ok(m && Number(m[1])===j,file)
+       return m[2]
+     })
+     for(const item of programs)names.push(item.slice('PROGRAM '.length))
+     const remaining=new Set(sources.map(([,name])=>name))
+     for(const name of names)assert.ok(remaining.delete(name),file+' '+name)
+     assert.equal(remaining.size,rejected.length,file)
+     for(const name of remaining)assert.ok(rejected.some(x=>x.startsWith('REJECT unsupported '+name+' ')||x.startsWith('REJECT axiom '+name+' ')),file)
+   }
    const directed=mapping.filter(x=>x.endsWith(' true')).length
    list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
  }
+ assert.deepEqual(totals,JSON.parse(readFileSync(base+'survey/summary.json','utf8')))
 }
-const expected=JSON.parse(readFileSync(root+'/survey-0/inventory.json','utf8')).rows.filter(x=>x.candidates.length)
 const files=new Set(list.map(x=>x.file))
 if(files.size!==list.length || files.size!==expected.length || expected.some(x=>!files.has(x.file))) throw Error('incomplete or duplicated input')
 list.sort((a,b)=>a.file.localeCompare(b.file,'en'))
