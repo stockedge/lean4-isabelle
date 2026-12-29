@@ -168,6 +168,9 @@ in
   val _ = check @{thm Replay.l157} @{prop "ALL p::nat * nat. snd p < 0 --> False"}
   val _ = check @{thm Replay.l158} @{prop "ALL n::nat. ALL xs::nat list. (ALL z. z \<in> set xs --> z < 2^n) & length xs = 3 --> length xs = 3"}
   val _ = check @{thm Replay.l159} @{prop "ALL n::nat. ([]::nat list) = []"}
+  val _ = check @{thm Replay.l160} @{prop "ALL n x::nat. x < n --> (ALL xs::nat list. (ALL y. y \<in> set xs --> y < n) --> ((x \<in> set (rev xs)) = (x \<in> set xs)))"}
+  val _ = check @{thm Replay.l161} @{prop "ALL A::'a0 set. ALL x::'a0. x \<in> A --> (ALL xs::'a0 list. xs \<in> lists A --> ((x \<in> set xs) = (x \<in> set xs)))"}
+  val _ = check @{thm Replay.l162} @{prop "ALL n::nat. ~ (n \<in> set [])"}
 end
 \<close>
 end

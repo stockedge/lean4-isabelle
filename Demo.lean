@@ -138,4 +138,7 @@ theorem e (n : Nat) (xs : List (Option (Fin n × Nat))) : xs.reverse.reverse = x
 theorem f (p : Nat × Fin 0) : False := Fin.elim0 p.2
 theorem g (n : Nat) (v : Vector (BitVec n) 3) : v.toArray.size = 3 := v.size_toArray
 theorem h (n : Nat) : ([] : List (Fin n)) = [] := rfl
+theorem i (n : Nat) (x : Fin n) (xs : List (Fin n)) : x ∈ xs.reverse ↔ x ∈ xs := List.mem_reverse
+theorem j (α : Type) (x : α) (xs : Array α) : x ∈ xs.toList ↔ x ∈ xs := by simp
+theorem k (n : Nat) : n ∉ ([] : List Nat) := by simp
 end zzzzzzzzzzzzzzzzzzzzz_word

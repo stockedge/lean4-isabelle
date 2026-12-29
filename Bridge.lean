@@ -263,6 +263,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Int.toNat then return s!"(nat {← emit x ctx})"
       if fn == ``Int.natAbs then return s!"(nat (abs {← emit x ctx}))"
       if fn == ``Int.ofNat then return s!"(int {← emit x ctx})"
+    if let [_,container,inst,xs,x] := as then
+      if fn == ``Membership.mem &&
+          ((container.isAppOfArity ``List 1 && inst.isAppOfArity ``List.instMembership 1) ||
+           (container.isAppOfArity ``Array 1 && inst.isAppOfArity ``Array.instMembership 1)) then
+        return s!"({← emit x ctx} \\<in> set {← emit xs ctx})"
     if let [_,p,_,a,b] := as then
       if fn == ``dite then
         if let .lam _ _ yes _ := a then

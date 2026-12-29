@@ -537,4 +537,10 @@ lemma l159: "(\<forall>x0::nat. (([]::nat list) = ([]::nat list)))"
   apply (rule allI)
   apply (rule refl | simp)
   done
+lemma l160: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < x0 \<longrightarrow> (\<forall>x2::(nat list). (\<forall>z2_0::nat. z2_0 \<in> set x2 \<longrightarrow> z2_0 < x0) \<longrightarrow> ((x1 \<in> set (rev x2)) \<longleftrightarrow> (x1 \<in> set x2)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l161: "(\<forall>A0::'a0 set. (\<forall>x1::'a0. x1 \<in> A0 \<longrightarrow> (\<forall>x2::('a0 list). x2 \<in> (lists A0) \<longrightarrow> ((x1 \<in> set x2) \<longleftrightarrow> (x1 \<in> set x2)))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l162: "(\<forall>x0::nat. (\<not> (x0 \<in> set ([]::nat list))))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end

@@ -51,7 +51,7 @@ writeFileSync('build/All.lean',input)
 writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==160) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==163) throw Error('missing lemmas')
 // Require guided cases to keep their introduction/elimination rules even
 // if fallback automation could also establish the statement.
 const generated = readFileSync(target,'utf8')
@@ -85,6 +85,7 @@ for (const [src,reason] of [
   ['axiom fake : False\ntheorem bad : False := fake','forbidden axiom'],
   ['theorem dep (α : Nat → Type) (x : α 0) : x = x := rfl','unsupported expression'],
   ['local instance : Add Nat := ⟨fun _ _ => 0⟩\ntheorem overrideAdd (x : Nat) : x + x = 0 := rfl','unsupported expression'],
+  ['local instance : Membership Nat (List Nat) := ⟨fun _ _ => True⟩\ntheorem overrideMem : 1 ∈ ([] : List Nat) := True.intro','unsupported expression'],
   ['def foo : Nat := 0','no named theorems']
 ]) {
   writeFileSync('build/Reject.lean',src+'\n')
@@ -93,4 +94,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 45 upstream examples, 115 local lemmas, 5 rejection tests, 160 reference statements and 1 mutation')
+console.log('PASS: 45 upstream examples, 118 local lemmas, 6 rejection tests, 163 reference statements and 1 mutation')
