@@ -61,6 +61,14 @@ jobs:
         run: |
           node survey.mjs upstream /bitvec_ofNatClamp.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/bitvec_ofNatClamp.lean');eq(r.status,'batch-checked');eq(r.mapping.length,4)"
+      - name: Replay Lean wide zero-count examples
+        run: |
+          node survey.mjs upstream /bitvec_zero_counts.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/compile/bitvec_zero_counts.lean');eq(r.status,'batch-checked');eq(r.mapping.length,9)"
+      - name: Replay Lean trailing-zero examples
+        run: |
+          node survey.mjs upstream /trailingZeros.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/compile/trailingZeros.lean');eq(r.status,'batch-checked');eq(r.mapping.length,26)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -77,4 +85,6 @@ jobs:
             build/survey/Survey168.thy
             build/survey/Survey970.thy
             build/survey/Survey469*.thy
+            build/survey/Survey66.thy
+            build/survey/Survey68.thy
             build/survey/results.jsonl

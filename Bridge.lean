@@ -656,6 +656,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
     if let [w] := as then
+      if fn == ``Nat.log2 then return s!"(bridge_log {← emit w ctx})"
+      if fn == ``Nat.trailingZeros then return s!"(bridge_tz {← emit w ctx})"
+      if fn == ``Int.trailingZeros then return s!"(bridge_tz (nat (abs {← emit w ctx})))"
       if fn == ``BitVec.ofBool then return s!"(if {← emit w ctx} then (1::nat) else 0)"
       if fn == ``BitVec.intMin || fn == ``BitVec.intMax then
         let n ← emit w ctx
@@ -708,16 +711,24 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``BitVec.abs then
         let n ← emit w ctx
         return s!"(nat (abs {signedBits n (← emit a ctx)}) mod (2 ^ {n}))"
-      if fn == ``BitVec.cpop || fn == ``BitVec.clz then
+      if fn == ``BitVec.ctz then
+        let x ← emit a ctx
+        return s!"(if {x} = 0 then {← emit w ctx} else bridge_tz {x})"
+      if [``BitVec.cpop,``BitVec.clz,``BitVec.reverse].contains fn then
         let n ← emit w ctx
         let bit := bitAt (← emit a ctx) "idx"
         -- Enumerate short literal ranges directly. Keep the HOL range for
         -- symbolic or large widths to avoid unbounded theory expansion.
         let width? := if w.isAppOfArity ``OfNat.ofNat 3 then w.appFn!.appArg!.rawNatLit? else w.rawNatLit?
+        if fn == ``BitVec.clz && width?.getD 65 > 64 then
+          let x ← emit a ctx
+          return s!"(if {x} = 0 then {n} else {n} - (bridge_log {x} + 1))"
         let indices := match width? with
           | some k => if k ≤ 64 then "[" ++ String.intercalate "," ((List.range k).map toString) ++ "]"
                       else s!"[0..<{n}]"
           | none => s!"[0..<{n}]"
+        if fn == ``BitVec.reverse then
+          return s!"(foldl (\\<lambda>acc idx. 2 * acc + (if {bit} then 1 else 0)) (0::nat) {indices})"
         if fn == ``BitVec.cpop then return s!"(length (filter (\\<lambda>idx. {bit}) {indices}))"
         return s!"(length (takeWhile (\\<lambda>idx. \\<not> {bit}) (rev {indices})))"
     if let [w,a,b] := as then
@@ -917,7 +928,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           if fn == k && inst.isAppOfArity base 1 then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
       if t.isConstOf ``Int then
-        for (k,base,op) in [(``LT.lt,``Int.instLTInt,"<"),(``LE.le,``Int.instLEInt,"\\<le>"),
+        for (k,base,op) in [(``Dvd.dvd,``Int.instDvd,"dvd"),(``LT.lt,``Int.instLTInt,"<"),(``LE.le,``Int.instLEInt,"\\<le>"),
             (``GE.ge,``Int.instLEInt,"\\<ge>"),(``GT.gt,``Int.instLTInt,">")] do
           if fn == k && inst.isConstOf base then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
@@ -1194,6 +1205,84 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) : Except Str
     term := next
   renderTerm (ds.lower (lowerEnums env term))
 
+def zeroCountLemmas : String :=
+  r#"definition bridge_log :: "nat \<Rightarrow> nat" where
+  "bridge_log n = (LEAST k. n < 2 ^ Suc k)"
+definition bridge_tz :: "nat \<Rightarrow> nat" where
+  "bridge_tz n = (if n = 0 then 0 else (LEAST k. \<not> (2 ^ Suc k) dvd n))"
+lemma bridge_log_pow [simp]: "bridge_log (2 ^ k) = k"
+  unfolding bridge_log_def by (rule Least_equality) (simp_all del: power_Suc)
+lemma bridge_tz_pow [simp]: "bridge_tz (2 ^ k) = k"
+  unfolding bridge_tz_def by (simp del: power_Suc; rule Least_equality; simp add: dvd_power_iff_le del: power_Suc)
+lemma bridge_tz_odd [simp]: "odd n \<Longrightarrow> bridge_tz n = 0"
+  unfolding bridge_tz_def by (auto intro: Least_equality)
+lemma bridge_log_one [simp]: "bridge_log (Suc 0) = 0"
+  using bridge_log_pow[of 0] by simp
+lemma bridge_small: "n \<le> w \<Longrightarrow> n mod 2 ^ w = (n::nat)"
+  by (rule mod_less) (meson le_less_trans less_exp)
+lemma bridge_pow_mod: "k < w \<Longrightarrow> 2 ^ k mod 2 ^ w = (2::nat) ^ k"
+  by (rule mod_less) simp
+lemma bridge_tz_zero [simp]: "bridge_tz 0 = 0"
+  by (simp add: bridge_tz_def)
+lemma bridge_tz_cert:
+  assumes d: "2 ^ k dvd n" and nd: "\<not> 2 ^ Suc k dvd n"
+  shows "bridge_tz n = k"
+proof -
+  have nz: "n \<noteq> 0" using nd by (metis dvd_0_right)
+  have "(LEAST i. \<not> 2 ^ Suc i dvd n) = k"
+  proof (rule Least_equality)
+    show "\<not> 2 ^ Suc k dvd n" by (rule nd)
+  next
+    fix i assume a: "\<not> 2 ^ Suc i dvd n"
+    show "k \<le> i" by (metis a d dvd_trans le_imp_power_dvd not_less_eq_eq)
+  qed
+  then show ?thesis by (simp add: bridge_tz_def nz)
+qed
+lemma bridge_tz_shift [simp]: "odd n \<Longrightarrow> bridge_tz (n * 2 ^ k) = k"
+  by (rule bridge_tz_cert) (simp_all add: power_Suc2 mult.commute)
+lemma bridge_tz_mod: "n < 2 ^ w \<Longrightarrow> bridge_tz n mod 2 ^ w = bridge_tz n"
+proof (cases "n = 0")
+  case False
+  assume lt: "n < 2 ^ w"
+  have nd: "\<not> 2 ^ Suc w dvd n"
+    using dvd_imp_le[of "2 ^ Suc w" n] lt False by (auto; linarith)
+  have "bridge_tz n \<le> w" unfolding bridge_tz_def by (simp only: False if_False; rule Least_le; rule nd)
+  then show ?thesis by (rule bridge_small)
+qed simp
+lemma bridge_tz_pair [simp]: "i < j \<Longrightarrow> bridge_tz (2^i + 2^j) = i"
+proof (rule bridge_tz_cert)
+  assume a: "i < j"
+  show "2^i dvd (2::nat)^i + 2^j" using a by (simp add: dvd_power_iff_le)
+  have "2 ^ Suc i dvd (2::nat)^j" using a by (simp add: dvd_power_iff_le del: power_Suc)
+  then show "\<not> 2 ^ Suc i dvd (2::nat)^i + 2^j"
+    by (simp add: dvd_add_left_iff dvd_power_iff_le del: power_Suc)
+qed
+lemma bridge_mod_shift: "n + k \<le> w \<Longrightarrow> n * 2^k mod 2^w = (n::nat) * 2^k"
+proof -
+  assume h: "n + k \<le> w"
+  have "n * 2^k < (2::nat)^(n+k)" by (simp add: power_add)
+  also have "... \<le> 2^w" using h by simp
+  finally show ?thesis by (rule mod_less)
+qed
+lemma bridge_tz_double: "n > 0 \<Longrightarrow> bridge_tz (2 * n) = Suc (bridge_tz n)"
+proof -
+  assume pos: "n > 0"
+  let ?P = "\<lambda>i. \<not> 2 ^ Suc i dvd n"
+  have eq: "bridge_tz n = (LEAST i. ?P i)" using pos by (simp add: bridge_tz_def)
+  have aux: "?P n" using pos less_exp[of n] dvd_imp_le[of "2^Suc n" n] by (auto; linarith)
+  have nd: "?P (bridge_tz n)" unfolding eq by (rule LeastI[where k=n]) (rule aux)
+  have d: "2 ^ bridge_tz n dvd n"
+  proof (cases "bridge_tz n")
+    case (Suc i)
+    have "\<not> ?P i" using Suc eq Least_le[of ?P i] by auto
+    then show ?thesis using Suc by simp
+  qed simp
+  show ?thesis using d nd by (intro bridge_tz_cert) (simp_all add: power_Suc)
+qed
+lemma bridge_tz_even [simp]: "bridge_tz (numeral (Num.Bit0 m)) = Suc (bridge_tz (numeral m))"
+  using bridge_tz_double[of "numeral m"] by simp
+"#
+
 def lowDigits : String :=
   "lemma low_digits:\n" ++
   "  fixes a b c d r :: int and m n k :: nat\n" ++
@@ -1330,7 +1419,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     let prop := if portable then
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
-    let rules? := if portable || native?.isSome then none else steps value
+    let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
+    let rules? := if counts || portable || native?.isSome then none else steps value
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
@@ -1338,7 +1428,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else rules
         String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if portable || native?.isSome then
+        if counts then
+          "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
+        else if portable || native?.isSome then
           "  by ((simp; fail) | auto)"
         else if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
@@ -1369,6 +1461,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       out := out ++ s!"lemma range_{count}_{j}: \"{goal}\"\nproof (intro allI)\n  fix {fixed}\n  show \"{bound}\" by (induction idx) (auto split: if_splits)\nqed\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if out.contains "bridge_log " || out.contains "bridge_tz " then
+    out := out.replace "lemma l0:" (zeroCountLemmas ++ "lemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"

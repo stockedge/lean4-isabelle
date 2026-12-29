@@ -20,3 +20,4 @@ theorem check18 : BitVec.ssubOverflow 8#4 1#4 = true := by decide
 theorem check19 : BitVec.smulOverflow 12#4 3#4 = true := by decide
 theorem check20 : BitVec.smulOverflow 12#4 2#4 = false := by decide
 theorem check21 : BitVec.negOverflow 0#0 = false := by decide
+theorem check22 : (13#4).reverse.toNat = 11 := by decide

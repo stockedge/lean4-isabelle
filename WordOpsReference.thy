@@ -28,6 +28,7 @@ in
   val _ = check @{thm Replay.l19} @{prop "(let v = (let u = (12::nat) mod 2^4; m = 2^4::nat in if 2*u < m then int u else int u - int m) * (let u = (3::nat) mod 2^4; m = 2^4::nat in if 2*u < m then int u else int u - int m); bound = (2::int)^(4-1) in bound \<le> v \<or> v < -bound) = True"}
   val _ = check @{thm Replay.l20} @{prop "(let v = (let u = (12::nat) mod 2^4; m = 2^4::nat in if 2*u < m then int u else int u - int m) * (let u = (2::nat) mod 2^4; m = 2^4::nat in if 2*u < m then int u else int u - int m); bound = (2::int)^(4-1) in bound \<le> v \<or> v < -bound) = False"}
   val _ = check @{thm Replay.l21} @{prop "((let u = (0::nat) mod 2^0; m = 2^0::nat in if 2*u < m then int u else int u - int m) = -(2^(0-1))) = False"}
+  val _ = check @{thm Replay.l22} @{prop "foldl (\<lambda>a k. 2*a + (if (13 mod 2^4::nat) div (2^k) mod 2 = 1 then 1 else 0)) (0::nat) [0,1,2,3] = 11"}
 end
 \<close>
 end
