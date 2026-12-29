@@ -216,6 +216,42 @@ in
   val _ = check @{thm Replay.l205} @{prop "(nat ((let u = (((2^32 - 2147483649 mod 2^32) mod 2^32)::nat); m = (2^32::nat) in if 2*u < m then int u else int u - int m) mod (2^64::int)) = 2147483647 mod 2^64 | nat ((let u = (((2^32 - 2147483649 mod 2^32) mod 2^32)::nat); m = (2^32::nat) in if 2*u < m then int u else int u - int m) mod (2^64::int)) = ((2^64 - 2147483649 mod 2^64) mod 2^64)) & (nat ((let u = (((2^64 - 2147483649 mod 2^64) mod 2^64)::nat); m = (2^64::nat) in if 2*u < m then int u else int u - int m) mod (2^64::int)) = 2147483647 mod 2^64 | nat ((let u = (((2^64 - 2147483649 mod 2^64) mod 2^64)::nat); m = (2^64::nat) in if 2*u < m then int u else int u - int m) mod (2^64::int)) = ((2^64 - 2147483649 mod 2^64) mod 2^64))"}
   val _ = check @{thm Replay.l206} @{prop "(ALL x::nat. x < 2^32 --> x < 2^32) & (ALL x::nat. x < 2^64 --> x < 2^64)"}
   val _ = check @{thm Replay.l207} @{prop "((32::nat) = 32 | (32::nat) = 64) & ((64::nat) = 32 | (64::nat) = 64)"}
+  val _ = check @{thm Replay.l208} @{prop "(42 mod 2^8::nat) = (42 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l209} @{prop "(42 mod 2^16::nat) = (42 mod 2^16::nat)"}
+  val _ = check @{thm Replay.l210} @{prop "(42 mod 2^32::nat) = (42 mod 2^32::nat)"}
+  val _ = check @{thm Replay.l211} @{prop "(42 mod 2^64::nat) = (42 mod 2^64::nat)"}
+  val _ = check @{thm Replay.l212} @{prop "((42 mod 2^32::nat) = (42 mod 2^32::nat)) & ((42 mod 2^64::nat) = (42 mod 2^64::nat))"}
+  val _ = check @{thm Replay.l213} @{prop "(42 mod 2^8::nat) = (42 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l214} @{prop "(42 mod 2^16::nat) = (42 mod 2^16::nat)"}
+  val _ = check @{thm Replay.l215} @{prop "(42 mod 2^32::nat) = (42 mod 2^32::nat)"}
+  val _ = check @{thm Replay.l216} @{prop "(42 mod 2^64::nat) = (42 mod 2^64::nat)"}
+  val _ = check @{thm Replay.l217} @{prop "((42 mod 2^32::nat) = (42 mod 2^32::nat)) & ((42 mod 2^64::nat) = (42 mod 2^64::nat))"}
+  val _ = check @{thm Replay.l218} @{prop "(42 mod 2^8::nat) = (42 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l219} @{prop "(42 mod 2^16::nat) = (42 mod 2^16::nat)"}
+  val _ = check @{thm Replay.l220} @{prop "(42 mod 2^32::nat) = (42 mod 2^32::nat)"}
+  val _ = check @{thm Replay.l221} @{prop "(42 mod 2^64::nat) = (42 mod 2^64::nat)"}
+  val _ = check @{thm Replay.l222} @{prop "((42 mod 2^32::nat) = (42 mod 2^32::nat)) & ((42 mod 2^64::nat) = (42 mod 2^64::nat))"}
+  val _ = check @{thm Replay.l223} @{prop "((2^8 - (1 mod 2^8::nat)) mod 2^8::nat) = (255 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l224} @{prop "((2^8 - (1 mod 2^8::nat)) mod 2^8::nat) = (255 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l225} @{prop "((2^16 - (1 mod 2^16::nat)) mod 2^16::nat) = (65535 mod 2^16::nat)"}
+  val _ = check @{thm Replay.l226} @{prop "((2^16 - (1 mod 2^16::nat)) mod 2^16::nat) = (65535 mod 2^16::nat)"}
+  val _ = check @{thm Replay.l227} @{prop "((2^32 - (1 mod 2^32::nat)) mod 2^32::nat) = (4294967295 mod 2^32::nat)"}
+  val _ = check @{thm Replay.l228} @{prop "((2^32 - (1 mod 2^32::nat)) mod 2^32::nat) = (4294967295 mod 2^32::nat)"}
+  val _ = check @{thm Replay.l229} @{prop "((2^64 - (1 mod 2^64::nat)) mod 2^64::nat) = (18446744073709551615 mod 2^64::nat)"}
+  val _ = check @{thm Replay.l230} @{prop "((2^64 - (1 mod 2^64::nat)) mod 2^64::nat) = (18446744073709551615 mod 2^64::nat)"}
+  val _ = check @{thm Replay.l231} @{prop "(((2^32 - (1 mod 2^32::nat)) mod 2^32::nat) = (18446744073709551615 mod 2^32::nat)) & (((2^64 - (1 mod 2^64::nat)) mod 2^64::nat) = (18446744073709551615 mod 2^64::nat))"}
+  val _ = check @{thm Replay.l232} @{prop "(((2^32 - (1 mod 2^32::nat)) mod 2^32::nat) = (18446744073709551615 mod 2^32::nat)) & (((2^64 - (1 mod 2^64::nat)) mod 2^64::nat) = (18446744073709551615 mod 2^64::nat))"}
+  val _ = check @{thm Replay.l233} @{prop "(42 mod 2^8::nat) = (42 mod 2^8::nat)"}
+  val _ = check @{thm Replay.l234} @{prop "(42 mod 2^16::nat) = (42 mod 2^16::nat)"}
+  val _ = check @{thm Replay.l235} @{prop "(42 mod 2^32::nat) = (42 mod 2^32::nat)"}
+  val _ = check @{thm Replay.l236} @{prop "(42 mod 2^64::nat) = (42 mod 2^64::nat)"}
+  val _ = check @{thm Replay.l237} @{prop "((42 mod 2^32::nat) = (42 mod 2^32::nat)) & ((42 mod 2^64::nat) = (42 mod 2^64::nat))"}
+  val _ = check @{thm Replay.l238} @{prop "(nat ((sgn (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * sgn (let u = (3 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * (abs (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) div abs (let u = (3 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m))) mod (2^8::int)), nat ((sgn (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * (abs (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) mod abs (let u = (3 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m))) mod (2^8::int))) = (((2^8 - (2 mod 2^8::nat)) mod 2^8::nat), ((2^8 - (1 mod 2^8::nat)) mod 2^8::nat))"}
+  val _ = check @{thm Replay.l239} @{prop "(nat ((sgn (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * sgn (let u = (0 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * (abs (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) div abs (let u = (0 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m))) mod (2^8::int)), nat ((sgn (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) * (abs (let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) mod abs (let u = (0 mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m))) mod (2^8::int))) = ((0 mod 2^8::nat), ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat))"}
+  val _ = check @{thm Replay.l240} @{prop "(nat (((let u = ((2^8 - (7 mod 2^8::nat)) mod 2^8::nat); m = (2^8::nat) in if 2*u < m then int u else int u - int m) div 2^(((2^8 - (1 mod 2^8::nat)) mod 2^8::nat) mod 8)) mod (2^8::int)), ((1 mod 2^8::nat) * 2^((9 mod 2^8::nat) mod 8)) mod 2^8, (12 mod 2^8::nat) div 2^((10 mod 2^8::nat) mod 8)) = (((2^8 - (1 mod 2^8::nat)) mod 2^8::nat), (2 mod 2^8::nat), (3 mod 2^8::nat))"}
+  val _ = check @{thm Replay.l241} @{prop "ALL x::nat. x < 2^16 --> (ALL y::nat. y < 2^16 --> (x AND y, x OR y, x XOR y, 2^16 - 1 - x) = (x AND y, x OR y, x XOR y, 2^16 - 1 - x))"}
+  val _ = check @{thm Replay.l242} @{prop "((13 mod 2^8::nat) div (5 mod 2^8::nat), (13 mod 2^8::nat) mod (5 mod 2^8::nat), (7 mod 2^32::nat) div (0 mod 2^32::nat), (7 mod 2^32::nat) mod (0 mod 2^32::nat)) = ((2 mod 2^8::nat), (3 mod 2^8::nat), (0 mod 2^32::nat), (7 mod 2^32::nat))"}
+  val _ = check @{thm Replay.l243} @{prop "(10::nat) mod 3 = 1"}
 end
 \<close>
 end

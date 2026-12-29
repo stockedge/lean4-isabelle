@@ -156,3 +156,12 @@ namespace zzzzzzzzzzzzzzzzzzzzz_zwidth
 theorem a (x : USize) : x.toNat < USize.size := x.toBitVec.isLt
 theorem b : System.Platform.numBits = 32 ∨ System.Platform.numBits = 64 := System.Platform.numBits_eq
 end zzzzzzzzzzzzzzzzzzzzz_zwidth
+
+namespace zzzzzzzzzzzzzzzzzzzzz_zzzops
+theorem a : ((-7 : Int8) / 3, (-7 : Int8) % 3) = (-2, -1) := by decide
+theorem b : ((-7 : Int8) / 0, (-7 : Int8) % 0) = (0, -7) := by decide
+theorem c : ((-7 : Int8) >>> (-1), (1 : UInt8) <<< 9, (12 : UInt8) >>> 10) = (-1, 2, 3) := by decide
+theorem d (x y : UInt16) : (x &&& y, x ||| y, x ^^^ y, ~~~x) = (x &&& y, x ||| y, x ^^^ y, ~~~x) := rfl
+theorem e : (13#8 / 5#8, 13#8 % 5#8, (7 : UInt32) / 0, (7 : UInt32) % 0) = (2#8,3#8,0,7) := by decide
+theorem f : (10 : Fin 3).val = 1 := rfl
+end zzzzzzzzzzzzzzzzzzzzz_zzzops

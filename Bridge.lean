@@ -251,6 +251,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if let [_,n,inst] := as then
           if fn == ``OfNat.ofNat && inst.isAppOfArity (.str name "instOfNat") 1 then
             return s!"({← emit n ctx} mod {m})"
+          if fn == ``Complement.complement && n.isConstOf (std "Complement") then
+            return s!"({m} - 1 - {← emit inst ctx})"
           if fn == ``Neg.neg && n.isConstOf (if signed then .str name "instNeg" else std "Neg") then
             return s!"(({m} - {← emit inst ctx}) mod {m})"
         if let [_,inst,a,b] := as then
@@ -260,6 +262,28 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
               return s!"({repr (← emit a ctx)} {op} {repr (← emit b ctx)})"
         if let [_,u,v,inst,a,b] := as then
           if u == t && v == t then
+            for (k,wrap,c,op) in [
+                (``HDiv.hDiv,``instHDiv,"Div","div"), (``HMod.hMod,``instHMod,"Mod","mod"),
+                (``HAnd.hAnd,``instHAndOfAndOp,"AndOp","AND"), (``HOr.hOr,``instHOrOfOrOp,"OrOp","OR"),
+                (``HXor.hXor,``instHXorOfXorOp,"XorOp","XOR"),
+                (``HShiftLeft.hShiftLeft,``instHShiftLeftOfShiftLeft,"ShiftLeft","left"),
+                (``HShiftRight.hShiftRight,``instHShiftRightOfShiftRight,"ShiftRight","right")] do
+              if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf (std c) then
+                let x ← emit a ctx
+                let y ← emit b ctx
+                -- All supported widths divide 2^w. Taking the residue of the
+                -- bit pattern gives the signed shift count modulo w as well.
+                let factor := s!"(2 ^ ({y} mod {w}))"
+                if op == "left" then return s!"(({x} * {factor}) mod {m})"
+                if op == "right" then
+                  if signed then return bitsOfInt w s!"({signedBits w x} div {factor})"
+                  return s!"({x} div {factor})"
+                if signed && (op == "div" || op == "mod") then
+                  let i := signedBits w x
+                  let j := signedBits w y
+                  let sign := if op == "div" then s!"sgn {i} * sgn {j}" else s!"sgn {i}"
+                  return bitsOfInt w s!"({sign} * (abs {i} {op} abs {j}))"
+                return s!"({x} {op} {y})"
             for (k,wrap,c,op) in [(``HAdd.hAdd,``instHAdd,"Add","+"),(``HSub.hSub,``instHSub,"Sub","-"),
                 (``HMul.hMul,``instHMul,"Mul","*")] do
               if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf (std c) then
@@ -373,6 +397,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [t,n,inst] := as then
       if fn == ``Prod.fst then return s!"(fst {← emit inst ctx})"
       if fn == ``Prod.snd then return s!"(snd {← emit inst ctx})"
+      if fn == ``OfNat.ofNat && t.isAppOfArity ``Fin 1 && inst.isAppOfArity ``Fin.instOfNat 3 then
+        return s!"({← emit n ctx} mod {← emit t.appArg! ctx})"
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
     if let [_w,start,len,x] := as then
@@ -424,6 +450,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
             if bv && op == "*" then return s!"({shifted} mod (2 ^ {← emit t.appArg! ctx}))"
             return shifted
       if t.isAppOfArity ``BitVec 1 && t == u && u == v then
+        for (k,wrap,base,op) in [(``HDiv.hDiv,``instHDiv,``BitVec.instDiv,"div"),
+            (``HMod.hMod,``instHMod,``BitVec.instMod,"mod")] do
+          if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isAppOfArity base 1 then
+            return s!"({← emit a ctx} {op} {← emit b ctx})"
         for (k,wrap,base,op) in [(``HAdd.hAdd,``instHAdd,``BitVec.instAdd,"+"),
             (``HSub.hSub,``instHSub,``BitVec.instSub,"-"),(``HMul.hMul,``instHMul,``BitVec.instMul,"*")] do
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isAppOfArity base 1 then

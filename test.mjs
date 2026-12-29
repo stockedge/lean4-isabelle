@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 const fixtures = {
+  trivial_uint: ['02328ff72b22e35ebc0a96d3a7308dcf602ee0a4',30],
   sint_conversions: ['da0d7659d12728cf9a28f7f0765cd1c90599fc15',33],
   'sint-abs': ['3bde3bb03e6459c7ce590352aa41e220c4db30c6',4],
   StringLit: ['4a8db835302f5da1b6e8e48a0a9f2b001402a4f0',2,'pkg/leanchecker/LeanCheckerTests'],
@@ -38,11 +39,11 @@ for (const [name,[sha,count,dir='elab']] of Object.entries(fixtures)) {
   }
   writeFileSync('build/'+name+'.lean',raw)
   execFileSync('lean',['build/'+name+'.lean'],{stdio:'inherit'})
-  if(name==='sint_conversions'){
-    const ns='zzzzzzzzzzzzzzzzzzzzz_zcasts'
+  if(name==='sint_conversions' || name==='trivial_uint'){
+    const ns='zzzzzzzzzzzzzzzzzzzzz_' + (name==='trivial_uint'?'zzuint':'zcasts')
     let i=0
     input+='\nnamespace '+ns+'\n'+raw.toString().replace(/^example\b/gm,()=> 'theorem t'+String(++i).padStart(2,'0'))+'\nend '+ns+'\n'
-    if(i!==count) throw Error('signed conversion example count mismatch')
+    if(i!==count) throw Error(name+' example count mismatch')
     continue
   }
   if(name==='sint-abs'){
@@ -67,7 +68,7 @@ writeFileSync('build/All.lean',input)
 writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==208) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==244) throw Error('missing lemmas')
 // Require guided cases to keep their introduction/elimination rules even
 // if fallback automation could also establish the statement.
 const generated = readFileSync(target,'utf8')
@@ -111,4 +112,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 82 upstream examples, 126 local lemmas, 7 rejection tests, 208 reference statements and 1 mutation')
+console.log('PASS: 112 upstream examples, 132 local lemmas, 7 rejection tests, 244 reference statements and 1 mutation')
