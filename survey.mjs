@@ -3,6 +3,7 @@
 import {readFileSync,writeFileSync,mkdirSync,appendFileSync,rmSync,existsSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {resolve} from 'node:path'
+import {rejectedFalse} from './negative.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
@@ -124,8 +125,7 @@ function check(group){
       // failure at the false proposition, never timeouts or infrastructure errors.
       const negative = ['challenge-olean-issue','check-audit-reject'].some(test=>
         s.r.file==='tests/lake/tests/'+test+'/Solution.lean')
-      const rejected=negative && readFileSync(base+'/'+s.name+'.thy','utf8').includes('lemma l0: "False"') &&
-        log.split('\n').some(line=>line.includes('/'+s.name+'.thy') && line.includes('Failed to apply initial proof method (line 5 '))
+      const rejected=negative && rejectedFalse(s.name,readFileSync(base+'/'+s.name+'.thy','utf8'),log)
       if(!negative && s.map.length>1 && process.env.SCOPE==='arithmetic'){
         isolate(s)
         continue

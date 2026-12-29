@@ -89,10 +89,10 @@ node arithmetic-report.mjs arithmetic
 
 ### Measured baseline
 
-[Survey run 52436076514](https://github.com/stockedge/lean4-isabelle/actions/runs/52436076514) at d677504 was incomplete. Of 2,530 candidate files, 375 passed file-level replay and 345 had a checked subset. Of 5,344 checked propositions, 663 scripts were proof-guided and 4,681 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. This run predates the bitwise operator changes. To reproduce the report, run
+[Survey run 52447707158](https://github.com/stockedge/lean4-isabelle/actions/runs/52447707158) at a32678e was incomplete. Of 2,530 candidate files, 405 passed file-level replay and 352 had a checked subset. Of 5,577 checked propositions, 721 scripts were proof-guided and 4,856 propositions were independently reproved. Partial files are not counted as passing. The raw results classify two Lake negative cases as unconfirmed. Shard 2 logged rejection of False for Survey2314 and Survey2326 at line 6. The original classifier expected line 5. The updated classifier derives the proof line from the theory. The published counts retain the original statuses. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. This run predates the machine integer and simproc extensions. To reproduce the report, run
 
 ```sh
-gh run download 52436076514 -D artifacts
+gh run download 52447707158 -D artifacts
 node report.mjs artifacts
 ```
 
