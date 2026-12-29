@@ -94,3 +94,11 @@ theorem zzzzzzzzzzzzzzzzzz_g : (15#4).setWidth 2 = 3#2 := rfl
 theorem zzzzzzzzzzzzzzzzzz_h : (13#4).extractLsb' 1 2 = 2#2 := rfl
 theorem zzzzzzzzzzzzzzzzzz_i : BitVec.ofInt 4 (-2) = 14#4 := rfl
 theorem zzzzzzzzzzzzzzzzzz_j (w : Nat) (v : BitVec w) : BitVec.ofFin v.toFin = v := rfl
+theorem zzzzzzzzzzzzzzzzzzzz_a (n : Nat) (xs : Vector Nat n) : xs.toArray.size = n := xs.size_toArray
+theorem zzzzzzzzzzzzzzzzzzzz_b (n : Nat) (xs : Vector Nat n) : ∃ ys : Vector Nat n, ys = xs := ⟨xs,rfl⟩
+theorem zzzzzzzzzzzzzzzzzzzz_c : (#[1,2] : Array Nat)[2]? = none := by decide
+theorem zzzzzzzzzzzzzzzzzzzz_d : (#[1,2] : Array Nat)[1] = 2 := by decide
+theorem zzzzzzzzzzzzzzzzzzzz_e : (#[1,2] : Array Nat).modify 1 Nat.succ = #[1,3] := by decide
+theorem zzzzzzzzzzzzzzzzzzzz_f : (#[1,2] : Array Nat).modify 3 Nat.succ = #[1,2] := by decide
+theorem zzzzzzzzzzzzzzzzzzzz_g : (#[1,2,3] : Array Nat).extract 1 5 = #[2,3] := by decide
+theorem zzzzzzzzzzzzzzzzzzzz_h (xs : Array Nat) : (xs.push 3).size = xs.size + 1 := by simp

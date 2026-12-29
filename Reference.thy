@@ -121,6 +121,17 @@ in
   val _ = check @{thm Replay.l112} @{prop "(13::nat) mod 2^4 div 2^1 mod 2^2 = 2 mod 2^2"}
   val _ = check @{thm Replay.l113} @{prop "nat ((-2::int) mod 2^4) = 14 mod 2^4"}
   val _ = check @{thm Replay.l114} @{prop "ALL w v::nat. v < 2^w --> v = v"}
+  val _ = check @{thm Replay.l115} @{prop "map (\<lambda>x::nat. x+1) [1,2] = [2,3]"}
+  val _ = check @{thm Replay.l116} @{prop "map (\<lambda>x::nat. x+1) [] = []"}
+  val _ = check @{thm Replay.l117} @{prop "map (\<lambda>x::nat. x+1) [1,2] = [2,3]"}
+  val _ = check @{thm Replay.l118} @{prop "ALL n::nat. ALL xs::nat list. length xs = n --> length xs = n"}
+  val _ = check @{thm Replay.l119} @{prop "ALL n::nat. ALL xs::nat list. length xs = n --> (EX ys::nat list. length ys = n & ys = xs)"}
+  val _ = check @{thm Replay.l120} @{prop "(if 2 < length [1,2::nat] then Some ([1,2::nat] ! 2) else None) = None"}
+  val _ = check @{thm Replay.l121} @{prop "[1,2::nat] ! 1 = 2"}
+  val _ = check @{thm Replay.l122} @{prop "list_update [1,2::nat] 1 (Suc ([1,2] ! 1)) = [1,3]"}
+  val _ = check @{thm Replay.l123} @{prop "list_update [1,2::nat] 3 (Suc ([1,2] ! 3)) = [1,2]"}
+  val _ = check @{thm Replay.l124} @{prop "drop 1 (take 5 [1,2,3::nat]) = [2,3]"}
+  val _ = check @{thm Replay.l125} @{prop "ALL xs::nat list. length (xs @ [3]) = length xs + 1"}
 end
 \<close>
 end

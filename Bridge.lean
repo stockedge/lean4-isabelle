@@ -15,14 +15,14 @@ partial def ty (e : Expr) : Except String String := do
   if e.isConstOf ``Int then return "int"
   if e.isConstOf ``Rat then return "rat"
   if e.isConstOf ``Bool then return "bool"
-  if e.isAppOfArity ``List 1 then return s!"({← ty e.appArg!} list)"
+  if e.isAppOfArity ``List 1 || e.isAppOfArity ``Array 1 then return s!"({← ty e.appArg!} list)"
   if e.isAppOfArity ``Option 1 then return s!"({← ty e.appArg!} option)"
   throw s!"unsupported type {e}"
 
 -- Fresh free variables replace Lean type binders during translation only.
 -- A HOL set can be empty even though the surrounding HOL type is inhabited.
 partial def carrier? (a : Expr) : Option (String × String) := do
-  if a.isAppOfArity ``List 1 then
+  if a.isAppOfArity ``List 1 || a.isAppOfArity ``Array 1 then
     let (d,t) ← carrier? a.appArg!
     return (s!"(lists {d})", s!"({t} list)")
   if let .forallE _ src dst _ := a then
@@ -37,6 +37,13 @@ partial def carrier? (a : Expr) : Option (String × String) := do
     return (set, s!"({s} \\<Rightarrow> {t})")
   let .fvar ⟨.num .anonymous i⟩ := a | none
   return (s!"A{i}", s!"'a{i}")
+
+-- A Vector is represented by its elements, with both its length index and
+-- any abstract element carrier enforced at the quantifier.
+def vectorGuard (elem : Expr) (x n : String) : Except String (String × String) := do
+  if let some (domain,t) := carrier? elem then
+    return (s!"({t} list)", s!"({x} \\<in> lists {domain} \\<and> length {x} = {n})")
+  return (s!"({← ty elem} list)", s!"length {x} = {n}")
 
 -- BitVec and Fin values use their bounded natural representative. The
 -- doubled-value sign test also gives zero the correct meaning at width zero.
@@ -57,6 +64,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return x
   | .forallE _ a b _ =>
     if a.isAppOfArity ``Decidable 1 then return ← emit b (none :: ctx)
+    if a.isAppOfArity ``Vector 2 then
+      let x := s!"x{ctx.length}"
+      let (t,g) ← vectorGuard a.appFn!.appArg! x (← emit a.appArg! ctx)
+      return s!"(\\<forall>{x}::{t}. {g} \\<longrightarrow> {← emit b (some x :: ctx)})"
     if a.isAppOfArity ``BitVec 1 then
       let x := s!"x{ctx.length}"
       return s!"(\\<forall>{x}::nat. {x} < 2 ^ {← emit a.appArg! ctx} \\<longrightarrow> {← emit b (some x :: ctx)})"
@@ -98,6 +109,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let x := s!"x{ctx.length}"
       let b := e.appArg!.liftLooseBVars 0 1
       let body := (mkApp b (mkBVar 0)).headBeta
+      if a.isAppOfArity ``Vector 2 then
+        let (t,g) ← vectorGuard a.appFn!.appArg! x (← emit a.appArg! ctx)
+        return s!"(\\<exists>{x}::{t}. {g} \\<and> {← emit body (some x :: ctx)})"
       if a.isAppOfArity ``BitVec 1 then
         return s!"(\\<exists>{x}::nat. {x} < 2 ^ {← emit a.appArg! ctx} \\<and> {← emit body (some x :: ctx)})"
       if let some (domain,t) := carrier? a then
@@ -107,6 +121,37 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
+    if e.isConstOf ``Nat.succ then return "Suc"
+    if let [_,xs] := as then
+      if [``List.toArray,``Array.toList,``Array.mk].contains fn then return ← emit xs ctx
+      if fn == ``Array.size then return s!"(length {← emit xs ctx})"
+      if fn == ``Array.reverse then return s!"(rev {← emit xs ctx})"
+      if fn == ``Array.pop then return s!"(butlast {← emit xs ctx})"
+    if let [_,xs,v] := as then
+      if fn == ``Vector.toList || fn == ``Vector.toArray then return ← emit v ctx
+      if fn == ``Array.push then return s!"({← emit xs ctx} @ [{← emit v ctx}])"
+      if fn == ``Array.replicate then return s!"(replicate {← emit xs ctx} {← emit v ctx})"
+    if let [_,a,b,c] := as then
+      if fn == ``Vector.mk then return ← emit b ctx
+      if fn == ``Array.map || fn == ``List.map then return s!"(map {← emit b ctx} {← emit c ctx})"
+      if fn == ``Array.extract then return s!"(drop {← emit b ctx} (take {← emit c ctx} {← emit a ctx}))"
+      if fn == ``Array.setIfInBounds || fn == ``Array.modify then
+        let xs ← emit a ctx
+        let i ← emit b ctx
+        let v ← emit c ctx
+        let value := if fn == ``Array.modify then s!"({v} ({xs} ! {i}))" else v
+        return s!"(list_update {xs} {i} {value})"
+    if let [_,_,_,f,xs] := as then
+      if fn == ``Vector.map then return s!"(map {← emit f ctx} {← emit xs ctx})"
+    if let [_,_,_,_,inst,a,i,_] := as then
+      if fn == ``GetElem.getElem && (inst.isAppOfArity ``Array.instGetElemNatLtSize 1 ||
+          inst.isAppOfArity ``List.instGetElemNatLtLength 1) then return s!"({← emit a ctx} ! {← emit i ctx})"
+    if let [_,_,_,_,inst,a,i] := as then
+      if fn == ``GetElem?.getElem? && (inst.isAppOfArity ``Array.instGetElem?NatLtSize 1 ||
+          inst.isAppOfArity ``List.instGetElem?NatLtLength 1) then
+        let xs ← emit a ctx
+        let idx ← emit i ctx
+        return s!"(if {idx} < length {xs} then Some ({xs} ! {idx}) else None)"
     if let [t,inst,x] := as then
       if t.isConstOf ``Rat then
         if fn == ``Neg.neg && inst.isConstOf ``Rat.instNeg then return s!"(- {← emit x ctx})"
@@ -214,6 +259,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [_,a,b] := as then
       if fn == ``List.cons then return s!"({← emit a ctx} # {← emit b ctx})"
     if let [t,u,v,inst,a,b] := as then
+      if fn == ``HAppend.hAppend && t == u && u == v && t.isAppOfArity ``Array 1 &&
+          inst.isAppOfArity ``instHAppendOfAppend 2 && inst.appArg!.isAppOfArity ``Array.instAppend 1 then
+        return s!"({← emit a ctx} @ {← emit b ctx})"
       if fn == ``HAppend.hAppend && t == u && u == v && t.isAppOfArity ``List 1 &&
           inst.isAppOfArity ``instHAppendOfAppend 2 && inst.appArg!.isAppOfArity ``List.instAppend 1 then
         return s!"({← emit a ctx} @ {← emit b ctx})"
@@ -289,7 +337,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if fn == k then return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,a,b] := as then
       if fn == ``Eq || fn == ``Ne then
-        unless t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 || (carrier? t).isSome do
+        unless t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 || (carrier? t).isSome do
           let _ ← ty t
         let op := if fn == ``Eq then "=" else "\\<noteq>"
         return s!"({← emit a ctx} {op} {← emit b ctx})"
@@ -305,7 +353,7 @@ partial def steps (e : Expr) : Option (List String) := do
       -- Only carrier recognition is needed here, never a printed set name.
       return "rule allI" :: (← steps (body.instantiate1 (mkFVar ⟨.num .anonymous 0⟩)))
     if t.isSort && t != mkSort .zero then none
-    if (carrier? t).isSome || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
+    if (carrier? t).isSome || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
       return ["rule allI", "rule impI"] ++ (← steps body)
     let rule := if (ty t).isOk then "allI" else "impI"
     return ("rule " ++ rule) :: (← steps body)
@@ -314,7 +362,7 @@ partial def steps (e : Expr) : Option (List String) := do
   | _ =>
     if e.isAppOfArity ``Exists.intro 4 then
       let t := e.getAppArgs[0]!
-      if (carrier? t).isSome || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
+      if (carrier? t).isSome || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1 then
         -- Solve the witness equation before checking the domain restriction.
         guard (e.appArg!.isAppOfArity ``rfl 2 || e.appArg!.isAppOfArity ``Eq.refl 2)
         return ["rule exI", "rule conjI[rotated]", "rule refl",
@@ -345,7 +393,7 @@ partial def steps (e : Expr) : Option (List String) := do
       return "rule conjI" :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
     if e.isAppOfArity ``rfl 2 then
       let t := e.getAppArgs[0]!
-      guard ((ty t).isOk || (carrier? t).isSome || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1)
+      guard ((ty t).isOk || (carrier? t).isSome || t.isAppOfArity ``Vector 2 || t.isAppOfArity ``Fin 1 || t.isAppOfArity ``BitVec 1)
       return ["rule refl | simp"]
     if e.isAppOfArity ``Eq.refl 2 then return ["rule refl | simp"]
     if e.isAppOfArity ``True.intro 0 then return ["rule TrueI"]
