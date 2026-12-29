@@ -1,7 +1,7 @@
 {
   "counts": {
-    "batch-checked": 270,
-    "batch-unconfirmed": 96
+    "batch-checked": 289,
+    "batch-unconfirmed": 77
   },
   "rows": [
     {
@@ -114,14 +114,14 @@
       "name": "Hidden.get_eq_getElem",
       "status": "batch-checked",
       "theory": "Survey2146P184",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 61,
       "name": "Hidden.getElem!_eq_getElem?_getD",
       "status": "batch-checked",
       "theory": "Survey2146P131",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 66,
@@ -254,14 +254,14 @@
       "name": "Hidden.mem_dite_nil_left",
       "status": "batch-checked",
       "theory": "Survey2146P275",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 136,
       "name": "Hidden.mem_dite_nil_right",
       "status": "batch-checked",
       "theory": "Survey2146P276",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 139,
@@ -317,14 +317,14 @@
       "name": "Hidden.exists_mem_nil",
       "status": "batch-checked",
       "theory": "Survey2146P56",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 158,
       "name": "Hidden.forall_mem_nil",
       "status": "batch-checked",
       "theory": "Survey2146P125",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 160,
@@ -646,7 +646,7 @@
       "name": "Hidden.getElem_length_sub_one_eq_getLast",
       "status": "batch-checked",
       "theory": "Survey2146P153",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 294,
@@ -688,7 +688,7 @@
       "name": "Hidden.getLast?_eq_getElem?",
       "status": "batch-checked",
       "theory": "Survey2146P167",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 312,
@@ -730,21 +730,21 @@
       "name": "Hidden.getLast!_nil",
       "status": "batch-checked",
       "theory": "Survey2146P163",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 329,
       "name": "Hidden.getLast!_eq_getLast?_getD",
       "status": "batch-checked",
       "theory": "Survey2146P162",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 332,
       "name": "Hidden.getLast!_eq_getElem!",
       "status": "batch-checked",
       "theory": "Survey2146P161",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 339,
@@ -758,21 +758,21 @@
       "name": "Hidden.head?_eq_getElem?",
       "status": "batch-checked",
       "theory": "Survey2146P188",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 343,
       "name": "Hidden.head_eq_getElem",
       "status": "batch-checked",
       "theory": "Survey2146P204",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 346,
       "name": "Hidden.getElem_zero_eq_head",
       "status": "batch-checked",
       "theory": "Survey2146P160",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 350,
@@ -807,14 +807,14 @@
       "name": "Hidden.mem_of_mem_head?",
       "status": "batch-checked",
       "theory": "Survey2146P288",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 365,
       "name": "Hidden.head_mem_head?",
       "status": "batch-checked",
       "theory": "Survey2146P210",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 368,
@@ -828,7 +828,7 @@
       "name": "Hidden.head?_concat_concat",
       "status": "batch-checked",
       "theory": "Survey2146P187",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 377,
@@ -877,14 +877,14 @@
       "name": "Hidden.getElem_tail",
       "status": "batch-checked",
       "theory": "Survey2146P159",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 402,
       "name": "Hidden.getElem?_tail",
       "status": "batch-checked",
       "theory": "Survey2146P149",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 406,
@@ -919,28 +919,28 @@
       "name": "Hidden.map_id_fun",
       "status": "batch-checked",
       "theory": "Survey2146P259",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 429,
       "name": "Hidden.map_id_fun'",
       "status": "batch-checked",
       "theory": "Survey2146P260",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 433,
       "name": "Hidden.map_id",
       "status": "batch-checked",
       "theory": "Survey2146P256",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 436,
       "name": "Hidden.map_id'",
       "status": "batch-checked",
       "theory": "Survey2146P257",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 439,
@@ -975,7 +975,7 @@
       "name": "Hidden.map_eq_cons_iff'",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P246",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 454,
@@ -1017,28 +1017,28 @@
       "name": "Hidden.head_map",
       "status": "batch-checked",
       "theory": "Survey2146P209",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 476,
       "name": "Hidden.head?_map",
       "status": "batch-checked",
       "theory": "Survey2146P194",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 479,
       "name": "Hidden.map_tail?",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P268",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 482,
       "name": "Hidden.map_tail",
       "status": "batch-checked",
       "theory": "Survey2146P267",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 486,
@@ -1106,7 +1106,7 @@
     {
       "line": 522,
       "name": "Hidden.filter_filter",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P76",
       "previous": "batch-unconfirmed"
     },
@@ -1127,7 +1127,7 @@
     {
       "line": 533,
       "name": "Hidden.filter_map",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P79",
       "previous": "batch-unconfirmed"
     },
@@ -1171,35 +1171,35 @@
       "name": "Hidden.filterMap_eq_map",
       "status": "batch-checked",
       "theory": "Survey2146P62",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 560,
       "name": "Hidden.filterMap_eq_map'",
       "status": "batch-checked",
       "theory": "Survey2146P63",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 563,
       "name": "Hidden.filterMap_some_fun",
       "status": "batch-checked",
       "theory": "Survey2146P70",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 566,
       "name": "Hidden.filterMap_some",
       "status": "batch-checked",
       "theory": "Survey2146P69",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 569,
       "name": "Hidden.map_filterMap_some_eq_filter_map_isSome",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P253",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 573,
@@ -1211,9 +1211,9 @@
     {
       "line": 577,
       "name": "Hidden.filterMap_filterMap",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P65",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 581,
@@ -1225,14 +1225,14 @@
     {
       "line": 585,
       "name": "Hidden.filterMap_map",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P68",
       "previous": "batch-unconfirmed"
     },
     {
       "line": 589,
       "name": "Hidden.filterMap_filter",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P64",
       "previous": "batch-unconfirmed"
     },
@@ -1262,7 +1262,7 @@
       "name": "Hidden.nil_append_fun",
       "status": "batch-checked",
       "theory": "Survey2146P304",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 610,
@@ -1290,35 +1290,35 @@
       "name": "Hidden.getElem_append",
       "status": "batch-checked",
       "theory": "Survey2146P150",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 622,
       "name": "Hidden.getElem?_append_left",
       "status": "batch-checked",
       "theory": "Survey2146P133",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 625,
       "name": "Hidden.getElem?_append_right",
       "status": "batch-checked",
       "theory": "Survey2146P134",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 630,
       "name": "Hidden.getElem?_append",
       "status": "batch-checked",
       "theory": "Survey2146P132",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 634,
       "name": "Hidden.getElem_append_left'",
       "status": "batch-checked",
       "theory": "Survey2146P151",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 637,
@@ -1451,21 +1451,21 @@
       "name": "Hidden.set_append",
       "status": "batch-checked",
       "theory": "Survey2146P341",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 705,
       "name": "Hidden.set_append_left",
       "status": "batch-checked",
       "theory": "Survey2146P342",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 708,
       "name": "Hidden.set_append_right",
       "status": "batch-checked",
       "theory": "Survey2146P343",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 711,
@@ -1498,9 +1498,9 @@
     {
       "line": 728,
       "name": "Hidden.length_flatten",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P232",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 731,
@@ -1521,35 +1521,35 @@
       "name": "Hidden.flatten_eq_flatMap",
       "status": "batch-checked",
       "theory": "Survey2146P91",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 739,
       "name": "Hidden.head?_flatten",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P193",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 742,
       "name": "Hidden.map_flatten",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P255",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 746,
       "name": "Hidden.filterMap_flatten",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P67",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 750,
       "name": "Hidden.filter_flatten",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P78",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 754,
@@ -1570,7 +1570,7 @@
       "name": "Hidden.flatten_flatten",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P92",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 763,
@@ -1626,7 +1626,7 @@
       "name": "Hidden.head?_flatMap",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P192",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 795,
@@ -1645,14 +1645,14 @@
     {
       "line": 803,
       "name": "Hidden.filterMap_flatMap",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P66",
       "previous": "batch-unconfirmed"
     },
     {
       "line": 807,
       "name": "Hidden.filter_flatMap",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P77",
       "previous": "batch-unconfirmed"
     },
@@ -1843,7 +1843,7 @@
       "name": "Hidden.reverseAux_reverseAux_nil",
       "status": "batch-checked",
       "theory": "Survey2146P331",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 894,
@@ -1857,26 +1857,26 @@
       "name": "Hidden.getLast?_eq_head?_reverse",
       "status": "batch-checked",
       "theory": "Survey2146P169",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 900,
       "name": "Hidden.head?_eq_getLast?_reverse",
       "status": "batch-checked",
       "theory": "Survey2146P189",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 903,
       "name": "Hidden.map_reverse",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P264",
       "previous": "batch-unconfirmed"
     },
     {
       "line": 906,
       "name": "Hidden.filter_reverse",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P82",
       "previous": "batch-unconfirmed"
     },
@@ -1911,28 +1911,28 @@
     {
       "line": 922,
       "name": "Hidden.reverse_flatten",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P339",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 926,
       "name": "Hidden.flatten_reverse",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P95",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 930,
       "name": "Hidden.reverse_flatMap",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P338",
       "previous": "batch-unconfirmed"
     },
     {
       "line": 933,
       "name": "Hidden.flatMap_reverse",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P86",
       "previous": "batch-unconfirmed"
     },
@@ -1948,7 +1948,7 @@
       "name": "Hidden.foldr_cons_eq_append'",
       "status": "batch-checked",
       "theory": "Survey2146P109",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 948,
@@ -1990,7 +1990,7 @@
       "name": "Hidden.foldr_cons_nil",
       "status": "batch-checked",
       "theory": "Survey2146P110",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 970,
@@ -2116,7 +2116,7 @@
       "name": "Hidden.getLast_eq_head_reverse",
       "status": "batch-checked",
       "theory": "Survey2146P180",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 1050,
@@ -2151,7 +2151,7 @@
       "name": "Hidden.getElem?_dropLast",
       "status": "batch-checked",
       "theory": "Survey2146P139",
-      "previous": "batch-unconfirmed"
+      "previous": "batch-checked"
     },
     {
       "line": 1075,
@@ -2170,21 +2170,21 @@
     {
       "line": 1085,
       "name": "Hidden.map_dropLast",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P245",
       "previous": "batch-unconfirmed"
     },
     {
       "line": 1088,
       "name": "Hidden.dropLast_append",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P43",
       "previous": "batch-unconfirmed"
     },
     {
       "line": 1092,
       "name": "Hidden.dropLast_append_cons",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "theory": "Survey2146P44",
       "previous": "batch-unconfirmed"
     },
@@ -2200,63 +2200,63 @@
       "name": "Hidden.replace_cons_self",
       "status": "batch-checked",
       "theory": "Survey2146P321",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 1109,
       "name": "Hidden.replace_of_not_mem",
       "status": "batch-checked",
       "theory": "Survey2146P322",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 1112,
       "name": "Hidden.length_replace",
       "status": "batch-checked",
       "theory": "Survey2146P241",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 1115,
       "name": "Hidden.getElem?_replace_of_ne",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P144",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 1119,
       "name": "Hidden.getElem_replace_of_ne",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P155",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 1122,
       "name": "Hidden.replace_append",
       "status": "batch-checked",
       "theory": "Survey2146P318",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 1126,
       "name": "Hidden.replace_append_left",
       "status": "batch-checked",
       "theory": "Survey2146P319",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 1129,
       "name": "Hidden.replace_append_right",
       "status": "batch-checked",
       "theory": "Survey2146P320",
-      "previous": "unsupported"
+      "previous": "batch-checked"
     },
     {
       "line": 1132,
       "name": "Hidden.replace_replicate_self",
       "status": "batch-unconfirmed",
       "theory": "Survey2146P323",
-      "previous": "unsupported"
+      "previous": "batch-unconfirmed"
     },
     {
       "line": 1143,
