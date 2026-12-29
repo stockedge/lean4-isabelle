@@ -249,6 +249,80 @@ def proofDomain (t : Expr) : Bool :=
   | .fvar ⟨.str (.num .anonymous _) "propParam"⟩ => true
   | _ => false
 
+-- Closed-start polymorphic ranges. Check the computational dictionaries
+-- before using ordinal positions. Lawfulness and finiteness are proofs.
+def renderRange? (e : Expr) (render : Expr → Except String String) :
+    Except String (Option String) := do
+  let .str owner op := e.getAppFn.constName?.getD .anonymous | return none
+  unless op == "toList" || op == "size" do return none
+  let .str (.str .anonymous "Std") shape := owner | return none
+  unless ["Rco","Rcc","Rio","Rci","Rii"].contains shape do return none
+  let t :: args := e.getAppArgs.toList | return none
+  let some name := t.constName? | return none
+  let machine := machineType? t
+  let isInt := t.isConstOf ``Int
+  unless machine.isSome || isInt || t.isConstOf ``Nat do return none
+  let (w,signed) := machine.getD ("0",false)
+  let full := s!"(2 ^ {w}::nat)"
+  let half := s!"(2 ^ ({w} - 1)::nat)"
+  let machineInst := fun (s : String) => Name.str name s
+  let enumName := if machine.isSome then machineInst "instUpwardEnumerable"
+    else Name.str `Std.PRange ("instUpwardEnumerable" ++ name.toString)
+  let leastName := if signed then
+      Name.str (.str (.num `_private.Init.Data.Range.Polymorphic.SInt 0) name.toString) "instLeast?"
+    else machineInst "instLeast?"
+  let closed := shape == "Rcc"
+  let order := if closed then "LE" else "LT"
+  let cmpName := if isInt then Name.str name ("inst" ++ order ++ "Int")
+    else Name.mkSimple ("inst" ++ order ++ name.toString)
+  let ordered := fun (cmp dec up : Expr) => cmp.isConstOf cmpName &&
+    dec.isConstOf (machineInst (if closed then "decLe" else "decLt")) && up.isConstOf enumName
+  let range ← match op, shape, args with
+    | "toList", "Rco", [cmp,dec,up,_,_,r]
+    | "toList", "Rcc", [cmp,dec,up,_,_,r] =>
+      unless ordered cmp dec up do throw "nonstandard range enumeration"
+      pure r
+    | "toList", "Rio", [least,cmp,dec,up,_,_,r] =>
+      unless machine.isSome && least.isConstOf leastName && ordered cmp dec up do
+        throw "nonstandard initial range"
+      pure r
+    | "toList", "Rci", [up,_,_,r] =>
+      unless machine.isSome && up.isConstOf enumName do throw "nonstandard final range"
+      pure r
+    | "toList", "Rii", [up,least,r,it,_] =>
+      unless machine.isSome && up.isConstOf enumName && least.isConstOf leastName &&
+          it.isAppOfArity `Std.Rxi.instIteratorIteratorIdOfUpwardEnumerable 2 &&
+          it.appArg! == up do throw "nonstandard full range"
+      pure r
+    | "size", "Rii", [r,least,sz] =>
+      unless machine.isSome && least.isConstOf leastName &&
+          sz.isConstOf (machineInst (if signed then "instRxiHasSize" else "instHasSize_2")) do
+        throw "nonstandard full range size"
+      pure r
+    | "size", "Rco", [sz,r]
+    | "size", "Rcc", [sz,r] =>
+      let suffix := if closed then "" else "_1"
+      let sizeName := if signed then machineInst (if closed then "instRxcHasSize" else "instRxoHasSize")
+        else if machine.isSome then machineInst ("instHasSize" ++ suffix)
+        else Name.str `Std.PRange ("instHasSize" ++ name.toString ++ suffix)
+      unless sz.isConstOf sizeName do throw "nonstandard range size"
+      pure r
+    | _, _, _ => return none
+  unless range.isAppOf (.str owner "mk") do throw "unsupported range expression"
+  let rank := fun (x : String) => if signed then s!"(({x} + {half}) mod {full})" else x
+  let (lo,hi) ← match shape, range.getAppArgs.toList with
+    | "Rco", [_,a,b] => pure (rank (← render a), rank (← render b))
+    | "Rcc", [_,a,b] => pure (rank (← render a), s!"({rank (← render b)} + 1)")
+    | "Rio", [_,b] => pure ("(0::nat)",rank (← render b))
+    | "Rci", [_,a] => pure (rank (← render a),full)
+    | "Rii", [_] => pure ("(0::nat)",full)
+    | _, _ => throw "invalid range constructor"
+  let count := if isInt then s!"(nat ({hi} - {lo}))" else s!"({hi} - {lo})"
+  if op == "size" then return some count
+  let decode := if isInt then s!"({lo} + int ri)"
+    else if signed then s!"(({lo} + ri + {half}) mod {full})" else s!"({lo} + ri)"
+  return some s!"(map (\\<lambda>ri::nat. {decode}) (bridge_indices {count}))"
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -557,6 +631,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Fin.castLT then return ← emit a ctx
       if fn == ``Fin.castLE || fn == ``Fin.cast then return ← emit b ctx
       if fn == ``Fin.subNat then return s!"({← emit a ctx} - {← emit m ctx})"
+    if let some result ← renderRange? e (fun x => emit x ctx) then return result
     if e.isConstOf ``System.Platform.numBits then return s!"({platformWidth}::nat)"
     if let .str owner op := fn then
       if let some (w,signed) := machineWidth? owner then
@@ -605,6 +680,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
               let repr := fun x => if signed then signedBits w x else x
               return s!"({repr (← emit a ctx)} {op} {repr (← emit b ctx)})"
         if let [_,u,v,inst,a,b] := as then
+          if fn == ``HPow.hPow && u.isConstOf ``Nat && v == t &&
+              inst.isAppOfArity ``instHPow 3 &&
+              inst.appArg!.isConstOf (Name.mkSimple ("instPow" ++ name.toString ++ "Nat")) then
+            return s!"(({← emit a ctx} ^ {← emit b ctx}) mod {m})"
           if u == t && v == t then
             for (k,wrap,c,op) in [
                 (``HDiv.hDiv,``instHDiv,"Div","div"), (``HMod.hMod,``instHMod,"Mod","mod"),
@@ -1853,6 +1932,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
         else if prop.contains "(bridge_digit_char " then
           "  by (auto simp: bridge_digit_char_def split: if_splits; presburger)"
+        else if prop.contains "(bridge_indices " then
+          "  by (simp add: upt_conv_Cons)"
         else if portable || native?.isSome then
           "  by ((simp; fail) | auto)"
         else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
@@ -1976,6 +2057,15 @@ lemma bridge_append_acc [simp]:
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (indexLaw ++ "lemma l0:")
+  if out.contains "(bridge_indices " then
+    let indices := r#"definition bridge_indices :: "nat \<Rightarrow> nat list" where
+  "bridge_indices n = [0..<n]"
+lemma bridge_indices_length [simp]: "length (bridge_indices n) = n"
+  by (simp add: bridge_indices_def)
+lemma bridge_indices_small [simp]: "n \<le> 64 \<Longrightarrow> bridge_indices n = [0..<n]"
+  by (simp add: bridge_indices_def)
+"#
+    out := out.replace "lemma l0:" (indices ++ "lemma l0:")
   if out.contains "(bridge_digit_char " then
     -- Code points for '0'..'9', 'a'..'f', and '*' outside the hex range.
     let digit := r#"definition bridge_digit_char :: "nat \<Rightarrow> nat" where

@@ -87,6 +87,12 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay polymorphic integer ranges
+        run: |
+          node survey.mjs upstream /rangePolymorphic.lean
+          node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/rangePolymorphic.lean');eq(r.status,'batch-checked');eq(r.sources.length,82);eq(r.programs.length,5);eq(r.mapping.length,77);eq(r.rejected.length,0)"
+          diff -u sample/Survey1693.thy build/survey/Survey1693.thy
+          cp build/survey/results.jsonl build/range-results.jsonl
       - name: Replay all hexadecimal digit character examples
         run: |
           node survey.mjs upstream /simprocDigitChar.lean
@@ -124,6 +130,8 @@ jobs:
             build/survey/Survey73.thy
             build/survey/Survey639.thy
             build/survey/Survey2098.thy
+            build/range-results.jsonl
+            build/survey/Survey1693*.thy
             build/survey/Survey1837*.thy
             build/survey/Survey998.thy
             build/history/Replay.thy

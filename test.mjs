@@ -104,6 +104,7 @@ for (const [src,reason] of [
   ['local instance : Add Nat := ⟨fun _ _ => 0⟩\ntheorem overrideAdd (x : Nat) : x + x = 0 := rfl','unsupported expression'],
   ['local instance : Membership Nat (List Nat) := ⟨fun _ _ => True⟩\ntheorem overrideMem : 1 ∈ ([] : List Nat) := True.intro','unsupported expression'],
   ['axiom disguised._native.native_decide.ax_1 : False\ntheorem disguised : False := disguised._native.native_decide.ax_1','forbidden axiom'],
+  ['theorem alteredSize : @Std.Rco.size Nat ⟨fun _ _ => 99⟩ (1...5) = 99 := rfl','nonstandard range size'],
   ['theorem otherZero (x : Nat) (h : @NeZero Nat ⟨9⟩ x) : x ≠ 9 := h.out','unsupported expression NeZero'],
   ['theorem customZero : @List.sum Nat instAddNat ⟨9⟩ [] = 9 := rfl','unsupported expression'],
   ['theorem customPlus : @List.sum Nat ⟨fun _ _ => 4⟩ ⟨0⟩ [1] = 4 := rfl','unsupported expression'],
@@ -115,4 +116,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 112 upstream examples, 132 local lemmas, 10 rejection tests, 244 reference statements and 1 mutation')
+console.log('PASS: 112 upstream examples, 132 local lemmas, 11 rejection tests, 244 reference statements and 1 mutation')
