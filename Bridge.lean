@@ -1583,7 +1583,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by (((rule allI | rule impI)+; drule low_digits; (assumption | simp | blast); fail) | (" ++ standard ++ "))"
           else if let some (d,vars) := commonModulus? prop then
             let split := String.join (List.replicate vars s!"rule bridge_cases_{d}; ")
-            "  by ((" ++ split ++ "(simp only: bridge_mul bridge_add mod_mult_self4 div_mult_self4 numeral_neq_zero)?; simp; linarith; fail) | (" ++ standard ++ "))"
+            "  by ((" ++ split ++ "(simp only: bridge_mul)?; (simp only: bridge_add)?; (simp only: mod_mult_self4 div_mult_self4 numeral_neq_zero)?; simp; linarith; fail) | (" ++ standard ++ "))"
           else if prop.startsWith "(\\<forall>x0::int. " && prop.contains " mod (" &&
               prop.contains " div (" && (prop.splitOn "::int. ").length >= 4 then
             "  by (intro allI impI; (simp add: algebra_simps)?; bridge_bounds)"
