@@ -86,6 +86,7 @@ jobs:
             build/cases/Replay.thy
             build/wordops/Replay.thy
             build/listops/Replay.thy
+            build/rules/Replay.thy
             build/survey/Survey998.thy
             build/history/Replay.thy
             build/indexed/Replay.thy

@@ -1035,6 +1035,15 @@ partial def steps (e : Expr) : Option (List String) := do
       return "rule FalseE" :: (← steps e.appArg!)
     if e.isAppOfArity ``Or.symm 2 then
       return ["rule impI", "erule disjE", "rule disjI2", "assumption", "rule disjI1", "assumption"]
+    if e.isAppOfArity ``Nat.le_refl 1 then return ["rule order_refl"]
+    if e.isAppOfArity ``Nat.add_assoc 3 then return ["rule add.assoc"]
+    if e.isAppOfArity ``Nat.mul_assoc 3 then return ["rule mult.assoc"]
+    for (name,arity,rule) in [(``Nat.le_trans,5,"order_trans"),
+        (``Nat.lt_trans,5,"less_trans"), (``Nat.lt_of_lt_of_le,5,"less_le_trans"),
+        (``Nat.lt_of_le_of_lt,5,"le_less_trans"), (``Nat.le_antisymm,4,"order_antisym"),
+        (``Iff.mp,4,"iffD1"), (``Iff.mpr,4,"iffD2")] do
+      if e.isAppOfArity name arity then
+        return ("rule " ++ rule) :: ((← steps e.appFn!.appArg!) ++ (← steps e.appArg!))
     if e.isAppOfArity ``Nat.add_comm 2 then return ["rule add.commute"]
     if e.isAppOfArity ``Nat.mul_comm 2 then return ["rule mult.commute"]
     if e.isAppOfArity ``Nat.le_of_lt 2 then return ["rule impI", "erule less_imp_le"]
