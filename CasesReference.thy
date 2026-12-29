@@ -18,6 +18,9 @@ in
   val _ = check @{thm Replay.l9} @{prop "ALL x::unit. x = ()"}
   val _ = check @{thm Replay.l10} @{prop "ALL n::nat. rec_nat 0 (\<lambda>k r. r+k) (n+1) = rec_nat 0 (\<lambda>k r. r+k) n + n"}
   val _ = check @{thm Replay.l11} @{prop "ALL n x::nat. ALL xs::nat list. rec_list n (\<lambda>h t r. h+r) (x#xs) = x + rec_list n (\<lambda>h t r. h+r) xs"}
+  val _ = check @{thm Replay.l12} @{prop "ALL x::(bool \<times> nat) option list. (x = x) = True"}
+  val _ = check @{thm Replay.l13} @{prop "ALL x::nat. False = False"}
+  val _ = check @{thm Replay.l14} @{prop "ALL a b::bool. ((a = b) = True) \<longleftrightarrow> (a = b)"}
 end
 \<close>
 end

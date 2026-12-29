@@ -205,6 +205,28 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) : Except String (
     return (base,stepBody,true)
   return (base,simplified.abstract #[prior],false)
 
+-- Structural instances compare by equality only if each component does.
+-- A DecidableEq instance supplies evidence for equality or its negation.
+partial def standardBEq (t p : Expr) : Bool := Id.run do
+  if p.isAppOfArity ``instBEqOfDecidableEq 2 then return true
+  for (k,inst) in [(``List,``List.instBEq),(``Array,``Array.instBEq),(``Option,``instBEqOption)] do
+    if t.isAppOfArity k 1 && p.isAppOfArity inst 2 then
+      return standardBEq t.appArg! p.appArg!
+  if t.isAppOfArity ``Subtype 2 && p.isAppOfArity ``Subtype.instBEq 3 then
+    return standardBEq t.appFn!.appArg! p.appArg!
+  if t.isAppOfArity ``Prod 2 && p.isAppOfArity ``instBEqProd 4 then
+    return standardBEq t.appFn!.appArg! p.appFn!.appArg! && standardBEq t.appArg! p.appArg!
+  return p.isAppOfArity ``Std.PreorderPackage.toBEq 2 &&
+          p.appArg!.isAppOfArity ``Std.LinearPreorderPackage.toPreorderPackage 2 &&
+          p.appArg!.appArg!.isAppOfArity ``Std.LinearOrderPackage.toLinearPreorderPackage 2 &&
+          ((t.isAppOfArity ``Fin 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``Fin.instLinearOrderPackage 1) ||
+           (t.isAppOfArity ``BitVec 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``BitVec.instLinearOrderPackage 1) ||
+          [(``UInt8,``instLinearOrderPackageUInt8), (``UInt16,``instLinearOrderPackageUInt16),
+           (``UInt32,``instLinearOrderPackageUInt32), (``UInt64,``instLinearOrderPackageUInt64),
+           (``USize,``instLinearOrderPackageUSize), (``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
+           (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
+             t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base))
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -579,20 +601,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``bne then
         let eq := mkAppN (mkConst ``BEq.beq e.getAppFn.constLevels!) e.getAppArgs
         return s!"(\\<not> {← emit eq ctx})"
-      if fn == ``BEq.beq &&
-          p.isAppOfArity ``Std.PreorderPackage.toBEq 2 &&
-          p.appArg!.isAppOfArity ``Std.LinearPreorderPackage.toPreorderPackage 2 &&
-          p.appArg!.appArg!.isAppOfArity ``Std.LinearOrderPackage.toLinearPreorderPackage 2 &&
-          ((t.isAppOfArity ``Fin 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``Fin.instLinearOrderPackage 1) ||
-           (t.isAppOfArity ``BitVec 1 && p.appArg!.appArg!.appArg!.isAppOfArity ``BitVec.instLinearOrderPackage 1) ||
-          [(``UInt8,``instLinearOrderPackageUInt8), (``UInt16,``instLinearOrderPackageUInt16),
-           (``UInt32,``instLinearOrderPackageUInt32), (``UInt64,``instLinearOrderPackageUInt64),
-           (``USize,``instLinearOrderPackageUSize), (``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
-           (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
-             t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base)) then
-        return s!"({← emit a ctx} = {← emit b ctx})"
-      if fn == ``BEq.beq && t.isConstOf ``Nat && p.isAppOfArity ``instBEqOfDecidableEq 2 &&
-          p.appArg!.isConstOf ``instDecidableEqNat then return s!"({← emit a ctx} = {← emit b ctx})"
+      if fn == ``BEq.beq then
+        if p.isAppOfArity ``BEq.mk 2 then
+          return ← emit (mkApp2 p.appArg! a b).headBeta ctx
+        if standardBEq t p then
+          unless guardedType t do
+            let _ ← ty t
+          return s!"({← emit a ctx} = {← emit b ctx})"
     if let [t,n,inst] := as then
       if fn == ``List.replicate then
         let mut count ← emit n ctx

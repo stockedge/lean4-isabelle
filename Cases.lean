@@ -23,4 +23,7 @@ def total (offset : Nat) : List Nat → Nat
   | x :: xs => x + total offset xs
 theorem h (n : Nat) : sumTo (n+1) = sumTo n + n := rfl
 theorem i (n x : Nat) (xs : List Nat) : total n (x::xs) = x + total n xs := rfl
+theorem j (x : List (Option (Bool × Nat))) : (x == x) = true := by simp
+theorem k (x : Nat) : @BEq.beq Nat ⟨fun _ _ => false⟩ x x = false := rfl
+theorem l (a b : Bool) : (a == b) = true ↔ a = b := by simp
 end ZCases
