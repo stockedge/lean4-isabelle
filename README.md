@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52343553087) passed 98 reference checks, five rejection cases a mutation test and two additional let-sharing proofs from issue 15938.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52427095593) passed 100 reference checks, five rejection cases a mutation test and two additional let-sharing proofs from issue 15938.
 * [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
@@ -64,6 +64,13 @@ Inventory matches are heuristic. Comments, diagnostics, custom commands, modules
 The current line scanner skips nested block comments, including expected diagnostic text. It remains a heuristic. The historical baseline below used the earlier scanner. Large theories are partitioned into groups of up to 48 declarations with the same preamble. Each part retains the original lemma IDs. Only successful Isabelle builds contribute entries to the checked mapping. The JSONL results include each part and its status. A file needs every part and no rejected declarations to pass.
 
 Use `gh workflow run survey.yml -f scope=arithmetic` for the four numbered `tests/bench/lia_oss_verify_*.lean` benchmark files alone. These artifacts have the prefix `arithmetic-` and cannot substitute for a full coverage report. The default `all` also includes the separate failing benchmark.
+
+[Arithmetic run 52427103493](https://github.com/stockedge/lean4-isabelle/actions/runs/52427103493) at c26e4e9 generated 1,902 of 1,902 propositions. Isabelle verified groups containing 1,330 declarations. Groups containing 572 declarations were unconfirmed. The run failed. These counts overlap the upstream survey and must be kept separate. To check the mappings and counts, run the commands below. The report exits with status 1 for incomplete verification.
+
+```sh
+gh run download 52427103493 -D arithmetic
+node arithmetic-report.mjs arithmetic
+```
 
 ### Measured baseline
 
