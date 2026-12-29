@@ -3,7 +3,7 @@
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
 * [Lean 4.37.1 stage1 CTest](https://github.com/stockedge/lean4-isabelle/actions/runs/52316484008) passed all 4,957 registered tests on Linux with zero skips. [Individual results](upstream-results.csv) were exported from the JUnit artifact. This run tests Lean itself.
-* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52342435689) passed 90 reference checks, five rejection cases a mutation test and two additional let-sharing proofs from issue 15938.
+* [HOL regression tests](https://github.com/stockedge/lean4-isabelle/actions/runs/52343553087) passed 98 reference checks, five rejection cases a mutation test and two additional let-sharing proofs from issue 15938.
 * [Translation coverage](coverage.json) remains incomplete.
 
 ## Reproduce
@@ -24,7 +24,7 @@ The test downloads five pinned [Lean upstream fixtures](https://github.com/leanp
 | [16108](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/16108.lean) | 3 | independent bounded arithmetic reproof |
 | [omega_examples](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/omega_examples.lean) | 13 | independent integer and natural arithmetic reproof |
 | [grind_11539](https://github.com/leanprover/lean4/blob/v4.37.1/tests/elab/grind_11539.lean) | 2 | mixed integer and natural inequalities |
-| Demo.lean | 70 | integer conversions, modular arithmetic, pairs, proof rules, structure projections, recursive datatypes, enumerations, abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
+| Demo.lean | 72 | integer conversions, modular arithmetic, pairs, proof rules, structure projections, recursive datatypes, enumerations, abstract carriers, local definitions, lists, options, booleans, logic, higher-order functions and arithmetic |
 | Local rejection checks | 5 | sorry, foreign axiom, unsupported type, custom addition, no theorems |
 
 These passed locally on Windows. See [sample output](sample/Replay.thy). The upstream [test runner](https://github.com/leanprover/lean4/blob/v4.37.1/tests/README.md) also tests diagnostics, runtime and other features. The five fixtures are a smoke test only.
@@ -49,7 +49,7 @@ The rule generator uses the structure of the proof term but Isabelle may select 
 
 ## Checking statement fidelity
 
-[Reference.thy](Reference.thy) contains separately written expected propositions for the 98 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
+[Reference.thy](Reference.thy) contains separately written expected propositions for the 100 regression cases. Isabelle compares their typed terms with the actual theorem propositions after unfreezing schematic type variables and up to renaming bound variables. The test changes a bound from 100 to 99 in a provable formula and requires that comparison to reject it, then restores the original and rebuilds. This is a finite regression check. No general proof of semantic preservation is claimed.
 
 ## Coverage
 
@@ -67,10 +67,10 @@ Use `gh workflow run survey.yml -f scope=arithmetic` for the four numbered `test
 
 ### Measured baseline
 
-[Survey run 52331209029](https://github.com/stockedge/lean4-isabelle/actions/runs/52331209029) at 885673b was incomplete. Of 2,557 candidate files, 312 passed file-level replay and 248 had a checked subset. Across those files 270 scripts were proof-guided and 2,208 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
+[Survey run 52338190067](https://github.com/stockedge/lean4-isabelle/actions/runs/52338190067) at 41bbe85 was incomplete. Of 2,557 candidate files, 313 passed file-level replay and 248 had a checked subset. Across those files 268 scripts were proof-guided and 2,211 propositions were independently reproved. Partial files are not counted as passing. Two additional Lake negative tests were rejected as intended. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. Reproduce the report with:
 
 ```sh
-gh run download 52331209029 -D artifacts
+gh run download 52338190067 -D artifacts
 node report.mjs artifacts
 ```
 

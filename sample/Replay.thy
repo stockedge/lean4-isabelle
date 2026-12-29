@@ -282,4 +282,8 @@ lemma l96: "((min (4::nat) (2::nat)) = (2::nat))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l97: "((max (4::nat) (2::nat)) = (4::nat))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l98: "(\<forall>x0::int. ((x0 = x0) = True))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l99: "(\<forall>x0::int. ((x0 < x0) = False))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 end

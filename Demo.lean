@@ -82,3 +82,5 @@ theorem zzzzzzzzzzzzzzz_e : min (3 : Int) (-1) = -1 := rfl
 theorem zzzzzzzzzzzzzzz_f : max (-2 : Int) (-1) = -1 := rfl
 theorem zzzzzzzzzzzzzzz_g : min (4 : Nat) 2 = 2 := rfl
 theorem zzzzzzzzzzzzzzz_h : max (4 : Nat) 2 = 4 := rfl
+theorem zzzzzzzzzzzzzzzz_a (x : Int) : (x == x) = true := by simp
+theorem zzzzzzzzzzzzzzzz_b (x : Int) : decide (x < x) = false := by simp

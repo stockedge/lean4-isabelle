@@ -114,6 +114,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           return s!"({op} {← emit a ctx} {← emit b ctx})"
       if fn == ``cond then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
       if fn == ``Prod.mk then return s!"({← emit a ctx}, {← emit b ctx})"
+      if fn == ``BEq.beq && t.isConstOf ``Int &&
+          p.isAppOfArity ``Std.PreorderPackage.toBEq 2 &&
+          p.appArg!.isAppOfArity ``Std.LinearPreorderPackage.toPreorderPackage 2 &&
+          p.appArg!.appArg!.isAppOfArity ``Std.LinearOrderPackage.toLinearPreorderPackage 2 &&
+          p.appArg!.appArg!.appArg!.isConstOf ``Int.instLinearOrderPackage then
+        return s!"({← emit a ctx} = {← emit b ctx})"
       if fn == ``BEq.beq && t.isConstOf ``Nat && p.isAppOfArity ``instBEqOfDecidableEq 2 &&
           p.appArg!.isConstOf ``instDecidableEqNat then return s!"({← emit a ctx} = {← emit b ctx})"
     if let [t,n,inst] := as then
@@ -122,6 +128,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
     if let [w,x] := as then
+      -- A Decidable witness gives exactly the truth value of the proposition.
+      if fn == ``Decidable.decide then return ← emit w ctx
       if fn == ``Int.tmod then return s!"(sgn {← emit w ctx} * (abs {← emit w ctx} mod abs {← emit x ctx}))"
       if fn == ``Int.tdiv then return s!"(sgn {← emit w ctx} * sgn {← emit x ctx} * (abs {← emit w ctx} div abs {← emit x ctx}))"
       if fn == ``Int.fdiv then return s!"({← emit w ctx} div {← emit x ctx})"

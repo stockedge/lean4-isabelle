@@ -2,20 +2,20 @@
   "commit": "6be762c4573d467cf3159beda61a8e74cc269a36",
   "counts": {
     "unsupported": 696,
-    "batch-checked": 312,
+    "batch-checked": 313,
     "partial-checked": 248,
     "frontend-or-driver-error": 436,
     "batch-unconfirmed": 66,
     "count-mismatch": 16,
     "axiom-rejected": 513,
-    "resource-error": 7,
+    "resource-error": 6,
     "program-only": 99,
     "negative-suite": 125,
     "no-theorems": 38,
     "expected-hol-rejection": 2
   },
-  "guided": 270,
-  "reproved": 2208,
+  "guided": 268,
+  "reproved": 2211,
   "files": [
     {
       "file": "doc/examples/bintree.lean",
@@ -1227,14 +1227,14 @@
     },
     {
       "file": "tests/elab_bench/simp_arith1.lean",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "possibleDeclarations": 1,
       "theory": "Survey2175",
       "programCount": 0,
       "missingLines": [],
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab_bench/simp_bubblesort_256.lean",
@@ -18991,13 +18991,13 @@
     },
     {
       "file": "tests/elab/introLetFun.lean",
-      "status": "batch-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 2,
       "theory": "Survey1425",
       "programCount": 0,
       "missingLines": [],
       "rejectedCount": 0,
-      "proofGuided": 2,
+      "proofGuided": 0,
       "reproved": 0
     },
     {
@@ -25431,16 +25431,14 @@
     },
     {
       "file": "tests/elab/sym_dsimp_15938.lean",
-      "status": "resource-error",
+      "status": "batch-checked",
       "possibleDeclarations": 2,
+      "theory": "Survey1956",
       "programCount": 0,
-      "missingLines": [
-        7,
-        26
-      ],
+      "missingLines": [],
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 2
     },
     {
       "file": "tests/elab/sym_dsimp_2.lean",

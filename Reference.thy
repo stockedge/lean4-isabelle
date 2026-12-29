@@ -104,6 +104,8 @@ in
   val _ = check @{thm Replay.l95} @{prop "max (-2::int) (-1) = -1"}
   val _ = check @{thm Replay.l96} @{prop "min (4::nat) 2 = 2"}
   val _ = check @{thm Replay.l97} @{prop "max (4::nat) 2 = 4"}
+  val _ = check @{thm Replay.l98} @{prop "ALL x::int. (x = x) = True"}
+  val _ = check @{thm Replay.l99} @{prop "ALL x::int. (x < x) = False"}
 end
 \<close>
 end
