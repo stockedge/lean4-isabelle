@@ -16,6 +16,10 @@ in
   val _ = check @{thm Replay.range_3_0} @{prop "ALL m n::nat. rec_nat (0::nat) (\<lambda>i r. Suc r) n < m + n + 1"}
   val _ = check @{thm Replay.l4} @{prop "ALL m::nat. ALL k::nat. ALL n::nat. rec_nat m (\<lambda>i r. Suc r) (n+1) = rec_nat m (\<lambda>i r. Suc r) n + 1"}
   val _ = check @{thm Replay.range_4_0} @{prop "ALL m::nat. ALL k::nat. ALL n::nat. rec_nat m (\<lambda>i r. Suc r) n < m + k + n + 1"}
+  val _ = check @{thm Replay.l5} @{prop "ALL xs::nat list. ALL n::nat. rec_nat (length xs) (\<lambda>i r. Suc r) (n+1) = rec_nat (length xs) (\<lambda>i r. Suc r) n + 1"}
+  val _ = check @{thm Replay.range_5_0} @{prop "ALL xs::nat list. ALL n::nat. rec_nat (length xs) (\<lambda>i r. Suc r) n < length xs + n + 1"}
+  val _ = check @{thm Replay.l6} @{prop "ALL m::bool. rec_nat (0::nat) (\<lambda>i r. Suc r) (Suc (Suc 0)) = 2"}
+  val _ = check @{thm Replay.range_6_0} @{prop "ALL m::bool. ALL n::nat. rec_nat (0::nat) (\<lambda>i r. Suc r) n < (if m = True then 1 else 2) + n + 1"}
 end
 \<close>
 end

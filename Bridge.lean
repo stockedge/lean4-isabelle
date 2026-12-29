@@ -985,12 +985,12 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
 -- Quantify over every natural input, even when the source statement uses
 -- only a single numeral. Each dependent recursor must prove its own range.
 structure BoundCollection where
-  seen : Std.HashSet (Expr × List Bool) := {}
-  calls : Array Expr := #[]
+  seen : Std.HashSet (Expr × List Expr) := {}
+  calls : Array (Expr × List String) := #[]
 
 -- A shared expression may occur under distinct binder types. Memoize the
 -- scope as well as the term, and reject any unverified capture.
-partial def collectBounds (e : Expr) (scope : List Bool) :
+partial def collectBounds (e : Expr) (scope : List Expr) :
     StateT BoundCollection (Except String) Unit := do
   if (← get).seen.contains (e,scope) then return
   modify fun st => { st with seen := st.seen.insert (e,scope) }
@@ -1002,19 +1002,23 @@ partial def collectBounds (e : Expr) (scope : List Bool) :
         -- free parameter in the return family or the recursive step.
         let call := mkApp2 (e.appFn!.appFn!.liftLooseBVars 0 1) (mkBVar 0)
           (e.appArg!.liftLooseBVars 0 1)
+        let mut types := []
         for i in [1:call.looseBVarRange] do
-          if call.hasLooseBVar i && scope[i-1]? != some true then
-            throw "unsupported recursive parameter"
-        modify fun st => if st.calls.contains call then st else { st with calls := st.calls.push call }
+          if call.hasLooseBVar i then
+            let some t := scope[i-1]? >>= fun t => (ty t).toOption
+              | throw "unsupported recursive parameter"
+            types := t :: types
+        let entry := (call,types.reverse)
+        modify fun st => if st.calls.contains entry then st else { st with calls := st.calls.push entry }
   match e with
   | .app f x => collectBounds f scope; collectBounds x scope
   | .forallE _ t b _ | .lam _ t b _ =>
     collectBounds t scope
-    collectBounds b (t.isConstOf ``Nat :: scope)
+    collectBounds b (t :: scope)
   | .letE _ t v b _ =>
     collectBounds t scope
     collectBounds v scope
-    collectBounds b (t.isConstOf ``Nat :: scope)
+    collectBounds b (t :: scope)
   | .mdata _ x | .proj _ _ x => collectBounds x scope
   | _ => pure ()
 
@@ -1023,15 +1027,16 @@ def renderTerm (term : Expr) : Except String (String × Array (List String × St
   if (term.find? (·.isAppOfArity ``Nat.brecOn 3)).isNone then return (prop,#[])
   let (_,st) ← (collectBounds term []).run {}
   let mut bounds := #[]
-  for call in st.calls do
+  for (call,types) in st.calls do
     let .lam _ _ result _ := call.appFn!.appFn!.appArg! | throw "missing index"
     let mut ctx := [some "idx"]
-    let mut params := ["idx"]
+    let mut params := ["idx :: nat"]
     for i in [1:call.looseBVarRange] do
       if call.hasLooseBVar i then
         let name := s!"param{i}"
         ctx := ctx ++ [some name]
-        params := name :: params
+        let some t := types[params.length-1]? | throw "missing parameter type"
+        params := (name ++ " :: " ++ t) :: params
       else ctx := ctx ++ [none]
     let value ← emit call ctx
     -- Instantiate the motive at the same index as the generalized call.
@@ -1221,10 +1226,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     for h : j in [:bounds.size] do
       let (params,bound) := bounds[j]
-      let typed := params.map fun p => p ++ " :: nat"
+      let typed := params
       let goal := typed.foldr (fun p body => s!"(\\<forall>{p}. {body})") bound
-      let fixed := String.intercalate " and " typed
-      out := out ++ s!"lemma range_{count}_{j}: \"{goal}\"\nproof (intro allI)\n  fix {fixed}\n  show \"{bound}\" by (induction idx) auto\nqed\n"
+      let fixed := String.intercalate " and " <| typed.map fun p =>
+        (p.replace " :: " " :: \"") ++ "\""
+      out := out ++ s!"lemma range_{count}_{j}: \"{goal}\"\nproof (intro allI)\n  fix {fixed}\n  show \"{bound}\" by (induction idx) (auto split: if_splits)\nqed\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")

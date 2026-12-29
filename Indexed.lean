@@ -18,3 +18,14 @@ def offset (m k : Nat) : (n : Nat) → Fin (m+k+n+1)
   | n+1 => (offset m k n).succ
 theorem zPair (m k n : Nat) :
     (offset m k (n+1)).val = (offset m k n).val + 1 := rfl
+
+def flagged (m : Bool) : (n : Nat) → Fin ((if m then 1 else 2)+n+1)
+  | 0 => ⟨0, Nat.zero_lt_succ _⟩
+  | n+1 => (flagged m n).succ
+theorem zToggle (m : Bool) : (flagged m 2).val = 2 := rfl
+
+def sized (xs : List Nat) : (n : Nat) → Fin (xs.length+n+1)
+  | 0 => ⟨xs.length, by omega⟩
+  | n+1 => (sized xs n).succ
+theorem zSized (xs : List Nat) (n : Nat) :
+    (sized xs (n+1)).val = (sized xs n).val + 1 := rfl
