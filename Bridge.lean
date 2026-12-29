@@ -1677,7 +1677,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             let split := String.join (List.replicate vars s!"rule bridge_cases_{d}; ")
             "  by ((" ++ split ++ "(simp only: bridge_mul)?; (simp only: bridge_add)?; (simp only: mod_mult_self4 bridge_div_add[OF numeral_neq_zero])?; simp; (linarith | presburger); fail) | (" ++ standard ++ "))"
           else if prop.startsWith "(\\<forall>x0::int. " && prop.contains " mod (" &&
-              prop.contains " div (" && (prop.splitOn "::int. ").length >= 4 then
+              prop.contains " div (" && !prop.contains "\\<Rightarrow>" &&
+              (prop.splitOn "::int. ").length >= 4 then
             "  by (intro allI impI; (simp add: algebra_simps)?; bridge_bounds)"
           else if prop.contains "mod (2 ^" && (prop.splitOn "(let x").length > 2 then
             "  by ((intro allI impI; simp only: Let_def bridge_double; simp add: mult.assoc[symmetric] mult.commute; (rule mod_less; linarith)?; fail) | (" ++ standard ++ "))"
