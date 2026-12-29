@@ -1507,6 +1507,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       let fixed := String.intercalate " and " <| typed.map fun p =>
         (p.replace " :: " " :: \"") ++ "\""
       out := out ++ s!"lemma range_{count}_{j}: \"{goal}\"\nproof (intro allI)\n  fix {fixed}\n  show \"{bound}\" by (induction idx) (auto split: if_splits)\nqed\n"
+    -- Keep the dependency check in the same block as its source theorem
+    -- so partitioning a survey cannot separate it from the proofs.
+    let names := [s!"l{count}"] ++ (List.range bounds.size).map fun j => s!"range_{count}_{j}"
+    out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++
+      String.intercalate " " names ++ "}) then () else error \"oracle dependency: l" ++
+      toString count ++ "\"\\<close>\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
   if out.contains "rule bridge_filter_le" then

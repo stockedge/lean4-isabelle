@@ -33,6 +33,7 @@ jobs:
           node sharing.mjs
           node fin.mjs
           node cases.mjs
+          node oracle.mjs
       - uses: actions/checkout@v4
         with:
           repository: leanprover/lean4
