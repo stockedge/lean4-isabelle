@@ -2393,7 +2393,92 @@ def abstractOpaqueValues (env : Environment) (input : Expr) : Expr := Id.run do
     term := mkForall n .default decl.type (body.abstract #[x])
   return term
 
+-- Project only emptiness observations onto sets of key equivalence classes.
+-- Universal HOL sets overapproximate the finite supports of Lean collections.
+structure KeyModel where
+  owner : Name
+  carrier : Expr
+  ext : Bool
+  hash : Bool
+  vars : List Nat
+  rawHash : Option (Expr × Expr)
+
+partial def KeyModel.keys (m : KeyModel) (e : Expr) : Option String := do
+  if e.isBVar && m.vars.contains e.bvarIdx! then return s!"keys{e.bvarIdx!}"
+  let union := e.isAppOfArity ``Union.union 4
+  guard (union || e.isAppOfArity ``Inter.inter 4)
+  let a := e.getAppArgs
+  let op := if union then "instUnion" else "instInter"
+  let suffix ← match m.rawHash with
+    | some (eq,hash) => do
+      guard (a[1]!.getAppNumArgs == m.carrier.getAppNumArgs + 2 &&
+        a[1]!.appFn!.appArg! == eq && a[1]!.appArg! == hash)
+      pure "OfBEqOfHashable"
+    | none => pure (if !m.ext then "" else if m.hash then "OfEquivBEqOfLawfulHashable" else "OfTransCmp")
+  guard (a[0]! == m.carrier && a[1]!.isAppOf (.str m.owner (op ++ suffix)))
+  let symbol := if union then "\\<union>" else "\\<inter>"
+  return s!"({← m.keys a[2]!} {symbol} {← m.keys a[3]!})"
+
+partial def KeyModel.formula (m : KeyModel) (e : Expr) : Option String := do
+  let a := e.getAppArgs
+  if e.isAppOfArity ``And 2 || e.isAppOfArity ``Bool.and 2 then
+    return s!"({← m.formula a[0]!} \\<and> {← m.formula a[1]!})"
+  if e.isAppOfArity ``Iff 2 || (e.isAppOfArity ``Eq 3 && a[0]!.isConstOf ``Bool) then
+    return s!"({← m.formula e.appFn!.appArg!} = {← m.formula e.appArg!})"
+  if e.isAppOf (.str m.owner "isEmpty") && e.isApp then
+    return s!"({← m.keys e.appArg!} = " ++ "{})"
+  guard ((m.ext && e.isAppOfArity ``Eq 3 && a[0]! == m.carrier) ||
+    (e.isAppOf (.str m.owner "Equiv") && a.size >= 2))
+  let empty := e.appArg!
+  guard (empty.isAppOfArity ``EmptyCollection.emptyCollection 2 &&
+    empty.appFn!.appArg! == m.carrier && empty.appArg!.isAppOf (.str m.owner "instEmptyCollection"))
+  return s!"({← m.keys e.appFn!.appArg!} = " ++ "{})"
+
+def keyFormula? (input : Expr) : Option String := do
+  let mut goal := input
+  let mut domains := #[]
+  while goal.isForall do
+    domains := domains.push goal.bindingDomain!
+    goal := goal.bindingBody!
+  let types := domains.reverse.toList.zipIdx |>.map fun (t,i) => t.liftLooseBVars 0 (i+1)
+  let names := [`Std.HashSet,`Std.HashMap,`Std.DHashMap,`Std.TreeSet,`Std.TreeMap,`Std.DTreeMap]
+  let exts := [`Std.ExtHashSet,`Std.ExtHashMap,`Std.ExtDHashMap,`Std.ExtTreeSet,`Std.ExtTreeMap,`Std.ExtDTreeMap]
+  let owners := names ++ exts ++ names.map (fun n => .str n "Raw")
+  let t ← types.find? fun t => t.isApp && owners.contains (t.getAppFn.constName?.getD .anonymous)
+  let owner ← t.getAppFn.constName?
+  let vars := (List.range types.length).filter fun i => types[i]! == t
+  let hash := owner.toString.contains "Hash"
+  let a := t.getAppArgs
+  let mut rawHash := none
+  if hash then
+    let raw := owner.getString! == "Raw"
+    let dicts ← if raw then do
+        let wf ← types.find? fun d => d.isAppOfArity (.str owner "WF") (a.size+3)
+        pure wf.appFn!
+      else pure t
+    guard (dicts.getAppNumArgs >= 3)
+    let beq := dicts.appFn!.appArg!
+    if raw then rawHash := some (beq,dicts.appArg!)
+    guard (types.any fun d => d.isAppOfArity ``EquivBEq 2 && d.appArg! == beq && d.appFn!.appArg! == a[0]!)
+    guard (types.any fun d => d.isAppOfArity ``LawfulHashable 3 &&
+      d.appArg! == dicts.appArg! && d.appFn!.appArg! == beq && d.getAppArgs[0]! == a[0]!)
+  else
+    guard (types.any fun d => d.isAppOfArity `Std.TransCmp 2 &&
+      d.appArg! == t.appArg! && d.appFn!.appArg! == a[0]!)
+  if owner.getString! == "Raw" then
+    for i in vars do
+      guard (types.any fun d => d.isAppOf (.str owner "WF") && d.isApp && d.appArg! == mkBVar i &&
+        match rawHash with
+        | none => true
+        | some (eq,h) => d.getAppNumArgs == a.size+3 && d.appFn!.appArg! == h && d.appFn!.appFn!.appArg! == eq)
+  let model : KeyModel := ⟨owner,t,exts.contains owner,hash,vars,rawHash⟩
+  let mut prop ← model.formula goal
+  for i in vars do
+    prop := s!"(\\<forall>keys{i}::'key set. {prop})"
+  return prop
+
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
+  if let some prop := keyFormula? input then return (prop, #[])
   -- Abstract after each unfolding step. A local alias can hide a second
   -- occurrence of the same constant, so never unfold an abstracted term.
   let attempt := fun (e : Expr) =>
@@ -2864,7 +2949,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else rules
         String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
       | none =>
-        if prop.contains "(rec_nat " && prop.contains " - Suc j" then
+        if prop.contains "::'key set" then
+          "  by blast"
+        else if prop.contains "(rec_nat " && prop.contains " - Suc j" then
           "  proof -\n    have d: \"i < (n::nat) \\<Longrightarrow> n-i = Suc (n-Suc i)\" for i n by presburger\n    show ?thesis by (intro allI impI; (subst d, assumption)?; simp)\n  qed"
         else if counts then
           "  by ((simp add: nat_mult_distrib nat_power_eq bridge_mod_shift bridge_small bridge_pow_mod bridge_tz_mod del: power_numeral)?; (rule bridge_tz_cert; simp)?)"
