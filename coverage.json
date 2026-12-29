@@ -1,20 +1,21 @@
 {
   "commit": "6be762c4573d467cf3159beda61a8e74cc269a36",
   "counts": {
-    "unsupported": 653,
-    "batch-checked": 405,
-    "partial-checked": 352,
+    "unsupported": 632,
+    "batch-checked": 429,
+    "partial-checked": 346,
     "frontend-or-driver-error": 179,
-    "batch-unconfirmed": 136,
-    "axiom-rejected": 547,
+    "batch-unconfirmed": 170,
+    "axiom-rejected": 514,
     "resource-error": 7,
     "program-only": 99,
     "negative-suite": 125,
     "no-theorems": 16,
-    "count-mismatch": 11
+    "count-mismatch": 11,
+    "expected-hol-rejection": 2
   },
-  "guided": 721,
-  "reproved": 4856,
+  "guided": 937,
+  "reproved": 5099,
   "files": [
     {
       "file": "doc/examples/bintree.lean",
@@ -243,9 +244,9 @@
       "theory": "Survey18",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 14,
+      "rejectedCount": 13,
       "proofGuided": 0,
-      "reproved": 6
+      "reproved": 7
     },
     {
       "file": "doc/examples/NFM2022/nfm1.lean",
@@ -522,7 +523,7 @@
     },
     {
       "file": "tests/bench/states35.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 3,
       "programCount": 0,
       "missingLines": [],
@@ -732,11 +733,12 @@
     },
     {
       "file": "tests/compile/bitvec_zero_counts.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 9,
+      "theory": "Survey66",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 5,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -1006,11 +1008,12 @@
     },
     {
       "file": "tests/elab_bench/bv_normalize_cast.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 3,
+      "theory": "Survey2135",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -1111,20 +1114,20 @@
       "theory": "Survey2145",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 551,
+      "rejectedCount": 324,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab_bench/grind_list2.lean",
-      "status": "batch-unconfirmed",
+      "status": "partial-checked",
       "possibleDeclarations": 366,
       "theory": "Survey2146",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 314,
+      "rejectedCount": 268,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 2
     },
     {
       "file": "tests/elab_bench/grind_ring_5.lean",
@@ -1221,11 +1224,12 @@
     },
     {
       "file": "tests/elab_bench/sym_arith_char.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 8,
+      "theory": "Survey2156",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 8,
+      "rejectedCount": 7,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -1253,14 +1257,14 @@
     },
     {
       "file": "tests/elab_bench/sym_arith_linear.lean",
-      "status": "batch-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 10,
       "theory": "Survey2159",
       "programCount": 0,
       "missingLines": [],
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 10
+      "reproved": 0
     },
     {
       "file": "tests/elab_bench/sym_arith_rel.lean",
@@ -1302,9 +1306,9 @@
       "theory": "Survey2163",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 32,
+      "rejectedCount": 30,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 3
     },
     {
       "file": "tests/elab_bench/wf_mutual_block.lean",
@@ -3514,14 +3518,14 @@
     },
     {
       "file": "tests/elab/1549.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 5,
       "theory": "Survey159",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 1,
-      "reproved": 1
+      "reproved": 4
     },
     {
       "file": "tests/elab/1558.lean",
@@ -3598,11 +3602,12 @@
     },
     {
       "file": "tests/elab/16286.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 10,
+      "theory": "Survey167",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 10,
+      "rejectedCount": 6,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -3861,13 +3866,14 @@
     },
     {
       "file": "tests/elab/1921.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 3,
+      "theory": "Survey193",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/1926.lean",
@@ -3922,7 +3928,7 @@
     },
     {
       "file": "tests/elab/1985.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 8,
       "programCount": 0,
       "missingLines": [],
@@ -4250,11 +4256,12 @@
     },
     {
       "file": "tests/elab/2670.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 4,
+      "theory": "Survey230",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 2,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -4793,14 +4800,14 @@
     },
     {
       "file": "tests/elab/4313.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 4,
       "theory": "Survey283",
       "programCount": 2,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 2
     },
     {
       "file": "tests/elab/4318.lean",
@@ -5226,13 +5233,14 @@
     },
     {
       "file": "tests/elab/4983.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 1,
+      "theory": "Survey324",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/4985.lean",
@@ -5447,7 +5455,7 @@
     },
     {
       "file": "tests/elab/5818.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 2,
       "programCount": 0,
       "missingLines": [],
@@ -5726,14 +5734,14 @@
     },
     {
       "file": "tests/elab/788.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 2,
       "theory": "Survey371",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 2
     },
     {
       "file": "tests/elab/790.lean",
@@ -6317,9 +6325,9 @@
       "theory": "Survey436",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 20,
+      "rejectedCount": 19,
       "proofGuided": 0,
-      "reproved": 2
+      "reproved": 3
     },
     {
       "file": "tests/elab/array_map_module.lean",
@@ -6696,9 +6704,9 @@
       "theory": "Survey467",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 36,
+      "rejectedCount": 34,
       "proofGuided": 0,
-      "reproved": 4
+      "reproved": 6
     },
     {
       "file": "tests/elab/bitvec_ofNatClamp.lean",
@@ -6717,20 +6725,20 @@
       "theory": "Survey469",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 35,
+      "rejectedCount": 9,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab/bitvec.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 3,
       "theory": "Survey465",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 0
     },
     {
       "file": "tests/elab/bugNatLitDiscrTree.lean",
@@ -6760,7 +6768,7 @@
       "theory": "Survey472",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 22,
+      "rejectedCount": 15,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -6939,7 +6947,7 @@
       "theory": "Survey488",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 103,
+      "rejectedCount": 75,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -7178,13 +7186,14 @@
     },
     {
       "file": "tests/elab/bv_projections.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 1,
+      "theory": "Survey513",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/bv_reflection_stress.lean",
@@ -7213,17 +7222,18 @@
       "theory": "Survey516",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 15,
+      "rejectedCount": 13,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab/bv_sint.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 22,
+      "theory": "Survey517",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 22,
+      "rejectedCount": 13,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -7281,11 +7291,12 @@
     },
     {
       "file": "tests/elab/bv_uint.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 40,
+      "theory": "Survey523",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 40,
+      "rejectedCount": 22,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -7662,13 +7673,14 @@
     },
     {
       "file": "tests/elab/cbv_max_steps.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 2,
+      "theory": "Survey563",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
+      "rejectedCount": 1,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/cbv_nullary.lean",
@@ -7741,9 +7753,9 @@
       "theory": "Survey569",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 8,
       "proofGuided": 0,
-      "reproved": 8
+      "reproved": 9
     },
     {
       "file": "tests/elab/cbv_stacked_proj.lean",
@@ -7767,14 +7779,14 @@
     },
     {
       "file": "tests/elab/cbv_string.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 8,
       "theory": "Survey572",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 7
+      "reproved": 8
     },
     {
       "file": "tests/elab/cbv_target.lean",
@@ -7805,9 +7817,9 @@
       "theory": "Survey541",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 24,
+      "rejectedCount": 23,
       "proofGuided": 1,
-      "reproved": 15
+      "reproved": 16
     },
     {
       "file": "tests/elab/cbv2.lean",
@@ -7853,12 +7865,13 @@
     },
     {
       "file": "tests/elab/cdotTests.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 4,
+      "theory": "Survey577",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
-      "proofGuided": 0,
+      "rejectedCount": 2,
+      "proofGuided": 2,
       "reproved": 0
     },
     {
@@ -7880,7 +7893,7 @@
       "missingLines": [
         37
       ],
-      "rejectedCount": 14,
+      "rejectedCount": 13,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -7964,7 +7977,7 @@
       "theory": "Survey587",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 15,
+      "rejectedCount": 11,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -8011,13 +8024,14 @@
     },
     {
       "file": "tests/elab/collectAxioms.lean",
-      "status": "axiom-rejected",
+      "status": "batch-checked",
       "possibleDeclarations": 1,
+      "theory": "Survey592",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/combinatorsAndWF.lean",
@@ -8031,18 +8045,18 @@
     },
     {
       "file": "tests/elab/compiler_bug_neutral.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 6,
       "theory": "Survey594",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 5,
+      "rejectedCount": 4,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 0
     },
     {
       "file": "tests/elab/computedFields.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 1,
       "programCount": 0,
       "missingLines": [],
@@ -8377,9 +8391,9 @@
       "theory": "Survey630",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 2
     },
     {
       "file": "tests/elab/decide_cbv1.lean",
@@ -8388,9 +8402,9 @@
       "theory": "Survey629",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 2
     },
     {
       "file": "tests/elab/decidelet.lean",
@@ -8405,17 +8419,18 @@
     },
     {
       "file": "tests/elab/decideNative.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 6,
+      "theory": "Survey625",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 6,
+      "rejectedCount": 5,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/decideNativePanic.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 1,
       "programCount": 0,
       "missingLines": [],
@@ -8769,7 +8784,7 @@
       "theory": "Survey664",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 8,
+      "rejectedCount": 7,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -9429,13 +9444,14 @@
     },
     {
       "file": "tests/elab/dotNameIssue.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 2,
+      "theory": "Survey728",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 2
     },
     {
       "file": "tests/elab/dotNotationAndDefaultInstance.lean",
@@ -9604,7 +9620,7 @@
     },
     {
       "file": "tests/elab/dynamic.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 3,
       "programCount": 0,
       "missingLines": [],
@@ -9876,9 +9892,9 @@
       "theory": "Survey769",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 11,
-      "proofGuided": 0,
-      "reproved": 2
+      "rejectedCount": 9,
+      "proofGuided": 1,
+      "reproved": 3
     },
     {
       "file": "tests/elab/etaStructIssue.lean",
@@ -10043,7 +10059,7 @@
       "possibleDeclarations": 26,
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 18,
+      "rejectedCount": 17,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -10053,7 +10069,7 @@
       "possibleDeclarations": 21,
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 14,
+      "rejectedCount": 13,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -10288,12 +10304,13 @@
     },
     {
       "file": "tests/elab/foldLits.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 11,
+      "theory": "Survey809",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 11,
-      "proofGuided": 0,
+      "rejectedCount": 7,
+      "proofGuided": 4,
       "reproved": 0
     },
     {
@@ -10681,11 +10698,12 @@
     },
     {
       "file": "tests/elab/grind_11001.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 4,
+      "theory": "Survey849",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 1,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -11138,13 +11156,14 @@
     },
     {
       "file": "tests/elab/grind_15388.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 3,
+      "theory": "Survey893",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 3
     },
     {
       "file": "tests/elab/grind_15525.lean",
@@ -11164,9 +11183,9 @@
       "theory": "Survey895",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 8,
+      "rejectedCount": 6,
       "proofGuided": 0,
-      "reproved": 4
+      "reproved": 6
     },
     {
       "file": "tests/elab/grind_15590.lean",
@@ -11181,13 +11200,14 @@
     },
     {
       "file": "tests/elab/grind_15615.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 9,
+      "theory": "Survey897",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 5,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 4
     },
     {
       "file": "tests/elab/grind_15621.lean",
@@ -11394,14 +11414,14 @@
     },
     {
       "file": "tests/elab/grind_16229.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 7,
       "theory": "Survey917",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 6,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 0
     },
     {
       "file": "tests/elab/grind_16311.lean",
@@ -11556,13 +11576,14 @@
     },
     {
       "file": "tests/elab/grind_9854.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 1,
+      "theory": "Survey932",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/grind_9856.lean",
@@ -11872,19 +11893,20 @@
       "theory": "Survey964",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 13,
+      "rejectedCount": 6,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab/grind_bitvec_lit_norm.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 3,
+      "theory": "Survey965",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 3
     },
     {
       "file": "tests/elab/grind_bitvec_ofnat_out_of_range.lean",
@@ -11899,14 +11921,14 @@
     },
     {
       "file": "tests/elab/grind_bitvec_ofnat_width.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 4,
       "theory": "Survey967",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 2
+      "reproved": 4
     },
     {
       "file": "tests/elab/grind_bitvec_ofnatlt_lit.lean",
@@ -11947,9 +11969,9 @@
       "theory": "Survey970",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 10,
+      "rejectedCount": 9,
       "proofGuided": 0,
-      "reproved": 19
+      "reproved": 20
     },
     {
       "file": "tests/elab/grind_branches.lean",
@@ -12051,13 +12073,14 @@
     },
     {
       "file": "tests/elab/grind_canon_ofnat.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 4,
+      "theory": "Survey980",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 2
     },
     {
       "file": "tests/elab/grind_canon_types.lean",
@@ -12146,14 +12169,14 @@
     },
     {
       "file": "tests/elab/grind_char_propagate.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 16,
       "theory": "Survey989",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 13
+      "reproved": 16
     },
     {
       "file": "tests/elab/grind_clean_den.lean",
@@ -12392,9 +12415,9 @@
       "theory": "Survey1011",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 8,
+      "rejectedCount": 7,
       "proofGuided": 0,
-      "reproved": 11
+      "reproved": 12
     },
     {
       "file": "tests/elab/grind_cutsat_instances.lean",
@@ -12501,9 +12524,9 @@
       "theory": "Survey1021",
       "programCount": 1,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 1,
       "proofGuided": 2,
-      "reproved": 163
+      "reproved": 165
     },
     {
       "file": "tests/elab/grind_cutsat_pow.lean",
@@ -12518,11 +12541,12 @@
     },
     {
       "file": "tests/elab/grind_cutsat_proof_term_issue.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 2,
+      "theory": "Survey1023",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -12533,7 +12557,7 @@
       "theory": "Survey1024",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 7,
+      "rejectedCount": 1,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -12550,14 +12574,14 @@
     },
     {
       "file": "tests/elab/grind_cutsat_toint_1.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 37,
       "theory": "Survey1026",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 32,
+      "rejectedCount": 11,
       "proofGuided": 0,
-      "reproved": 5
+      "reproved": 0
     },
     {
       "file": "tests/elab/grind_cutsat_trim_context.lean",
@@ -12598,9 +12622,9 @@
       "theory": "Survey1030",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 7,
+      "rejectedCount": 6,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 2
     },
     {
       "file": "tests/elab/grind_def_eq_inv_issue.lean",
@@ -12707,13 +12731,14 @@
     },
     {
       "file": "tests/elab/grind_ematch_patterns.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 8,
+      "theory": "Survey1043",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 8,
+      "rejectedCount": 7,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/grind_ematch_theorem_activation.lean",
@@ -12980,7 +13005,7 @@
       "theory": "Survey1068",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 7,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13001,9 +13026,9 @@
       "theory": "Survey1065",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 168,
+      "rejectedCount": 46,
       "proofGuided": 0,
-      "reproved": 49
+      "reproved": 171
     },
     {
       "file": "tests/elab/grind_finish_trace_params.lean",
@@ -13023,7 +13048,7 @@
       "theory": "Survey1070",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 7,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13034,9 +13059,9 @@
       "theory": "Survey1066",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 1,
       "proofGuided": 0,
-      "reproved": 3
+      "reproved": 6
     },
     {
       "file": "tests/elab/grind_forall_imp_and.lean",
@@ -13182,7 +13207,7 @@
       "theory": "Survey1086",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 24,
+      "rejectedCount": 22,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13254,7 +13279,7 @@
       "theory": "Survey1092",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13286,7 +13311,7 @@
       "theory": "Survey1096",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13297,7 +13322,7 @@
       "theory": "Survey1094",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 50,
+      "rejectedCount": 23,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13318,9 +13343,9 @@
       "theory": "Survey1098",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 10,
+      "rejectedCount": 7,
       "proofGuided": 0,
-      "reproved": 2
+      "reproved": 5
     },
     {
       "file": "tests/elab/grind_hom_fallback.lean",
@@ -13335,32 +13360,34 @@
     },
     {
       "file": "tests/elab/grind_hom_fin.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 31,
       "theory": "Survey1100",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 29,
+      "rejectedCount": 21,
       "proofGuided": 0,
-      "reproved": 2
+      "reproved": 0
     },
     {
       "file": "tests/elab/grind_hom_int64.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 34,
+      "theory": "Survey1101",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 34,
+      "rejectedCount": 6,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab/grind_hom_large_coeff.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 16,
+      "theory": "Survey1102",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 16,
+      "rejectedCount": 2,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13382,7 +13409,7 @@
       "theory": "Survey1104",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 1,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13409,11 +13436,12 @@
     },
     {
       "file": "tests/elab/grind_hom_sharing.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 3,
+      "theory": "Survey1107",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13430,11 +13458,12 @@
     },
     {
       "file": "tests/elab/grind_hom_uint64.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 30,
+      "theory": "Survey1109",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 30,
+      "rejectedCount": 4,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -13586,13 +13615,14 @@
     },
     {
       "file": "tests/elab/grind_internalize_bitvec_lit.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 2,
+      "theory": "Survey1124",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 2
     },
     {
       "file": "tests/elab/grind_intmodule_eq_prop.lean",
@@ -13659,14 +13689,14 @@
     },
     {
       "file": "tests/elab/grind_issue_15857.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 4,
       "theory": "Survey1131",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 3
+      "reproved": 4
     },
     {
       "file": "tests/elab/grind_issue_15859.lean",
@@ -14135,9 +14165,9 @@
       "theory": "Survey1169",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 5,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 2
+      "reproved": 5
     },
     {
       "file": "tests/elab/grind_list3.lean",
@@ -14146,20 +14176,20 @@
       "theory": "Survey1170",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 83,
+      "rejectedCount": 76,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab/grind_lit_canon.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 15,
       "theory": "Survey1178",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 14,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 0
     },
     {
       "file": "tests/elab/grind_local_hyps.lean",
@@ -14622,9 +14652,9 @@
       "theory": "Survey1206",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 3,
       "proofGuided": 0,
-      "reproved": 4
+      "reproved": 5
     },
     {
       "file": "tests/elab/grind_neg_zero.lean",
@@ -14799,11 +14829,12 @@
     },
     {
       "file": "tests/elab/grind_norm_sym_fin_lit.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 4,
+      "theory": "Survey1233",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -14824,9 +14855,9 @@
       "theory": "Survey1235",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 18
+      "reproved": 20
     },
     {
       "file": "tests/elab/grind_norm_sym_proj_pattern.lean",
@@ -14846,9 +14877,9 @@
       "theory": "Survey1237",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 6,
+      "rejectedCount": 4,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 3
     },
     {
       "file": "tests/elab/grind_norm.lean",
@@ -15179,13 +15210,14 @@
     },
     {
       "file": "tests/elab/grind_pow_identity.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 7,
+      "theory": "Survey1268",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 7,
+      "rejectedCount": 6,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/grind_pow_inst_issue.lean",
@@ -15413,7 +15445,7 @@
       "theory": "Survey1290",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 35,
+      "rejectedCount": 33,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -15536,7 +15568,7 @@
       "theory": "Survey1302",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 8,
+      "rejectedCount": 7,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -15593,11 +15625,12 @@
     },
     {
       "file": "tests/elab/grind_sint_matchcond.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 56,
+      "theory": "Survey1308",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 56,
+      "rejectedCount": 8,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -15613,14 +15646,14 @@
     },
     {
       "file": "tests/elab/grind_som1.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 2,
       "theory": "Survey1310",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 0
     },
     {
       "file": "tests/elab/grind_sort_eqc.lean",
@@ -15709,7 +15742,7 @@
     },
     {
       "file": "tests/elab/grind_spoly.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 10,
       "programCount": 0,
       "missingLines": [],
@@ -15740,13 +15773,14 @@
     },
     {
       "file": "tests/elab/grind_subtype_mk_fact.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 3,
+      "theory": "Survey1322",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/grind_suggestions.lean",
@@ -15772,11 +15806,12 @@
     },
     {
       "file": "tests/elab/grind_sym_arith_max_char.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 21,
+      "theory": "Survey1325",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 21,
+      "rejectedCount": 19,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -15802,11 +15837,12 @@
     },
     {
       "file": "tests/elab/grind_sym_decide_inst.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 4,
+      "theory": "Survey1328",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 2,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -15874,13 +15910,14 @@
     },
     {
       "file": "tests/elab/grind_sym_usize_toNat.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 7,
+      "theory": "Survey1335",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 7,
+      "rejectedCount": 4,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 3
     },
     {
       "file": "tests/elab/grind_t1.lean",
@@ -15889,7 +15926,7 @@
       "theory": "Survey1336",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 45,
+      "rejectedCount": 40,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -15916,11 +15953,12 @@
     },
     {
       "file": "tests/elab/grind_trace_hidden_anchor.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 1,
+      "theory": "Survey1340",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -15964,9 +16002,9 @@
       "theory": "Survey1338",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 10,
+      "rejectedCount": 6,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 5
     },
     {
       "file": "tests/elab/grind_trig.lean",
@@ -16401,9 +16439,9 @@
       "theory": "Survey1380",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 177,
-      "proofGuided": 63,
-      "reproved": 0
+      "rejectedCount": 8,
+      "proofGuided": 231,
+      "reproved": 1
     },
     {
       "file": "tests/elab/implicitReducibleFunctorComp.lean",
@@ -16750,13 +16788,14 @@
     },
     {
       "file": "tests/elab/int_toBitVec.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 15,
+      "theory": "Survey1412",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 15,
+      "rejectedCount": 11,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 4
     },
     {
       "file": "tests/elab/intrinsicVerification.lean",
@@ -17699,11 +17738,12 @@
     },
     {
       "file": "tests/elab/keyedConfig.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 3,
+      "theory": "Survey1501",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 3,
+      "rejectedCount": 2,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -17729,23 +17769,25 @@
     },
     {
       "file": "tests/elab/KyleAlg.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 15,
+      "theory": "Survey407",
       "programCount": 9,
       "missingLines": [],
-      "rejectedCount": 6,
+      "rejectedCount": 5,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/KyleAlgAbbrev.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 15,
+      "theory": "Survey408",
       "programCount": 9,
       "missingLines": [],
-      "rejectedCount": 6,
+      "rejectedCount": 5,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/lazyListRotateUnfoldProof.lean",
@@ -17800,18 +17842,18 @@
     },
     {
       "file": "tests/elab/lean_nat_gcd.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 19,
       "theory": "Survey1511",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 18,
-      "proofGuided": 1,
+      "rejectedCount": 1,
+      "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab/lean_nat_powmod.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 20,
       "programCount": 0,
       "missingLines": [],
@@ -18414,14 +18456,14 @@
     },
     {
       "file": "tests/elab/lit_value_classify.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 76,
       "theory": "Survey1558",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 68,
+      "rejectedCount": 18,
       "proofGuided": 0,
-      "reproved": 8
+      "reproved": 0
     },
     {
       "file": "tests/elab/localNameResolutionWithProj.lean",
@@ -18779,13 +18821,14 @@
     },
     {
       "file": "tests/elab/matchVarIssue.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 1,
+      "theory": "Survey1586",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/mathport18.lean",
@@ -19097,13 +19140,13 @@
     },
     {
       "file": "tests/elab/nat_mod_defeq.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 2,
       "theory": "Survey1623",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
-      "proofGuided": 1,
+      "rejectedCount": 0,
+      "proofGuided": 2,
       "reproved": 0
     },
     {
@@ -19353,7 +19396,7 @@
     },
     {
       "file": "tests/elab/numChars.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 2,
       "programCount": 0,
       "missingLines": [],
@@ -19400,9 +19443,9 @@
       "theory": "Survey1650",
       "programCount": 1,
       "missingLines": [],
-      "rejectedCount": 18,
+      "rejectedCount": 16,
       "proofGuided": 4,
-      "reproved": 127
+      "reproved": 129
     },
     {
       "file": "tests/elab/omegaCanon.lean",
@@ -19864,7 +19907,7 @@
     },
     {
       "file": "tests/elab/rangePolymorphic.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 82,
       "programCount": 5,
       "missingLines": [],
@@ -19884,13 +19927,13 @@
     },
     {
       "file": "tests/elab/rawStrings.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 13,
       "theory": "Survey1695",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
-      "proofGuided": 12,
+      "rejectedCount": 0,
+      "proofGuided": 13,
       "reproved": 0
     },
     {
@@ -19900,9 +19943,9 @@
       "theory": "Survey1696",
       "programCount": 1,
       "missingLines": [],
-      "rejectedCount": 13,
+      "rejectedCount": 9,
       "proofGuided": 3,
-      "reproved": 21
+      "reproved": 25
     },
     {
       "file": "tests/elab/rcases1.lean",
@@ -19911,9 +19954,9 @@
       "theory": "Survey1697",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
+      "rejectedCount": 5,
       "proofGuided": 1,
-      "reproved": 6
+      "reproved": 10
     },
     {
       "file": "tests/elab/realizations_enabled_before.lean",
@@ -19933,9 +19976,9 @@
       "theory": "Survey1699",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 6,
+      "rejectedCount": 3,
       "proofGuided": 0,
-      "reproved": 4
+      "reproved": 7
     },
     {
       "file": "tests/elab/reduce2.lean",
@@ -20430,7 +20473,7 @@
       "theory": "Survey1745",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 34,
+      "rejectedCount": 22,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -21055,9 +21098,9 @@
       "theory": "Survey1779",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 31,
+      "rejectedCount": 29,
       "proofGuided": 0,
-      "reproved": 14
+      "reproved": 16
     },
     {
       "file": "tests/elab/simpHeartbeat14540.lean",
@@ -21334,14 +21377,14 @@
     },
     {
       "file": "tests/elab/simprocChar.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 17,
       "theory": "Survey1836",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 13,
-      "proofGuided": 2,
-      "reproved": 2
+      "rejectedCount": 0,
+      "proofGuided": 14,
+      "reproved": 3
     },
     {
       "file": "tests/elab/simprocDigitChar.lean",
@@ -21355,53 +21398,56 @@
     },
     {
       "file": "tests/elab/simprocEval1.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 17,
       "theory": "Survey1838",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
-      "proofGuided": 1,
-      "reproved": 14
+      "rejectedCount": 0,
+      "proofGuided": 2,
+      "reproved": 15
     },
     {
       "file": "tests/elab/simprocEval2.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 14,
+      "theory": "Survey1839",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 14,
-      "proofGuided": 0,
-      "reproved": 0
+      "rejectedCount": 2,
+      "proofGuided": 2,
+      "reproved": 10
     },
     {
       "file": "tests/elab/simprocEval3.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 16,
+      "theory": "Survey1840",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 16,
-      "proofGuided": 0,
-      "reproved": 0
+      "rejectedCount": 3,
+      "proofGuided": 3,
+      "reproved": 10
     },
     {
       "file": "tests/elab/simprocEval4.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 18,
       "theory": "Survey1841",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 1,
-      "proofGuided": 1,
+      "rejectedCount": 0,
+      "proofGuided": 2,
       "reproved": 16
     },
     {
       "file": "tests/elab/simprocSInt.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 24,
+      "theory": "Survey1842",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 24,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -21412,9 +21458,9 @@
       "theory": "Survey1843",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 16,
+      "rejectedCount": 8,
       "proofGuided": 0,
-      "reproved": 21
+      "reproved": 29
     },
     {
       "file": "tests/elab/simprocTrace.lean",
@@ -21429,11 +21475,12 @@
     },
     {
       "file": "tests/elab/simprocUInt.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 16,
+      "theory": "Survey1845",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 16,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -21536,22 +21583,24 @@
     },
     {
       "file": "tests/elab/sint_conversions.lean",
-      "status": "axiom-rejected",
+      "status": "batch-checked",
       "possibleDeclarations": 33,
+      "theory": "Survey1851",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 33,
-      "proofGuided": 0,
-      "reproved": 0
+      "rejectedCount": 0,
+      "proofGuided": 12,
+      "reproved": 21
     },
     {
       "file": "tests/elab/sint-abs.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 4,
+      "theory": "Survey1850",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
-      "proofGuided": 0,
+      "rejectedCount": 0,
+      "proofGuided": 4,
       "reproved": 0
     },
     {
@@ -21591,7 +21640,7 @@
     },
     {
       "file": "tests/elab/slice.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 117,
       "programCount": 0,
       "missingLines": [],
@@ -21692,7 +21741,7 @@
     },
     {
       "file": "tests/elab/specbug.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 2,
       "programCount": 0,
       "missingLines": [],
@@ -21930,7 +21979,7 @@
     },
     {
       "file": "tests/elab/state12.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 3,
       "programCount": 0,
       "missingLines": [],
@@ -21999,13 +22048,13 @@
       "theory": "Survey1890",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 10,
+      "rejectedCount": 9,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab/string_slice.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 4,
       "programCount": 0,
       "missingLines": [],
@@ -22424,14 +22473,14 @@
     },
     {
       "file": "tests/elab/sym_arith_norm_simp.lean",
-      "status": "partial-checked",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 38,
       "theory": "Survey1930",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 9,
-      "proofGuided": 2,
-      "reproved": 27
+      "rejectedCount": 6,
+      "proofGuided": 0,
+      "reproved": 0
     },
     {
       "file": "tests/elab/sym_arith_norm.lean",
@@ -22478,14 +22527,14 @@
     },
     {
       "file": "tests/elab/sym_cbv.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 4,
       "theory": "Survey1934",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 2,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 2
+      "reproved": 4
     },
     {
       "file": "tests/elab/sym_discrtree_assigned_mvars.lean",
@@ -22792,7 +22841,7 @@
       "theory": "Survey1963",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 125,
+      "rejectedCount": 17,
       "proofGuided": 0,
       "reproved": 48
     },
@@ -22978,11 +23027,12 @@
     },
     {
       "file": "tests/elab/sym_simp_quasi_offset.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 4,
+      "theory": "Survey1981",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -23396,13 +23446,14 @@
     },
     {
       "file": "tests/elab/trivial_uint.lean",
-      "status": "axiom-rejected",
+      "status": "batch-checked",
       "possibleDeclarations": 30,
+      "theory": "Survey2019",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 30,
-      "proofGuided": 0,
-      "reproved": 0
+      "rejectedCount": 0,
+      "proofGuided": 8,
+      "reproved": 22
     },
     {
       "file": "tests/elab/try_eval_suggest.lean",
@@ -23412,8 +23463,8 @@
       "programCount": 0,
       "missingLines": [],
       "rejectedCount": 0,
-      "proofGuided": 7,
-      "reproved": 0
+      "proofGuided": 6,
+      "reproved": 1
     },
     {
       "file": "tests/elab/try_first_par.lean",
@@ -23458,7 +23509,7 @@
     },
     {
       "file": "tests/elab/try_panic.lean",
-      "status": "axiom-rejected",
+      "status": "unsupported",
       "possibleDeclarations": 2,
       "programCount": 0,
       "missingLines": [],
@@ -23535,11 +23586,12 @@
     },
     {
       "file": "tests/elab/tryMaxRecDepth.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 4,
+      "theory": "Survey2022",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 4,
+      "rejectedCount": 2,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -23588,11 +23640,12 @@
     },
     {
       "file": "tests/elab/uint_sint_decidable_quantifiers.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 37,
+      "theory": "Survey2037",
       "programCount": 14,
       "missingLines": [],
-      "rejectedCount": 23,
+      "rejectedCount": 3,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -23854,11 +23907,12 @@
     },
     {
       "file": "tests/elab/vcgenImp.lean",
-      "status": "unsupported",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 28,
+      "theory": "Survey2063",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 28,
+      "rejectedCount": 27,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -23939,7 +23993,7 @@
       "theory": "Survey2071",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 23,
+      "rejectedCount": 19,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -24616,7 +24670,7 @@
     },
     {
       "file": "tests/lake/tests/challenge-olean-issue/Solution.lean",
-      "status": "batch-unconfirmed",
+      "status": "expected-hol-rejection",
       "possibleDeclarations": 1,
       "theory": "Survey2314",
       "programCount": 0,
@@ -24739,7 +24793,7 @@
     },
     {
       "file": "tests/lake/tests/check-audit-reject/Solution.lean",
-      "status": "batch-unconfirmed",
+      "status": "expected-hol-rejection",
       "possibleDeclarations": 1,
       "theory": "Survey2326",
       "programCount": 0,
@@ -28860,11 +28914,12 @@
     },
     {
       "file": "tests/verif/Verif/runtime/RC.lean",
-      "status": "axiom-rejected",
+      "status": "batch-unconfirmed",
       "possibleDeclarations": 35,
+      "theory": "Survey2529",
       "programCount": 0,
       "missingLines": [],
-      "rejectedCount": 35,
+      "rejectedCount": 31,
       "proofGuided": 0,
       "reproved": 0
     }

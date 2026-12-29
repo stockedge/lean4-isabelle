@@ -96,10 +96,12 @@ node arithmetic-report.mjs arithmetic
 
 ### Measured baseline
 
-[Survey run 52447707158](https://github.com/stockedge/lean4-isabelle/actions/runs/52447707158) at a32678e was incomplete. Of 2,530 candidate files, 405 passed file-level replay and 352 had a checked subset. Of 5,577 checked propositions, 721 scripts were proof-guided and 4,856 propositions were independently reproved. Partial files are not counted as passing. The raw results classify two Lake negative cases as unconfirmed. Shard 2 logged rejection of False for Survey2314 and Survey2326 at line 6. The original classifier expected line 5. The updated classifier derives the proof line from the theory. The published counts retain the original statuses. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. This run predates the machine integer and simproc extensions. To reproduce the report, run
+[Survey run 52460792336](https://github.com/stockedge/lean4-isabelle/actions/runs/52460792336) at 200ec77 failed the full coverage gate. Of 2,530 candidate files, 429 passed file-level replay and 346 had a checked subset. Of 6,036 checked propositions, 937 used proof-guided scripts and 5,099 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
+
+Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52447707158), 24 more files passed and 459 more propositions were checked. The run predates the recursive range proofs and List.concat support. [File-level results](coverage.json) include all remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. To reproduce the report, run
 
 ```sh
-gh run download 52447707158 -D artifacts
+gh run download 52460792336 -D artifacts
 node report.mjs artifacts
 ```
 
