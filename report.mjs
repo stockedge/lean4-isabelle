@@ -26,6 +26,10 @@ for(let i=0;i<4;i++){
      assert.deepEqual(sources.map(([n])=>n).sort((a,b)=>a-b),candidates.map(([n])=>n),file)
      assert.equal(missing.length,0,file)
      assert.ok(mapping.length>0,file)
+     const original=readFileSync(base+'survey/'+theory+'.thy','utf8')
+     const blocks=original.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+     const header=blocks.shift()
+     assert.ok(header.startsWith('theory '+theory+' imports '),file)
      const checked=[]
      const all=[]
      for(const part of parts){
@@ -34,10 +38,24 @@ for(let i=0;i<4;i++){
        assert.ok(text.startsWith('theory '+part.name+' imports '),part.name)
        const ids=Array.from(text.matchAll(/^lemma (l\d+):/gm),m=>m[1])
        assert.deepEqual(ids,part.map.map(x=>x.split(' ')[0]),part.name)
+       // Check the actual statements, proof scripts and auxiliary lemmas, not
+       // only identifiers. The partitioner may change just the theory name.
+       const segment=blocks.slice(all.length,all.length+ids.length)
+       const prefix=header.replace('theory '+theory+' ','theory '+part.name+' ')
+       assert.ok(text===prefix+segment.join('')+'end\n','changed theory contents: '+part.name)
+       if(process.argv.includes('--require-oracles')){
+         for(const [i,block] of segment.entries()){
+           const ranges=Array.from(block.matchAll(/^lemma (range_\d+_\d+):/gm),m=>m[1])
+           const names=[ids[i],...ranges].join(' ')
+           const audit='ML \\<open>if null (Thm_Deps.all_oracles @{thms '+names+'}) then () else error "oracle dependency: '+ids[i]+'"\\<close>'
+           assert.ok(block.trimEnd().endsWith('\n'+audit),'missing dependency check: '+part.name+' '+ids[i])
+         }
+       }
        all.push(...part.map)
        if(part.status==='batch-checked')checked.push(...part.map)
        else assert.equal(part.status,'batch-unconfirmed')
      }
+     assert.equal(all.length,blocks.length,file)
      assert.deepEqual(mapping,checked,file)
      assert.equal(status==='batch-checked',all.length===checked.length && rejected.length===0,file)
      const names=all.map((x,j)=>{

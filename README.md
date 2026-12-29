@@ -27,7 +27,7 @@ The [wide zero-count](https://github.com/leanprover/lean4/blob/v4.37.1/tests/com
 
 Starting with b94ad9f, every generated theorem block ends with an Isabelle/ML check of `Thm_Deps.all_oracles` over the translated theorem and all its range lemmas. A nonempty result fails the build, including dependencies reached through other lemmas. Keeping this check with the source lemma preserves it when survey theories are split. The [negative regression](oracle.mjs) takes the actual generated check from the indexed fixture and requires a specific failure when only the range lemma relies on a helper proved by `eval`. Run `node oracle.mjs` after `node cases.mjs`.
 
-The audit checks Isabelle proof dependencies. It cannot establish that a translated proposition means the same thing as its Lean source. The measured coverage baseline below predates this audit.
+The audit checks Isabelle proof dependencies. It cannot establish that a translated proposition means the same thing as its Lean source. The measured coverage baseline below includes this audit.
 
 ## Reproduce
 
@@ -119,15 +119,15 @@ node arithmetic-report.mjs arithmetic
 
 ### Measured baseline
 
-[Survey run 52501181515](https://github.com/stockedge/lean4-isabelle/actions/runs/52501181515) at d69127c failed the full coverage gate. Of 2,530 candidate files, 510 passed file-level replay and 344 had a checked subset. Of 6,657 checked propositions, 1,014 used proof-guided scripts and 5,643 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
+[Survey run 52518562349](https://github.com/stockedge/lean4-isabelle/actions/runs/52518562349) at 820706c failed the full coverage gate. Of 2,530 candidate files, 513 passed file-level replay and 345 had a checked subset. Of 6,790 checked propositions, 1,020 used proof-guided scripts and 5,770 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
 
-Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52477938726), 476 previously passing files retained their status. Another 34 passed, including nine previously partial, 19 unsupported and six unconfirmed files. The checked proposition count increased by 566. Unconfirmed files increased from 202 to 211. Three previously passing files became unconfirmed. The generated theories were byte-identical across runs for `simp_arith1.lean` and `sym_arith_linear.lean`. The proof script changed for `grind_hom_sharing.lean`. These observations alone do not identify the causes.
+Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52501181515), 509 previously passing files retained their status. Four additional files passed, including all 125 propositions in `grind_lia_search_vars.lean`. The checked proposition count increased by 133. Unconfirmed files decreased from 211 to 210. One previously passing file, `lia_oss_verify_4.lean`, dropped to 426 of 474 checked propositions. The 48 statements in Survey44P1 received no credit.
 
-This run predates the transitive oracle checks and later division improvements. [File-level results](coverage.json) include remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, lemma identifiers in generated theories, and summary totals. To reproduce the report, run
+This run includes transitive oracle checks and predates the later list, array and proof-rule changes. [File-level results](coverage.json) include remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, summary totals and exact partition contents. The flag below also requires the dependency check for every translated theorem and its associated range obligations. It checks the generated scripts, relying on the recorded Isabelle build outcomes for proof success. To reproduce the report, run
 
 ```sh
-gh run download 52501181515 -D artifacts
-node report.mjs artifacts
+gh run download 52518562349 -D artifacts
+node report.mjs artifacts --require-oracles
 ```
 
 This inventory does not measure semantic preservation or the upstream CTest pass rate.
