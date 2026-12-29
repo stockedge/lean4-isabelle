@@ -422,6 +422,60 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         return s!"({← emit n ctx} mod {← emit t.appArg! ctx})"
       if fn == ``OfNat.ofNat && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instOfNat 2 then
         return s!"({← emit n ctx} mod (2 ^ {← emit t.appArg! ctx}))"
+    if let [w] := as then
+      if fn == ``BitVec.allOnes then return s!"((2 ^ {← emit w ctx}::nat) - 1)"
+    if let [_,_,_,_,inst,a,i,_] := as then
+      if fn == ``GetElem.getElem && inst.isAppOfArity ``BitVec.instGetElemNatBoolLt 1 then
+        return bitAt (← emit a ctx) (← emit i ctx)
+    if let [_,t,_,inst,a,b] := as then
+      if fn == ``HAppend.hAppend && t.isAppOfArity ``BitVec 1 && inst.isAppOfArity ``BitVec.instHAppendHAddNat 2 then
+        return s!"({← emit a ctx} * 2 ^ {← emit t.appArg! ctx} + {← emit b ctx})"
+    if let [_,m,a,b] := as then
+      if fn == ``BitVec.append then return s!"({← emit a ctx} * 2 ^ {← emit m ctx} + {← emit b ctx})"
+      if fn == ``BitVec.setWidth' then return ← emit b ctx
+    if let [w,a] := as then
+      if fn == ``BitVec.abs then
+        let n ← emit w ctx
+        return s!"(nat (abs {signedBits n (← emit a ctx)}) mod (2 ^ {n}))"
+      if fn == ``BitVec.cpop || fn == ``BitVec.clz then
+        let n ← emit w ctx
+        let bit := bitAt (← emit a ctx) "idx"
+        let indices := s!"[0..<{n}]"
+        if fn == ``BitVec.cpop then return s!"(length (filter (\\<lambda>idx. {bit}) {indices}))"
+        return s!"(length (takeWhile (\\<lambda>idx. \\<not> {bit}) (rev {indices})))"
+    if let [w,a,b] := as then
+      if [``BitVec.udiv,``BitVec.umod,``BitVec.smtUDiv,``BitVec.sdiv,``BitVec.smtSDiv,``BitVec.srem,
+          ``BitVec.smod,``BitVec.ult,``BitVec.ule,``BitVec.slt,``BitVec.sle,``BitVec.rotateLeft,
+          ``BitVec.rotateRight,``BitVec.shiftLeft,``BitVec.ushiftRight,``BitVec.sshiftRight,
+          ``BitVec.shiftLeftZeroExtend,``BitVec.replicate].contains fn then
+        let n ← emit w ctx
+        let x ← emit a ctx
+        let y ← emit b ctx
+        let m := s!"(2 ^ {n}::nat)"
+        let i := signedBits n x
+        let j := signedBits n y
+        if fn == ``BitVec.ult then return s!"({x} < {y})"
+        if fn == ``BitVec.ule then return s!"({x} \\<le> {y})"
+        if fn == ``BitVec.slt then return s!"({i} < {j})"
+        if fn == ``BitVec.sle then return s!"({i} \\<le> {j})"
+        if fn == ``BitVec.udiv then return s!"({x} div {y})"
+        if fn == ``BitVec.umod then return s!"({x} mod {y})"
+        if fn == ``BitVec.smtUDiv then return s!"(if {y} = 0 then {m} - 1 else {x} div {y})"
+        if fn == ``BitVec.smod then return bitsOfInt n s!"({i} mod {j})"
+        if fn == ``BitVec.srem then return bitsOfInt n s!"(sgn {i} * (abs {i} mod abs {j}))"
+        if fn == ``BitVec.sdiv || fn == ``BitVec.smtSDiv then
+          let q := s!"(sgn {i} * sgn {j} * (abs {i} div abs {j}))"
+          if fn == ``BitVec.sdiv then return bitsOfInt n q
+          return bitsOfInt n s!"(if {y} = 0 then (if {i} < 0 then 1 else -1) else {q})"
+        if fn == ``BitVec.shiftLeftZeroExtend then return s!"({x} * 2 ^ {y})"
+        if fn == ``BitVec.shiftLeft then return s!"(({x} * 2 ^ {y}) mod {m})"
+        if fn == ``BitVec.ushiftRight then return s!"({x} div (2 ^ {y}))"
+        if fn == ``BitVec.sshiftRight then return bitsOfInt n s!"({i} div (2 ^ {y}))"
+        if fn == ``BitVec.replicate then
+          return s!"({y} * ((2 ^ ({n} * {x}) - 1) div ({m} - 1)))"
+        let r := s!"({y} mod {n})"
+        let l := if fn == ``BitVec.rotateLeft then r else s!"({n} - {r})"
+        return s!"((({x} * 2 ^ {l}) mod {m}) + ({x} div (2 ^ ({n} - {l}))))"
     if let [_w,start,len,x] := as then
       if fn == ``BitVec.extractLsb' then
         return s!"(({← emit x ctx} div (2 ^ {← emit start ctx})) mod (2 ^ {← emit len ctx}))"
@@ -921,6 +975,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if out.contains "[0..<" then
+    out := out.replace "lemma l0:" ("lemmas bridge_upt[simp] = upt_rec[of 0 \"numeral n\"] for n\nlemma bridge_upt_one[simp]: \"[Suc 0..<numeral n] = (if 1 < numeral n then 1 # [2..<numeral n] else [])\" by (subst upt_rec) simp\nlemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"
