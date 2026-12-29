@@ -2477,7 +2477,53 @@ def keyFormula? (input : Expr) : Option String := do
     prop := s!"(\\<forall>keys{i}::'key set. {prop})"
   return prop
 
+-- A closed fragment of Type 0 with explicit HOL codes for primitive types.
+-- Reduce the name constructors structurally, leaving the string decisions
+-- and both branches for Isabelle. Never ask the Lean kernel for the answer.
+partial def typeCode? (env : Environment) (e : Expr) (fuel : Nat) : Option String := do
+  guard (fuel > 0)
+  let go := fun x => typeCode? env x (fuel-1)
+  if e.getAppFn.isLambda then return ← go e.headBeta
+  if let .mdata _ x := e then return ← go x
+  if let .letE _ _ v b _ := e then return ← go (b.instantiate1 v)
+  let .const n levels := e.getAppFn | none
+  if e.isConst && [``Nat,``Int,``Unit,``Bool,``Empty,``String,``Char].contains n then
+    return "BridgeTy" ++ n.toString
+  let a := e.getAppArgs
+  if n == ``Lean.Name.rec && a.size >= 5 then
+    let mut name := a[4]!.headBeta
+    if name.isAppOfArity ``Lean.Name.mkStr1 1 then
+      name := mkApp2 (mkConst ``Lean.Name.str) (mkConst ``Lean.Name.anonymous) name.appArg!
+    let rest := a.extract 5 a.size
+    if name.isConstOf ``Lean.Name.anonymous then return ← go (mkAppN a[1]! rest)
+    let str := name.isAppOfArity ``Lean.Name.str 2
+    guard (str || name.isAppOfArity ``Lean.Name.num 2)
+    let parent := name.appFn!.appArg!
+    let ih := mkApp (mkAppN e.getAppFn (a.extract 0 4)) parent
+    let branch := mkApp3 a[if str then 2 else 3]! parent name.appArg! ih
+    return ← go (mkAppN branch rest)
+  if (n == ``Eq.ndrec_symm || n == ``Eq.ndrec) && a.size == 6 then
+    let family := (mkApp (a[2]!.liftLooseBVars 0 1) (mkBVar 0)).headBeta.headBeta
+    guard (!family.hasLooseBVar 0)
+    return ← go a[3]!
+  if (n == ``ite || n == ``dite) && a.size == 5 then
+    let eq := a[1]!.headBeta
+    guard (eq.isAppOfArity ``Eq 3 && eq.getAppArgs[0]!.isConstOf ``String)
+    let x := eq.appFn!.appArg!.headBeta
+    let y := eq.appArg!.headBeta
+    guard (x.isLit && y.isLit)
+    let branch := fun b => if n == ``ite then b else mkApp b (mkFVar ⟨`ignoredTypeProof⟩)
+    return s!"(if {(← (emit x).toOption)} = {(← (emit y).toOption)} then {← go (branch a[3]!)} else {← go (branch a[4]!)})"
+  let some (.defnInfo d) := env.constants.map₂.find? n | none
+  guard (d.safety == .safe)
+  return ← go (mkAppN (d.value.instantiateLevelParams d.levelParams levels) a)
+
+def typeEquation? (env : Environment) (e : Expr) : Option String := do
+  guard (e.isAppOfArity ``Eq 3 && e.getAppArgs[0]! == mkSort (.succ .zero))
+  return s!"({← typeCode? env e.appFn!.appArg! 96} = {← typeCode? env e.appArg! 96})"
+
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
+  if let some prop := typeEquation? env input then return (prop, #[])
   if let some prop := keyFormula? input then return (prop, #[])
   -- Abstract after each unfolding step. A local alias can hide a second
   -- occurrence of the same constant, so never unfold an abstracted term.
@@ -3249,6 +3295,9 @@ lemma bridge_floor_nunit [simp]: "floor (- ((1::rat) / numeral n)) = (-1) div nu
   using floor_divide_of_int_eq[where 'a=rat and k="-1" and l="numeral n"] by simp
 "#
     out := out.replace "lemma l0:" (rounding ++ "lemma l0:")
+  if out.contains "BridgeTy" then
+    let types := "datatype bridge_type = BridgeTyNat | BridgeTyInt | BridgeTyUnit | BridgeTyBool | BridgeTyEmpty | BridgeTyString | BridgeTyChar\n"
+    out := out.replace "lemma l0:" (types ++ "lemma l0:")
   if out.contains "(bridge_indices " then
     let indices := r#"definition bridge_indices :: "nat \<Rightarrow> nat list" where
   "bridge_indices n = [0..<n]"

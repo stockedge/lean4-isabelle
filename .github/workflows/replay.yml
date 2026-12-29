@@ -90,6 +90,14 @@ jobs:
           diff -u sample/TimeChecks.thy build/tchecks/Replay.thy
           echo 'session TimeChecks = HOL + theories Replay' > build/tchecks/ROOT
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/tchecks
+      - name: Check type selection branches
+        run: |
+          mkdir -p build/typecases
+          printf '8,9,10,11' > build/typecases/lines
+          lean --run Bridge.lean --survey TypeCases.lean build/typecases/Replay.thy build/typecases/lines
+          diff -u sample/TypeCases.thy build/typecases/Replay.thy
+          echo 'session TypeCases = HOL + theories Replay' > build/typecases/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/typecases
       - name: Replay finite index equations
         run: |
           node survey.mjs upstream tests/elab/grind_fin.lean
@@ -105,7 +113,7 @@ jobs:
           done
       - name: Replay iterators, congruence rewrites, aliases and default values
         run: |
-          for case in elab/unionInterEmpty:2046:69:69 elab/sym_assigned_mvar_goals:1933:178:178 elab/cbv_hashmap_annotations:559:111:111 elab/cbv_iter:562:142:142 elab/3710:260:6:6 elab/exposeNames:784:3:2 elab/inductive_pred:1396:11:1 elab/optParam:1656:4:4 elab/simprocTrace:1844:1:1 elab/simproc_erase:1848:6:6 server_interactive/Diff:2448:4:4; do
+          for case in elab_bench/whnfMatcherImplicitTransparencyCaching:2165:91:91 elab/unionInterEmpty:2046:69:69 elab/sym_assigned_mvar_goals:1933:178:178 elab/cbv_hashmap_annotations:559:111:111 elab/cbv_iter:562:142:142 elab/3710:260:6:6 elab/exposeNames:784:3:2 elab/inductive_pred:1396:11:1 elab/optParam:1656:4:4 elab/simprocTrace:1844:1:1 elab/simproc_erase:1848:6:6 server_interactive/Diff:2448:4:4; do
             IFS=: read -r src theory total checked <<< "$case"
             rc=0
             node survey.mjs upstream "tests/$src.lean" || rc=$?
@@ -248,6 +256,8 @@ jobs:
             build/survey/Survey1837*.thy
             build/survey/Survey2009*.thy
             build/tchecks/Replay.thy
+            build/survey/Survey2165*.thy
+            build/typecases/Replay.thy
             build/survey/Survey2046*.thy
             build/survey/Survey1933*.thy
             build/survey/Survey559*.thy
