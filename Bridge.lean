@@ -1627,7 +1627,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else if prop.startsWith "(\\<forall>x0::int. " && prop.contains " mod (" &&
               prop.contains " div (" && (prop.splitOn "::int. ").length >= 4 then
             "  by (intro allI impI; (simp add: algebra_simps)?; bridge_bounds)"
-          else if prop.contains "mod (2 ^" && (prop.splitOn "(let ").length > 2 then
+          else if prop.contains "mod (2 ^" && (prop.splitOn "(let x").length > 2 then
             "  by ((intro allI impI; simp only: Let_def bridge_double; simp add: mult.assoc[symmetric] mult.commute; (rule mod_less; linarith)?; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod (2 ^" || prop.contains "div (2 ^" then
             -- Normalize nested shifts before attempting arithmetic search.
