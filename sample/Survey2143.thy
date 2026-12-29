@@ -341,27 +341,443 @@ proof -
   show ?thesis by (intro allI impI; erule bridge_rel1.induct; (assumption | rule refl | rule bridge_rel2.intros)+)
 qed
 ML \<open>if null (Thm_Deps.all_oracles @{thms l49}) then () else error "oracle dependency: l49"\<close>
-lemma l50: "(\<forall>x0::bridge_data0. ((bridge_rel3 (BridgeC0_1 x0)) \<longrightarrow> (bridge_rel3 x0)))"
+lemma l50: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. (\<forall>x3::nat. ((bridge_rel1 x0 x1) \<longrightarrow> (bridge_rel1 (bridge_tree_op2 x3 x0 x2) (bridge_tree_op2 x3 x1 x2)))))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have lift_sub: "bridge_tree_op2 (Suc n) (bridge_tree_op1 d t) (bridge_tree_op1 d u) = bridge_tree_op1 d (bridge_tree_op2 n t u)" if "d \<le> n" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have cancel_sub: "bridge_tree_op2 n (bridge_tree_op1 n t) u = t" for n t u
+    by (induction t arbitrary: n u; auto split: if_splits; presburger)
+  have comp: "bridge_tree_op2 m (bridge_tree_op2 n t u) v = bridge_tree_op2 n (bridge_tree_op2 (Suc m) t (bridge_tree_op1 n v)) (bridge_tree_op2 m u v)" if "n \<le> m" for n m t u v
+    using that by (induction t arbitrary: n m u v; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
+  have beta: "bridge_rel1 t u \<Longrightarrow> bridge_rel1 (bridge_tree_op2 n t v) (bridge_tree_op2 n u v)" for t u n v
+    by (induction arbitrary: n v rule: bridge_rel1.induct; auto simp: comp intro: bridge_rel1.intros)
+  show ?thesis by (intro allI impI; rule beta; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l50}) then () else error "oracle dependency: l50"\<close>
+lemma l51: "(\<forall>x0::bridge_data0. ((bridge_rel3 (BridgeC0_1 x0)) \<longrightarrow> (bridge_rel3 x0)))"
 proof -
   have aux: "bridge_rel3 s \<Longrightarrow> s = BridgeC0_1 t \<Longrightarrow> bridge_rel3 t" for s t
     by (induction s arbitrary: t rule: bridge_rel3.induct; rule bridge_rel3.intro0; blast intro: bridge_rel1.intro1)
   show ?thesis by (metis aux)
 qed
-ML \<open>if null (Thm_Deps.all_oracles @{thms l50}) then () else error "oracle dependency: l50"\<close>
-lemma l51: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel3 (BridgeC0_2 x0 x1)) \<longrightarrow> ((bridge_rel3 x0) \<and> (bridge_rel3 x1)))))"
+ML \<open>if null (Thm_Deps.all_oracles @{thms l51}) then () else error "oracle dependency: l51"\<close>
+lemma l52: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. ((bridge_rel3 (BridgeC0_2 x0 x1)) \<longrightarrow> ((bridge_rel3 x0) \<and> (bridge_rel3 x1)))))"
 proof -
   have aux: "bridge_rel3 s \<Longrightarrow> s = BridgeC0_2 t u \<Longrightarrow> bridge_rel3 t \<and> bridge_rel3 u" for s t u
     by (induction s arbitrary: t u rule: bridge_rel3.induct; rule conjI; rule bridge_rel3.intro0; blast intro: bridge_rel1.intro2 bridge_rel1.intro3)
   show ?thesis by (metis aux)
 qed
-ML \<open>if null (Thm_Deps.all_oracles @{thms l51}) then () else error "oracle dependency: l51"\<close>
-lemma l52: "(\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (\<forall>x2::bridge_data0. ((bridge_rel1 x0 x2) \<longrightarrow> (bridge_rel3 x2)))))"
-by (intro allI impI; erule bridge_rel3.cases; blast)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l52}) then () else error "oracle dependency: l52"\<close>
-lemma l53: "(\<forall>x0::bridge_data0. (bridge_rel2 x0 x0))"
-by (rule allI; rule bridge_data0.induct; (assumption | rule bridge_rel2.intros)+)
+lemma l53: "(\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (\<forall>x2::bridge_data0. ((bridge_rel1 x0 x2) \<longrightarrow> (bridge_rel3 x2)))))"
+by (intro allI impI; erule bridge_rel3.cases; blast)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l53}) then () else error "oracle dependency: l53"\<close>
-lemma l54: "(\<forall>x0::nat. (bridge_rel3 (BridgeC0_0 x0)))"
-by (intro allI; rule bridge_rel3.intro0; intro allI impI; erule bridge_rel1.cases; simp)
+lemma l54: "(\<forall>x0::bridge_data0. ((\<forall>x1::nat. (bridge_rel3 (bridge_tree_op2 (0::nat) x0 (BridgeC0_0 x1)))) \<longrightarrow> (bridge_rel3 x0)))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have lift_sub: "bridge_tree_op2 (Suc n) (bridge_tree_op1 d t) (bridge_tree_op1 d u) = bridge_tree_op1 d (bridge_tree_op2 n t u)" if "d \<le> n" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have cancel_sub: "bridge_tree_op2 n (bridge_tree_op1 n t) u = t" for n t u
+    by (induction t arbitrary: n u; auto split: if_splits; presburger)
+  have comp: "bridge_tree_op2 m (bridge_tree_op2 n t u) v = bridge_tree_op2 n (bridge_tree_op2 (Suc m) t (bridge_tree_op1 n v)) (bridge_tree_op2 m u v)" if "n \<le> m" for n m t u v
+    using that by (induction t arbitrary: n m u v; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
+  have leaf: "\<not> bridge_rel1 (BridgeC0_0 i) y" for i y by (rule notI; erule bridge_rel1.cases; simp)
+  have abs_inv: "bridge_rel1 (BridgeC0_1 t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = BridgeC0_1 z" for t y
+    by (erule bridge_rel1.cases; auto)
+  have app_inv: "bridge_rel1 (BridgeC0_2 a b) z \<Longrightarrow>
+    (\<exists>t. a = BridgeC0_1 t \<and> z = bridge_tree_op2 0 t b) \<or>
+    (\<exists>x. bridge_rel1 a x \<and> z = BridgeC0_2 x b) \<or> (\<exists>y. bridge_rel1 b y \<and> z = BridgeC0_2 a y)" for a b z
+    by (erule bridge_rel1.cases; auto)
+  have shifted: "bridge_tree_op1 d a = BridgeC0_1 t \<Longrightarrow> \<exists>z. a = BridgeC0_1 z \<and> t = bridge_tree_op1 (Suc d) z" for d a t
+    by (cases a; auto split: if_splits)
+  have reflect: "bridge_rel1 (bridge_tree_op1 d t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = bridge_tree_op1 d z" for t d y
+  proof (induction t arbitrary: d y)
+    case (BridgeC0_0 n)
+    then show ?case by (auto simp: leaf split: if_splits)
+  next
+    case (BridgeC0_1 t)
+    obtain u where u: "bridge_rel1 (bridge_tree_op1 (Suc d) t) u" "y = BridgeC0_1 u" using abs_inv[OF BridgeC0_1.prems[simplified]] by blast
+    obtain w where w: "bridge_rel1 t w" "u = bridge_tree_op1 (Suc d) w" using BridgeC0_1.IH[OF u(1)] by blast
+    show ?case by (rule exI, rule conjI, rule bridge_rel1.intro1[OF w(1)], simp add: u(2) w(2))
+  next
+    case (BridgeC0_2 a b)
+    consider (beta) t where "bridge_tree_op1 d a = BridgeC0_1 t" "y = bridge_tree_op2 0 t (bridge_tree_op1 d b)"
+      | (left) x where "bridge_rel1 (bridge_tree_op1 d a) x" "y = BridgeC0_2 x (bridge_tree_op1 d b)"
+      | (right) x where "bridge_rel1 (bridge_tree_op1 d b) x" "y = BridgeC0_2 (bridge_tree_op1 d a) x"
+      using app_inv[OF BridgeC0_2.prems[simplified]] by blast
+    then show ?case
+    proof cases
+      case (beta t)
+      obtain w where w: "a = BridgeC0_1 w" "t = bridge_tree_op1 (Suc d) w" using shifted[OF beta(1)] by blast
+      show ?thesis unfolding w(1) by (rule exI, rule conjI, rule bridge_rel1.intro0, simp add: beta(2) w(2) shift_sub)
+    next
+      case (left x)
+      obtain w where w: "bridge_rel1 a w" "x = bridge_tree_op1 d w" using BridgeC0_2.IH(1)[OF left(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro2[OF w(1)], simp add: left(2) w(2))
+    next
+      case (right x)
+      obtain w where w: "bridge_rel1 b w" "x = bridge_tree_op1 d w" using BridgeC0_2.IH(2)[OF right(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro3[OF w(1)], simp add: right(2) w(2))
+    qed
+  qed
+  have preserve: "bridge_rel3 t \<Longrightarrow> bridge_rel3 (bridge_tree_op1 d t)" for t d
+    by (induction rule: bridge_rel3.induct; rule bridge_rel3.intro0; metis reflect)
+  have shifted_leaf: "bridge_tree_op2 d a (BridgeC0_0 q) = BridgeC0_1 t \<Longrightarrow> \<exists>z. a = BridgeC0_1 z \<and> t = bridge_tree_op2 (Suc d) z (BridgeC0_0 (Suc q))" for d a t q
+    by (cases a; auto split: if_splits)
+  have reflect_leaf: "bridge_rel1 (bridge_tree_op2 d t (BridgeC0_0 q)) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = bridge_tree_op2 d z (BridgeC0_0 q)" for t d q y
+  proof (induction t arbitrary: d q y)
+    case (BridgeC0_0 n)
+    then show ?case by (auto simp: leaf split: if_splits)
+  next
+    case (BridgeC0_1 t)
+    obtain u where u: "bridge_rel1 (bridge_tree_op2 (Suc d) t (BridgeC0_0 (Suc q))) u" "y = BridgeC0_1 u" using abs_inv[OF BridgeC0_1.prems[simplified]] by blast
+    obtain w where w: "bridge_rel1 t w" "u = bridge_tree_op2 (Suc d) w (BridgeC0_0 (Suc q))" using BridgeC0_1.IH[OF u(1)] by blast
+    show ?case by (rule exI, rule conjI, rule bridge_rel1.intro1[OF w(1)], simp add: u(2) w(2))
+  next
+    case (BridgeC0_2 a b)
+    consider (beta) t where "bridge_tree_op2 d a (BridgeC0_0 q) = BridgeC0_1 t" "y = bridge_tree_op2 0 t (bridge_tree_op2 d b (BridgeC0_0 q))"
+      | (left) x where "bridge_rel1 (bridge_tree_op2 d a (BridgeC0_0 q)) x" "y = BridgeC0_2 x (bridge_tree_op2 d b (BridgeC0_0 q))"
+      | (right) x where "bridge_rel1 (bridge_tree_op2 d b (BridgeC0_0 q)) x" "y = BridgeC0_2 (bridge_tree_op2 d a (BridgeC0_0 q)) x"
+      using app_inv[OF BridgeC0_2.prems[simplified]] by blast
+    then show ?case
+    proof cases
+      case (beta t)
+      obtain w where w: "a = BridgeC0_1 w" "t = bridge_tree_op2 (Suc d) w (BridgeC0_0 (Suc q))" using shifted_leaf[OF beta(1)] by blast
+      show ?thesis unfolding w(1) by (rule exI, rule conjI, rule bridge_rel1.intro0, simp add: beta(2) w(2) comp)
+    next
+      case (left x)
+      obtain w where w: "bridge_rel1 a w" "x = bridge_tree_op2 d w (BridgeC0_0 q)" using BridgeC0_2.IH(1)[OF left(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro2[OF w(1)], simp add: left(2) w(2))
+    next
+      case (right x)
+      obtain w where w: "bridge_rel1 b w" "x = bridge_tree_op2 d w (BridgeC0_0 q)" using BridgeC0_2.IH(2)[OF right(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro3[OF w(1)], simp add: right(2) w(2))
+    qed
+  qed
+  have preserve_leaf: "bridge_rel3 t \<Longrightarrow> bridge_rel3 (bridge_tree_op2 d t (BridgeC0_0 q))" for t d q
+    by (induction rule: bridge_rel3.induct; rule bridge_rel3.intro0; metis reflect_leaf)
+  have undo: "bridge_tree_op2 (Suc n) (bridge_tree_op1 p (bridge_tree_op2 p t (BridgeC0_0 n))) (BridgeC0_0 p) = t" if "bridge_tree_op0 t \<le> n" for t p n
+    using that by (induction t arbitrary: p n; auto split: if_splits; presburger)
+  have restore: "(\<forall>n. bridge_rel3 (bridge_tree_op2 0 t (BridgeC0_0 n))) \<Longrightarrow> bridge_rel3 t" for t
+  proof -
+    assume h: "\<forall>n. bridge_rel3 (bridge_tree_op2 0 t (BridgeC0_0 n))"
+    have a: "bridge_rel3 (bridge_tree_op1 0 (bridge_tree_op2 0 t (BridgeC0_0 (bridge_tree_op0 t))))" by (rule preserve; simp add: h)
+    have b: "bridge_rel3 (bridge_tree_op2 (Suc (bridge_tree_op0 t)) (bridge_tree_op1 0 (bridge_tree_op2 0 t (BridgeC0_0 (bridge_tree_op0 t)))) (BridgeC0_0 0))" by (rule preserve_leaf[OF a])
+    from b show ?thesis by (simp only: undo[OF order_refl])
+  qed
+  show ?thesis by (intro allI impI; rule restore; assumption)
+qed
 ML \<open>if null (Thm_Deps.all_oracles @{thms l54}) then () else error "oracle dependency: l54"\<close>
+lemma l55: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. ((bridge_rel2 x0 x1) \<longrightarrow> ((bridge_rel2 x0 x2) \<longrightarrow> (\<exists>x5::bridge_data0. ((bridge_rel2 x1 x5) \<and> (bridge_rel2 x2 x5))))))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have lift_sub: "bridge_tree_op2 (Suc n) (bridge_tree_op1 d t) (bridge_tree_op1 d u) = bridge_tree_op1 d (bridge_tree_op2 n t u)" if "d \<le> n" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have cancel_sub: "bridge_tree_op2 n (bridge_tree_op1 n t) u = t" for n t u
+    by (induction t arbitrary: n u; auto split: if_splits; presburger)
+  have comp: "bridge_tree_op2 m (bridge_tree_op2 n t u) v = bridge_tree_op2 n (bridge_tree_op2 (Suc m) t (bridge_tree_op1 n v)) (bridge_tree_op2 m u v)" if "n \<le> m" for n m t u v
+    using that by (induction t arbitrary: n m u v; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
+  have shift: "bridge_rel2 t u \<Longrightarrow> bridge_rel2 (bridge_tree_op1 d t) (bridge_tree_op1 d u)" for t u d
+    by (induction arbitrary: d rule: bridge_rel2.induct; auto simp: shift_sub intro: bridge_rel2.intros split: if_splits)
+  have subst: "bridge_rel2 t u \<Longrightarrow> bridge_rel2 v w \<Longrightarrow> bridge_rel2 (bridge_tree_op2 n t v) (bridge_tree_op2 n u w)" for t u n v w
+    by (induction arbitrary: n v w rule: bridge_rel2.induct; auto simp: comp intro: bridge_rel2.intros shift split: if_splits; (rule bridge_rel2.intro1 | rule bridge_rel2.intro2); metis shift)
+  have inv: "bridge_rel2 (BridgeC0_1 a) b \<Longrightarrow> \<exists>u. b = BridgeC0_1 u \<and> bridge_rel2 a u" for a b
+    by (erule bridge_rel2.cases; auto)
+  have app: "bridge_rel2 (BridgeC0_2 a b) z \<Longrightarrow>
+    (\<exists>x y. bridge_rel2 a x \<and> bridge_rel2 b y \<and> z = BridgeC0_2 x y) \<or>
+    (\<exists>t x y. a = BridgeC0_1 t \<and> bridge_rel2 t x \<and> bridge_rel2 b y \<and> z = bridge_tree_op2 0 x y)" for a b z
+    by (erule bridge_rel2.cases; auto)
+  have diamond: "bridge_rel2 t u \<Longrightarrow> bridge_rel2 t v \<Longrightarrow> \<exists>w. bridge_rel2 u w \<and> bridge_rel2 v w" for t u v
+  proof (induction t arbitrary: u v)
+    case (BridgeC0_0 n)
+    have leaf: "bridge_rel2 (BridgeC0_0 n) x \<Longrightarrow> x = BridgeC0_0 n" for x by (erule bridge_rel2.cases; simp)
+    then show ?case using BridgeC0_0 by (metis)
+  next
+    case (BridgeC0_1 t)
+    then show ?case by (metis inv bridge_rel2.intro2)
+  next
+    case (BridgeC0_2 a b)
+    have under: "\<And>t x y. a = BridgeC0_1 t \<Longrightarrow> bridge_rel2 t x \<Longrightarrow> bridge_rel2 t y \<Longrightarrow> \<exists>w. bridge_rel2 x w \<and> bridge_rel2 y w"
+    proof -
+      fix t x y
+      assume a: "a = BridgeC0_1 t" and x: "bridge_rel2 t x" and y: "bridge_rel2 t y"
+      obtain w where "bridge_rel2 (BridgeC0_1 x) w" "bridge_rel2 (BridgeC0_1 y) w"
+        using BridgeC0_2.IH(1)[unfolded a, OF bridge_rel2.intro2[OF x] bridge_rel2.intro2[OF y]] by blast
+      then show "\<exists>w. bridge_rel2 x w \<and> bridge_rel2 y w" by (metis inv bridge_data0.inject)
+    qed
+    have mixed: "\<And>t x y p q. a = BridgeC0_1 t \<Longrightarrow> bridge_rel2 t x \<Longrightarrow> bridge_rel2 b y \<Longrightarrow> bridge_rel2 a p \<Longrightarrow> bridge_rel2 b q \<Longrightarrow>
+      \<exists>w. bridge_rel2 (bridge_tree_op2 0 x y) w \<and> bridge_rel2 (BridgeC0_2 p q) w"
+    proof -
+      fix t x y p q
+      assume a: "a = BridgeC0_1 t" and x: "bridge_rel2 t x" and y: "bridge_rel2 b y" and p: "bridge_rel2 a p" and q: "bridge_rel2 b q"
+      obtain r where eq: "p = BridgeC0_1 r" and r: "bridge_rel2 t r" using inv[OF p[unfolded a]] by blast
+      obtain i where i: "bridge_rel2 x i" "bridge_rel2 r i" using under[OF a x r] by blast
+      obtain j where j: "bridge_rel2 y j" "bridge_rel2 q j" using BridgeC0_2.IH(2)[OF y q] by blast
+      show "\<exists>w. bridge_rel2 (bridge_tree_op2 0 x y) w \<and> bridge_rel2 (BridgeC0_2 p q) w"
+        unfolding eq by (rule exI, rule conjI, rule subst[OF i(1) j(1)], rule bridge_rel2.intro1[OF i(2) j(2)])
+    qed
+    from app[OF BridgeC0_2.prems(1)] app[OF BridgeC0_2.prems(2)] show ?case
+      apply (elim disjE exE conjE)
+      subgoal using BridgeC0_2.IH by (blast intro: bridge_rel2.intro3)
+      subgoal by (metis mixed)
+      subgoal by (metis mixed)
+      subgoal using under BridgeC0_2.IH(2) by (blast intro: subst)
+      done
+  qed
+  show ?thesis by (intro allI impI; rule diamond; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l55}) then () else error "oracle dependency: l55"\<close>
+lemma l56: "(\<forall>x0::bridge_data0. (bridge_rel2 x0 x0))"
+by (rule allI; rule bridge_data0.induct; (assumption | rule bridge_rel2.intros)+)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l56}) then () else error "oracle dependency: l56"\<close>
+lemma l57: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. (\<forall>x2::nat. ((bridge_rel2 x0 x1) \<longrightarrow> (bridge_rel2 (bridge_tree_op1 x2 x0) (bridge_tree_op1 x2 x1))))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have shift: "bridge_rel2 t u \<Longrightarrow> bridge_rel2 (bridge_tree_op1 d t) (bridge_tree_op1 d u)" for t u d
+    by (induction arbitrary: d rule: bridge_rel2.induct; auto simp: shift_sub intro: bridge_rel2.intros split: if_splits)
+  show ?thesis by (intro allI impI; rule shift; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l57}) then () else error "oracle dependency: l57"\<close>
+lemma l58: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. (\<forall>x2::bridge_data0. (\<forall>x3::bridge_data0. (\<forall>x4::nat. ((bridge_rel2 x0 x1) \<longrightarrow> ((bridge_rel2 x2 x3) \<longrightarrow> (bridge_rel2 (bridge_tree_op2 x4 x0 x2) (bridge_tree_op2 x4 x1 x3)))))))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have lift_sub: "bridge_tree_op2 (Suc n) (bridge_tree_op1 d t) (bridge_tree_op1 d u) = bridge_tree_op1 d (bridge_tree_op2 n t u)" if "d \<le> n" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have cancel_sub: "bridge_tree_op2 n (bridge_tree_op1 n t) u = t" for n t u
+    by (induction t arbitrary: n u; auto split: if_splits; presburger)
+  have comp: "bridge_tree_op2 m (bridge_tree_op2 n t u) v = bridge_tree_op2 n (bridge_tree_op2 (Suc m) t (bridge_tree_op1 n v)) (bridge_tree_op2 m u v)" if "n \<le> m" for n m t u v
+    using that by (induction t arbitrary: n m u v; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
+  have shift: "bridge_rel2 t u \<Longrightarrow> bridge_rel2 (bridge_tree_op1 d t) (bridge_tree_op1 d u)" for t u d
+    by (induction arbitrary: d rule: bridge_rel2.induct; auto simp: shift_sub intro: bridge_rel2.intros split: if_splits)
+  have subst: "bridge_rel2 t u \<Longrightarrow> bridge_rel2 v w \<Longrightarrow> bridge_rel2 (bridge_tree_op2 n t v) (bridge_tree_op2 n u w)" for t u n v w
+    by (induction arbitrary: n v w rule: bridge_rel2.induct; auto simp: comp intro: bridge_rel2.intros shift split: if_splits; (rule bridge_rel2.intro1 | rule bridge_rel2.intro2); metis shift)
+  show ?thesis by (intro allI impI; rule subst; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l58}) then () else error "oracle dependency: l58"\<close>
+lemma l59: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. (\<forall>x2::nat. ((bridge_rel1 (bridge_tree_op1 x2 x0) x1) \<longrightarrow> (\<exists>x4::bridge_data0. ((bridge_rel1 x0 x4) \<and> (x1 = (bridge_tree_op1 x2 x4))))))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have leaf: "\<not> bridge_rel1 (BridgeC0_0 i) y" for i y by (rule notI; erule bridge_rel1.cases; simp)
+  have abs_inv: "bridge_rel1 (BridgeC0_1 t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = BridgeC0_1 z" for t y
+    by (erule bridge_rel1.cases; auto)
+  have app_inv: "bridge_rel1 (BridgeC0_2 a b) z \<Longrightarrow>
+    (\<exists>t. a = BridgeC0_1 t \<and> z = bridge_tree_op2 0 t b) \<or>
+    (\<exists>x. bridge_rel1 a x \<and> z = BridgeC0_2 x b) \<or> (\<exists>y. bridge_rel1 b y \<and> z = BridgeC0_2 a y)" for a b z
+    by (erule bridge_rel1.cases; auto)
+  have shifted: "bridge_tree_op1 d a = BridgeC0_1 t \<Longrightarrow> \<exists>z. a = BridgeC0_1 z \<and> t = bridge_tree_op1 (Suc d) z" for d a t
+    by (cases a; auto split: if_splits)
+  have reflect: "bridge_rel1 (bridge_tree_op1 d t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = bridge_tree_op1 d z" for t d y
+  proof (induction t arbitrary: d y)
+    case (BridgeC0_0 n)
+    then show ?case by (auto simp: leaf split: if_splits)
+  next
+    case (BridgeC0_1 t)
+    obtain u where u: "bridge_rel1 (bridge_tree_op1 (Suc d) t) u" "y = BridgeC0_1 u" using abs_inv[OF BridgeC0_1.prems[simplified]] by blast
+    obtain w where w: "bridge_rel1 t w" "u = bridge_tree_op1 (Suc d) w" using BridgeC0_1.IH[OF u(1)] by blast
+    show ?case by (rule exI, rule conjI, rule bridge_rel1.intro1[OF w(1)], simp add: u(2) w(2))
+  next
+    case (BridgeC0_2 a b)
+    consider (beta) t where "bridge_tree_op1 d a = BridgeC0_1 t" "y = bridge_tree_op2 0 t (bridge_tree_op1 d b)"
+      | (left) x where "bridge_rel1 (bridge_tree_op1 d a) x" "y = BridgeC0_2 x (bridge_tree_op1 d b)"
+      | (right) x where "bridge_rel1 (bridge_tree_op1 d b) x" "y = BridgeC0_2 (bridge_tree_op1 d a) x"
+      using app_inv[OF BridgeC0_2.prems[simplified]] by blast
+    then show ?case
+    proof cases
+      case (beta t)
+      obtain w where w: "a = BridgeC0_1 w" "t = bridge_tree_op1 (Suc d) w" using shifted[OF beta(1)] by blast
+      show ?thesis unfolding w(1) by (rule exI, rule conjI, rule bridge_rel1.intro0, simp add: beta(2) w(2) shift_sub)
+    next
+      case (left x)
+      obtain w where w: "bridge_rel1 a w" "x = bridge_tree_op1 d w" using BridgeC0_2.IH(1)[OF left(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro2[OF w(1)], simp add: left(2) w(2))
+    next
+      case (right x)
+      obtain w where w: "bridge_rel1 b w" "x = bridge_tree_op1 d w" using BridgeC0_2.IH(2)[OF right(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro3[OF w(1)], simp add: right(2) w(2))
+    qed
+  qed
+  show ?thesis by (intro allI impI; rule reflect; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l59}) then () else error "oracle dependency: l59"\<close>
+lemma l60: "(\<forall>x0::bridge_data0. ((bridge_rel3 x0) \<longrightarrow> (bridge_rel3 (bridge_tree_op1 (0::nat) x0))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have leaf: "\<not> bridge_rel1 (BridgeC0_0 i) y" for i y by (rule notI; erule bridge_rel1.cases; simp)
+  have abs_inv: "bridge_rel1 (BridgeC0_1 t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = BridgeC0_1 z" for t y
+    by (erule bridge_rel1.cases; auto)
+  have app_inv: "bridge_rel1 (BridgeC0_2 a b) z \<Longrightarrow>
+    (\<exists>t. a = BridgeC0_1 t \<and> z = bridge_tree_op2 0 t b) \<or>
+    (\<exists>x. bridge_rel1 a x \<and> z = BridgeC0_2 x b) \<or> (\<exists>y. bridge_rel1 b y \<and> z = BridgeC0_2 a y)" for a b z
+    by (erule bridge_rel1.cases; auto)
+  have shifted: "bridge_tree_op1 d a = BridgeC0_1 t \<Longrightarrow> \<exists>z. a = BridgeC0_1 z \<and> t = bridge_tree_op1 (Suc d) z" for d a t
+    by (cases a; auto split: if_splits)
+  have reflect: "bridge_rel1 (bridge_tree_op1 d t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = bridge_tree_op1 d z" for t d y
+  proof (induction t arbitrary: d y)
+    case (BridgeC0_0 n)
+    then show ?case by (auto simp: leaf split: if_splits)
+  next
+    case (BridgeC0_1 t)
+    obtain u where u: "bridge_rel1 (bridge_tree_op1 (Suc d) t) u" "y = BridgeC0_1 u" using abs_inv[OF BridgeC0_1.prems[simplified]] by blast
+    obtain w where w: "bridge_rel1 t w" "u = bridge_tree_op1 (Suc d) w" using BridgeC0_1.IH[OF u(1)] by blast
+    show ?case by (rule exI, rule conjI, rule bridge_rel1.intro1[OF w(1)], simp add: u(2) w(2))
+  next
+    case (BridgeC0_2 a b)
+    consider (beta) t where "bridge_tree_op1 d a = BridgeC0_1 t" "y = bridge_tree_op2 0 t (bridge_tree_op1 d b)"
+      | (left) x where "bridge_rel1 (bridge_tree_op1 d a) x" "y = BridgeC0_2 x (bridge_tree_op1 d b)"
+      | (right) x where "bridge_rel1 (bridge_tree_op1 d b) x" "y = BridgeC0_2 (bridge_tree_op1 d a) x"
+      using app_inv[OF BridgeC0_2.prems[simplified]] by blast
+    then show ?case
+    proof cases
+      case (beta t)
+      obtain w where w: "a = BridgeC0_1 w" "t = bridge_tree_op1 (Suc d) w" using shifted[OF beta(1)] by blast
+      show ?thesis unfolding w(1) by (rule exI, rule conjI, rule bridge_rel1.intro0, simp add: beta(2) w(2) shift_sub)
+    next
+      case (left x)
+      obtain w where w: "bridge_rel1 a w" "x = bridge_tree_op1 d w" using BridgeC0_2.IH(1)[OF left(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro2[OF w(1)], simp add: left(2) w(2))
+    next
+      case (right x)
+      obtain w where w: "bridge_rel1 b w" "x = bridge_tree_op1 d w" using BridgeC0_2.IH(2)[OF right(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro3[OF w(1)], simp add: right(2) w(2))
+    qed
+  qed
+  have preserve: "bridge_rel3 t \<Longrightarrow> bridge_rel3 (bridge_tree_op1 d t)" for t d
+    by (induction rule: bridge_rel3.induct; rule bridge_rel3.intro0; metis reflect)
+  show ?thesis by (intro allI impI; rule preserve; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l60}) then () else error "oracle dependency: l60"\<close>
+lemma l61: "(\<forall>x0::bridge_data0. (\<forall>x1::bridge_data0. (\<forall>x2::nat. (\<forall>x3::nat. ((bridge_rel1 (bridge_tree_op2 x2 x0 (BridgeC0_0 x3)) x1) \<longrightarrow> (\<exists>x5::bridge_data0. ((bridge_rel1 x0 x5) \<and> (x1 = (bridge_tree_op2 x2 x5 (BridgeC0_0 x3))))))))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have lift_sub: "bridge_tree_op2 (Suc n) (bridge_tree_op1 d t) (bridge_tree_op1 d u) = bridge_tree_op1 d (bridge_tree_op2 n t u)" if "d \<le> n" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have cancel_sub: "bridge_tree_op2 n (bridge_tree_op1 n t) u = t" for n t u
+    by (induction t arbitrary: n u; auto split: if_splits; presburger)
+  have comp: "bridge_tree_op2 m (bridge_tree_op2 n t u) v = bridge_tree_op2 n (bridge_tree_op2 (Suc m) t (bridge_tree_op1 n v)) (bridge_tree_op2 m u v)" if "n \<le> m" for n m t u v
+    using that by (induction t arbitrary: n m u v; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
+  have leaf: "\<not> bridge_rel1 (BridgeC0_0 i) y" for i y by (rule notI; erule bridge_rel1.cases; simp)
+  have abs_inv: "bridge_rel1 (BridgeC0_1 t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = BridgeC0_1 z" for t y
+    by (erule bridge_rel1.cases; auto)
+  have app_inv: "bridge_rel1 (BridgeC0_2 a b) z \<Longrightarrow>
+    (\<exists>t. a = BridgeC0_1 t \<and> z = bridge_tree_op2 0 t b) \<or>
+    (\<exists>x. bridge_rel1 a x \<and> z = BridgeC0_2 x b) \<or> (\<exists>y. bridge_rel1 b y \<and> z = BridgeC0_2 a y)" for a b z
+    by (erule bridge_rel1.cases; auto)
+  have shifted_leaf: "bridge_tree_op2 d a (BridgeC0_0 q) = BridgeC0_1 t \<Longrightarrow> \<exists>z. a = BridgeC0_1 z \<and> t = bridge_tree_op2 (Suc d) z (BridgeC0_0 (Suc q))" for d a t q
+    by (cases a; auto split: if_splits)
+  have reflect_leaf: "bridge_rel1 (bridge_tree_op2 d t (BridgeC0_0 q)) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = bridge_tree_op2 d z (BridgeC0_0 q)" for t d q y
+  proof (induction t arbitrary: d q y)
+    case (BridgeC0_0 n)
+    then show ?case by (auto simp: leaf split: if_splits)
+  next
+    case (BridgeC0_1 t)
+    obtain u where u: "bridge_rel1 (bridge_tree_op2 (Suc d) t (BridgeC0_0 (Suc q))) u" "y = BridgeC0_1 u" using abs_inv[OF BridgeC0_1.prems[simplified]] by blast
+    obtain w where w: "bridge_rel1 t w" "u = bridge_tree_op2 (Suc d) w (BridgeC0_0 (Suc q))" using BridgeC0_1.IH[OF u(1)] by blast
+    show ?case by (rule exI, rule conjI, rule bridge_rel1.intro1[OF w(1)], simp add: u(2) w(2))
+  next
+    case (BridgeC0_2 a b)
+    consider (beta) t where "bridge_tree_op2 d a (BridgeC0_0 q) = BridgeC0_1 t" "y = bridge_tree_op2 0 t (bridge_tree_op2 d b (BridgeC0_0 q))"
+      | (left) x where "bridge_rel1 (bridge_tree_op2 d a (BridgeC0_0 q)) x" "y = BridgeC0_2 x (bridge_tree_op2 d b (BridgeC0_0 q))"
+      | (right) x where "bridge_rel1 (bridge_tree_op2 d b (BridgeC0_0 q)) x" "y = BridgeC0_2 (bridge_tree_op2 d a (BridgeC0_0 q)) x"
+      using app_inv[OF BridgeC0_2.prems[simplified]] by blast
+    then show ?case
+    proof cases
+      case (beta t)
+      obtain w where w: "a = BridgeC0_1 w" "t = bridge_tree_op2 (Suc d) w (BridgeC0_0 (Suc q))" using shifted_leaf[OF beta(1)] by blast
+      show ?thesis unfolding w(1) by (rule exI, rule conjI, rule bridge_rel1.intro0, simp add: beta(2) w(2) comp)
+    next
+      case (left x)
+      obtain w where w: "bridge_rel1 a w" "x = bridge_tree_op2 d w (BridgeC0_0 q)" using BridgeC0_2.IH(1)[OF left(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro2[OF w(1)], simp add: left(2) w(2))
+    next
+      case (right x)
+      obtain w where w: "bridge_rel1 b w" "x = bridge_tree_op2 d w (BridgeC0_0 q)" using BridgeC0_2.IH(2)[OF right(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro3[OF w(1)], simp add: right(2) w(2))
+    qed
+  qed
+  show ?thesis by (intro allI impI; rule reflect_leaf; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l61}) then () else error "oracle dependency: l61"\<close>
+lemma l62: "(\<forall>x0::bridge_data0. (\<forall>x1::nat. (\<forall>x2::nat. ((bridge_rel3 x0) \<longrightarrow> (bridge_rel3 (bridge_tree_op2 x1 x0 (BridgeC0_0 x2)))))))"
+proof -
+  have comm: "d \<le> n \<Longrightarrow> bridge_tree_op1 d (bridge_tree_op1 n t) = bridge_tree_op1 (Suc n) (bridge_tree_op1 d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "bridge_tree_op1 d (bridge_tree_op2 n t u) = bridge_tree_op2 n (bridge_tree_op1 (Suc d) t) (bridge_tree_op1 d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have lift_sub: "bridge_tree_op2 (Suc n) (bridge_tree_op1 d t) (bridge_tree_op1 d u) = bridge_tree_op1 d (bridge_tree_op2 n t u)" if "d \<le> n" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have cancel_sub: "bridge_tree_op2 n (bridge_tree_op1 n t) u = t" for n t u
+    by (induction t arbitrary: n u; auto split: if_splits; presburger)
+  have comp: "bridge_tree_op2 m (bridge_tree_op2 n t u) v = bridge_tree_op2 n (bridge_tree_op2 (Suc m) t (bridge_tree_op1 n v)) (bridge_tree_op2 m u v)" if "n \<le> m" for n m t u v
+    using that by (induction t arbitrary: n m u v; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
+  have leaf: "\<not> bridge_rel1 (BridgeC0_0 i) y" for i y by (rule notI; erule bridge_rel1.cases; simp)
+  have abs_inv: "bridge_rel1 (BridgeC0_1 t) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = BridgeC0_1 z" for t y
+    by (erule bridge_rel1.cases; auto)
+  have app_inv: "bridge_rel1 (BridgeC0_2 a b) z \<Longrightarrow>
+    (\<exists>t. a = BridgeC0_1 t \<and> z = bridge_tree_op2 0 t b) \<or>
+    (\<exists>x. bridge_rel1 a x \<and> z = BridgeC0_2 x b) \<or> (\<exists>y. bridge_rel1 b y \<and> z = BridgeC0_2 a y)" for a b z
+    by (erule bridge_rel1.cases; auto)
+  have shifted_leaf: "bridge_tree_op2 d a (BridgeC0_0 q) = BridgeC0_1 t \<Longrightarrow> \<exists>z. a = BridgeC0_1 z \<and> t = bridge_tree_op2 (Suc d) z (BridgeC0_0 (Suc q))" for d a t q
+    by (cases a; auto split: if_splits)
+  have reflect_leaf: "bridge_rel1 (bridge_tree_op2 d t (BridgeC0_0 q)) y \<Longrightarrow> \<exists>z. bridge_rel1 t z \<and> y = bridge_tree_op2 d z (BridgeC0_0 q)" for t d q y
+  proof (induction t arbitrary: d q y)
+    case (BridgeC0_0 n)
+    then show ?case by (auto simp: leaf split: if_splits)
+  next
+    case (BridgeC0_1 t)
+    obtain u where u: "bridge_rel1 (bridge_tree_op2 (Suc d) t (BridgeC0_0 (Suc q))) u" "y = BridgeC0_1 u" using abs_inv[OF BridgeC0_1.prems[simplified]] by blast
+    obtain w where w: "bridge_rel1 t w" "u = bridge_tree_op2 (Suc d) w (BridgeC0_0 (Suc q))" using BridgeC0_1.IH[OF u(1)] by blast
+    show ?case by (rule exI, rule conjI, rule bridge_rel1.intro1[OF w(1)], simp add: u(2) w(2))
+  next
+    case (BridgeC0_2 a b)
+    consider (beta) t where "bridge_tree_op2 d a (BridgeC0_0 q) = BridgeC0_1 t" "y = bridge_tree_op2 0 t (bridge_tree_op2 d b (BridgeC0_0 q))"
+      | (left) x where "bridge_rel1 (bridge_tree_op2 d a (BridgeC0_0 q)) x" "y = BridgeC0_2 x (bridge_tree_op2 d b (BridgeC0_0 q))"
+      | (right) x where "bridge_rel1 (bridge_tree_op2 d b (BridgeC0_0 q)) x" "y = BridgeC0_2 (bridge_tree_op2 d a (BridgeC0_0 q)) x"
+      using app_inv[OF BridgeC0_2.prems[simplified]] by blast
+    then show ?case
+    proof cases
+      case (beta t)
+      obtain w where w: "a = BridgeC0_1 w" "t = bridge_tree_op2 (Suc d) w (BridgeC0_0 (Suc q))" using shifted_leaf[OF beta(1)] by blast
+      show ?thesis unfolding w(1) by (rule exI, rule conjI, rule bridge_rel1.intro0, simp add: beta(2) w(2) comp)
+    next
+      case (left x)
+      obtain w where w: "bridge_rel1 a w" "x = bridge_tree_op2 d w (BridgeC0_0 q)" using BridgeC0_2.IH(1)[OF left(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro2[OF w(1)], simp add: left(2) w(2))
+    next
+      case (right x)
+      obtain w where w: "bridge_rel1 b w" "x = bridge_tree_op2 d w (BridgeC0_0 q)" using BridgeC0_2.IH(2)[OF right(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule bridge_rel1.intro3[OF w(1)], simp add: right(2) w(2))
+    qed
+  qed
+  have preserve_leaf: "bridge_rel3 t \<Longrightarrow> bridge_rel3 (bridge_tree_op2 d t (BridgeC0_0 q))" for t d q
+    by (induction rule: bridge_rel3.induct; rule bridge_rel3.intro0; metis reflect_leaf)
+  show ?thesis by (intro allI impI; rule preserve_leaf; assumption)
+qed
+ML \<open>if null (Thm_Deps.all_oracles @{thms l62}) then () else error "oracle dependency: l62"\<close>
+lemma l63: "(\<forall>x0::nat. (bridge_rel3 (BridgeC0_0 x0)))"
+by (intro allI; rule bridge_rel3.intro0; intro allI impI; erule bridge_rel1.cases; simp)
+ML \<open>if null (Thm_Deps.all_oracles @{thms l63}) then () else error "oracle dependency: l63"\<close>
 end

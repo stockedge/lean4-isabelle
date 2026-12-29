@@ -3122,6 +3122,189 @@ private def treeLaws (ds : DataEnv) (prop : String) (trees : Nat) : String × St
     return (comm ++ cancel ++ maps, "simp: cancel_sub maps nth_Cons' ")
   return (comm ++ lift ++ cancel, "simp: comm lift_sub cancel_sub ")
 
+-- Prove the interaction laws locally so split survey theories do not
+-- depend on the order in which the source module presents its lemmas.
+private def redlaws : String := r#"  have comm: "d \<le> n \<Longrightarrow> @S@ d (@S@ n t) = @S@ (Suc n) (@S@ d t)" for d n t
+    by (induction t arbitrary: n d; auto split: if_splits; presburger)
+  have shift_sub: "@S@ d (@U@ n t u) = @U@ n (@S@ (Suc d) t) (@S@ d u)" if "n \<le> d" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+"#
+
+private def redcomp : String := r#"  have lift_sub: "@U@ (Suc n) (@S@ d t) (@S@ d u) = @S@ d (@U@ n t u)" if "d \<le> n" for n d t u
+    using that by (induction t arbitrary: n d u; auto simp: comm split: if_splits; presburger)
+  have cancel_sub: "@U@ n (@S@ n t) u = t" for n t u
+    by (induction t arbitrary: n u; auto split: if_splits; presburger)
+  have comp: "@U@ m (@U@ n t u) v = @U@ n (@U@ (Suc m) t (@S@ n v)) (@U@ m u v)" if "n \<le> m" for n m t u v
+    using that by (induction t arbitrary: n m u v; auto simp: comm lift_sub cancel_sub split: if_splits; presburger)
+"#
+
+private def redshift : String := r#"  have shift: "@R@ t u \<Longrightarrow> @R@ (@S@ d t) (@S@ d u)" for t u d
+    by (induction arbitrary: d rule: @R@.induct; auto simp: shift_sub intro: @R@.intros split: if_splits)
+"#
+
+private def redsubst : String := r#"  have subst: "@R@ t u \<Longrightarrow> @R@ v w \<Longrightarrow> @R@ (@U@ n t v) (@U@ n u w)" for t u n v w
+    by (induction arbitrary: n v w rule: @R@.induct; auto simp: comp intro: @R@.intros shift split: if_splits; (rule @R@.intro1 | rule @R@.intro2); metis shift)
+"#
+
+private def redbeta : String := r#"  have beta: "@B@ t u \<Longrightarrow> @B@ (@U@ n t v) (@U@ n u v)" for t u n v
+    by (induction arbitrary: n v rule: @B@.induct; auto simp: comp intro: @B@.intros)
+"#
+
+private def redjoin : String := r#"  have inv: "@R@ (@C@1 a) b \<Longrightarrow> \<exists>u. b = @C@1 u \<and> @R@ a u" for a b
+    by (erule @R@.cases; auto)
+  have app: "@R@ (@C@2 a b) z \<Longrightarrow>
+    (\<exists>x y. @R@ a x \<and> @R@ b y \<and> z = @C@2 x y) \<or>
+    (\<exists>t x y. a = @C@1 t \<and> @R@ t x \<and> @R@ b y \<and> z = @U@ 0 x y)" for a b z
+    by (erule @R@.cases; auto)
+  have diamond: "@R@ t u \<Longrightarrow> @R@ t v \<Longrightarrow> \<exists>w. @R@ u w \<and> @R@ v w" for t u v
+  proof (induction t arbitrary: u v)
+    case (@C@0 n)
+    have leaf: "@R@ (@C@0 n) x \<Longrightarrow> x = @C@0 n" for x by (erule @R@.cases; simp)
+    then show ?case using @C@0 by (metis)
+  next
+    case (@C@1 t)
+    then show ?case by (metis inv @R@.intro2)
+  next
+    case (@C@2 a b)
+    have under: "\<And>t x y. a = @C@1 t \<Longrightarrow> @R@ t x \<Longrightarrow> @R@ t y \<Longrightarrow> \<exists>w. @R@ x w \<and> @R@ y w"
+    proof -
+      fix t x y
+      assume a: "a = @C@1 t" and x: "@R@ t x" and y: "@R@ t y"
+      obtain w where "@R@ (@C@1 x) w" "@R@ (@C@1 y) w"
+        using @C@2.IH(1)[unfolded a, OF @R@.intro2[OF x] @R@.intro2[OF y]] by blast
+      then show "\<exists>w. @R@ x w \<and> @R@ y w" by (metis inv @T@.inject)
+    qed
+    have mixed: "\<And>t x y p q. a = @C@1 t \<Longrightarrow> @R@ t x \<Longrightarrow> @R@ b y \<Longrightarrow> @R@ a p \<Longrightarrow> @R@ b q \<Longrightarrow>
+      \<exists>w. @R@ (@U@ 0 x y) w \<and> @R@ (@C@2 p q) w"
+    proof -
+      fix t x y p q
+      assume a: "a = @C@1 t" and x: "@R@ t x" and y: "@R@ b y" and p: "@R@ a p" and q: "@R@ b q"
+      obtain r where eq: "p = @C@1 r" and r: "@R@ t r" using inv[OF p[unfolded a]] by blast
+      obtain i where i: "@R@ x i" "@R@ r i" using under[OF a x r] by blast
+      obtain j where j: "@R@ y j" "@R@ q j" using @C@2.IH(2)[OF y q] by blast
+      show "\<exists>w. @R@ (@U@ 0 x y) w \<and> @R@ (@C@2 p q) w"
+        unfolding eq by (rule exI, rule conjI, rule subst[OF i(1) j(1)], rule @R@.intro1[OF i(2) j(2)])
+    qed
+    from app[OF @C@2.prems(1)] app[OF @C@2.prems(2)] show ?case
+      apply (elim disjE exE conjE)
+      subgoal using @C@2.IH by (blast intro: @R@.intro3)
+      subgoal by (metis mixed)
+      subgoal by (metis mixed)
+      subgoal using under @C@2.IH(2) by (blast intro: subst)
+      done
+  qed
+"#
+
+private def redinv := r#"  have leaf: "\<not> @B@ (@C@0 i) y" for i y by (rule notI; erule @B@.cases; simp)
+  have abs_inv: "@B@ (@C@1 t) y \<Longrightarrow> \<exists>z. @B@ t z \<and> y = @C@1 z" for t y
+    by (erule @B@.cases; auto)
+  have app_inv: "@B@ (@C@2 a b) z \<Longrightarrow>
+    (\<exists>t. a = @C@1 t \<and> z = @U@ 0 t b) \<or>
+    (\<exists>x. @B@ a x \<and> z = @C@2 x b) \<or> (\<exists>y. @B@ b y \<and> z = @C@2 a y)" for a b z
+    by (erule @B@.cases; auto)
+"#
+
+private def redrestore := r#"  have undo: "@U@ (Suc n) (@S@ p (@U@ p t (@C@0 n))) (@C@0 p) = t" if "@F@ t \<le> n" for t p n
+    using that by (induction t arbitrary: p n; auto split: if_splits; presburger)
+  have restore: "(\<forall>n. @N@ (@U@ 0 t (@C@0 n))) \<Longrightarrow> @N@ t" for t
+  proof -
+    assume h: "\<forall>n. @N@ (@U@ 0 t (@C@0 n))"
+    have a: "@N@ (@S@ 0 (@U@ 0 t (@C@0 (@F@ t))))" by (rule preserve; simp add: h)
+    have b: "@N@ (@U@ (Suc (@F@ t)) (@S@ 0 (@U@ 0 t (@C@0 (@F@ t)))) (@C@0 0))" by (rule preserve_leaf[OF a])
+    from b show ?thesis by (simp only: undo[OF order_refl])
+  qed
+"#
+
+-- Reflection through a shift and through substitution of a variable
+-- share the same argument. The latter increments both indices at binders.
+private def redreflect (leaf norm : Bool) : String := Id.run do
+  let mut s := r#"  have shifted: "@OP@ d a@ARG@ = @C@1 t \<Longrightarrow> \<exists>z. a = @C@1 z \<and> t = @OP@ (Suc d) z@NEXT@" for d a t@Q@
+    by (cases a; auto split: if_splits)
+  have reflect: "@B@ (@OP@ d t@ARG@) y \<Longrightarrow> \<exists>z. @B@ t z \<and> y = @OP@ d z@ARG@" for t d@Q@ y
+  proof (induction t arbitrary: d@Q@ y)
+    case (@C@0 n)
+    then show ?case by (auto simp: leaf split: if_splits)
+  next
+    case (@C@1 t)
+    obtain u where u: "@B@ (@OP@ (Suc d) t@NEXT@) u" "y = @C@1 u" using abs_inv[OF @C@1.prems[simplified]] by blast
+    obtain w where w: "@B@ t w" "u = @OP@ (Suc d) w@NEXT@" using @C@1.IH[OF u(1)] by blast
+    show ?case by (rule exI, rule conjI, rule @B@.intro1[OF w(1)], simp add: u(2) w(2))
+  next
+    case (@C@2 a b)
+    consider (beta) t where "@OP@ d a@ARG@ = @C@1 t" "y = @U@ 0 t (@OP@ d b@ARG@)"
+      | (left) x where "@B@ (@OP@ d a@ARG@) x" "y = @C@2 x (@OP@ d b@ARG@)"
+      | (right) x where "@B@ (@OP@ d b@ARG@) x" "y = @C@2 (@OP@ d a@ARG@) x"
+      using app_inv[OF @C@2.prems[simplified]] by blast
+    then show ?case
+    proof cases
+      case (beta t)
+      obtain w where w: "a = @C@1 w" "t = @OP@ (Suc d) w@NEXT@" using shifted[OF beta(1)] by blast
+      show ?thesis unfolding w(1) by (rule exI, rule conjI, rule @B@.intro0, simp add: beta(2) w(2) @LAW@)
+    next
+      case (left x)
+      obtain w where w: "@B@ a w" "x = @OP@ d w@ARG@" using @C@2.IH(1)[OF left(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule @B@.intro2[OF w(1)], simp add: left(2) w(2))
+    next
+      case (right x)
+      obtain w where w: "@B@ b w" "x = @OP@ d w@ARG@" using @C@2.IH(2)[OF right(1)] by blast
+      show ?thesis by (rule exI, rule conjI, rule @B@.intro3[OF w(1)], simp add: right(2) w(2))
+    qed
+  qed
+"#
+  if norm then s := s ++ r#"  have preserve: "@N@ t \<Longrightarrow> @N@ (@OP@ d t@ARG@)" for t d@Q@
+    by (induction rule: @N@.induct; rule @N@.intro0; metis reflect)
+"#
+  if leaf then
+    s := ((s.replace "@Q@" " q").replace "@ARG@" " (@C@0 q)").replace "@NEXT@" " (@C@0 (Suc q))"
+    s := ((s.replace "shifted" "shifted_leaf").replace "preserve" "preserve_leaf").replace "reflect" "reflect_leaf"
+    return (s.replace "@OP@" "@U@").replace "@LAW@" "comp"
+  s := ((s.replace "@Q@" "").replace "@ARG@" "").replace "@NEXT@" ""
+  return (s.replace "@OP@" "@S@").replace "@LAW@" "shift_sub"
+
+private def reductionProof? (ds : DataEnv) (prop : String) : Option String := do
+  guard (prop.contains "bridge_rel")
+  let norms := ds.relInfo.toList.zipIdx.filterMap fun ((_,arity,decl),i) =>
+    let name := s!"bridge_rel{i}"
+    if arity == 1 && decl.contains "\\<forall>" && prop.contains (name ++ " ") then some (name,decl) else none
+  let (norm, dependency) := norms.headD ("","")
+  let [(tree, _, decl, rel)] := ds.relInfo.toList.zipIdx.filterMap (fun ((tree,arity,decl),i) =>
+    let rel := s!"bridge_rel{i}"
+    if arity == 2 && (prop ++ dependency).contains ("(" ++ rel ++ " ") then some (tree,arity,decl,rel) else none) | none
+  let ctor := "BridgeC" ++ (tree.drop 11).toString ++ "_"
+  let parallel := decl.contains (rel ++ " (" ++ ctor ++ "0")
+  let find : List String → String → Option String := fun (types : List String) (uses : String) => do
+    let sig := " :: \"" ++ String.intercalate " \\<Rightarrow> " types ++ "\" where"
+    let some i := (List.range ds.functions).find? (fun i =>
+      ds.declarations.contains ("fun bridge_tree_op" ++ toString i ++ sig) &&
+      uses.contains (s!"(bridge_tree_op{i} ")) | none
+    some s!"bridge_tree_op{i}"
+  let sub ← find ["nat",tree,tree,tree] decl
+  let shift ← find ["nat",tree,tree] ds.declarations
+  let fill := fun (s : String) =>
+    let s := s.replace "@N@" norm
+    (((((s.replace "@S@" shift).replace "@U@" sub).replace "@R@" rel).replace "@B@" rel).replace "@C@" ctor).replace "@T@" tree
+  let count := fun (name : String) => (prop.splitOn ("(" ++ name ++ " ")).length - 1
+  let (laws, result) ← if parallel && count rel == 4 && prop.contains "\\<exists>" && !prop.contains "bridge_tree_op" then
+      some (redlaws ++ redcomp ++ redshift ++ redsubst ++ redjoin, "diamond")
+    else if parallel && count rel == 2 && count shift == 2 then some (redlaws ++ redshift, "shift")
+    else if parallel && count rel == 3 && count sub == 2 then some (redlaws ++ redcomp ++ redshift ++ redsubst, "subst")
+    else if !parallel && count rel == 2 && prop.contains "\\<exists>" && count shift == 2 then
+      some (redlaws ++ redinv ++ redreflect false false, "reflect")
+    else if !parallel && count rel == 2 && prop.contains "\\<exists>" && count sub == 2 && prop.contains (ctor ++ "0") then
+      some (redlaws ++ redcomp ++ redinv ++ redreflect true false, "reflect_leaf")
+    else if !norm.isEmpty && count norm == 2 && count shift == 1 then
+      some (redlaws ++ redinv ++ redreflect false true, "preserve")
+    else if !norm.isEmpty && count norm == 2 && count sub == 1 && prop.contains (ctor ++ "0") then do
+      let laws := redlaws ++ redcomp ++ redinv
+      if prop.contains ("(" ++ norm ++ " x0) \\<longrightarrow>") then
+        some (laws ++ redreflect true true, "preserve_leaf")
+      else
+        let size ← find [tree,"nat"] ds.declarations
+        some (laws ++ redreflect false true ++ redreflect true true ++ redrestore.replace "@F@" size, "restore")
+    else if !parallel && count rel == 2 && !prop.contains "\\<exists>" && count sub == 2 then some (redlaws ++ redcomp ++ redbeta, "beta")
+    else none
+  return "proof -\n" ++ fill laws ++ "  show ?thesis by (intro allI impI; rule " ++ result ++ "; assumption)\nqed"
+
 -- Select tactics by arity, rule dependencies and the translated conclusion.
 -- All candidate auxiliary laws are established inside the current HOL proof.
 private def relationProof? (ds : DataEnv) (prop : String) : Option String := do
@@ -3403,7 +3586,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
       continue
-    let relProof := relationProof? ds prop
+    let relProof := reductionProof? ds prop <|> relationProof? ds prop
     if prop.contains "bridge_rel" && relProof.isNone then
       unless survey do throwError "{n}: no induction scheme for relation"
       IO.println s!"REJECT unsupported {n} no induction scheme for relation"
