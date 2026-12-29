@@ -905,6 +905,19 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
             let _ ← ty t
           return s!"({← emit a ctx} = {← emit b ctx})"
     if let [t,n,inst] := as then
+      if t.isAppOfArity ``Fin 1 then
+        if (fn == ``Nat.cast || fn == ``NatCast.natCast) && n.isAppOfArity ``Fin.NatCast.instNatCast 2 then
+          return s!"({← emit inst ctx} mod {← emit t.appArg! ctx})"
+        if (fn == ``Int.cast || fn == ``IntCast.intCast) && n.isAppOfArity ``Fin.IntCast.instIntCast 2 then
+          let x ← emit inst ctx
+          let m ← emit t.appArg! ctx
+          let r := s!"((nat (abs {x})) mod {m})"
+          return s!"(if (0::int) \\<le> {x} then {r} else (({m} - {r}) mod {m}))"
+      -- NeZero refers to the selected Zero instance. Only use HOL's
+      -- natural zero when the source instance denotes that same value.
+      if fn == ``NeZero && t.isConstOf ``Nat && n.isAppOfArity ``Zero.ofOfNat0 2 &&
+          n.appArg!.isAppOfArity ``instOfNatNat 1 then
+        return s!"({← emit inst ctx} \\<noteq> (0::nat))"
       if fn == ``List.replicate then
         let mut count ← emit n ctx
         if n.isAppOfArity ``OfNat.ofNat 3 then

@@ -120,6 +120,8 @@ node arithmetic-report.mjs arithmetic
 
 ### Focused list survey
 
+Run `node nonzero.mjs upstream` with the pinned Lean checkout to check all 24 declarations with explicit `NeZero` in `grind_fin.lean`, the example from `grind_fin_zero.lean`, and two local cast tests. The script names the two anonymous examples. Only the standard natural zero instance translates to the HOL nonzero premise.
+
 Run `node products.mjs upstream` to replay the eight theorems from `grind_prod.lean` and `grind_16168.lean` together with three local tests for function-valued projections and product maps. The script combines the sources into one module and checks the theorem names, proof modes and oracle checks before building the generated theory.
 
 Run `node list-induction.mjs upstream` with the pinned Lean checkout to regenerate and check 14 list theorems from `grind_list2.lean`. Six use induction with carrier hypotheses and eight use guarded folds. Isabelle proves that each fold step preserves the accumulator carrier before removing its guards. These are HOL reproving tests. They overlap the full survey and do not measure Lean proof-term replay.

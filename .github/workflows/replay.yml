@@ -91,6 +91,8 @@ jobs:
         run: |
           node survey.mjs upstream /grind_countP.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/grind_countP.lean');eq(r.status,'batch-checked');eq(r.mapping.length,2)"
+      - name: Replay finite arithmetic with nonzero moduli
+        run: node nonzero.mjs upstream
       - name: Replay product patterns and higher-order projections
         run: node products.mjs upstream
       - name: Replay guarded list induction and folds
@@ -109,6 +111,7 @@ jobs:
             build/listops/Replay.thy
             build/list-induction/Replay.thy
             build/products/Replay.thy
+            build/nonzero/Replay.thy
             build/rules/Replay.thy
             build/survey/Survey1107.thy
             build/survey/Survey954.thy
