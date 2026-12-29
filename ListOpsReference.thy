@@ -64,6 +64,18 @@ in
   val _ = check @{thm Replay.l55} @{prop "(if (None::nat option) = None then True else (\<lambda>x::nat. x < 2) (the None)) = True"}
   val _ = check @{thm Replay.l56} @{prop "(if Some (3::nat) = None then False else (\<lambda>x::nat. x < 2) (the (Some 3))) = False"}
   val _ = check @{thm Replay.l57} @{prop "map_option (\<lambda>x::nat. x + 2) (Some 3) = Some 5"}
+  val _ = check @{thm Replay.l58} @{prop "map (\<lambda>x::nat. x) [1,2] = [1,2]"}
+  val _ = check @{thm Replay.l59} @{prop "map the (filter (\<lambda>v. v \<noteq> None) (map (\<lambda>x::nat. Some x) [1,2])) = [1,2]"}
+  val _ = check @{thm Replay.l60} @{prop "foldr (\<lambda>x::nat. \<lambda>xs::nat list. x # xs) [1,2] [3] = [1,2,3]"}
+  val _ = check @{thm Replay.l61} @{prop "map (\<lambda>xs::nat list. rev xs) [[1,2],[3]] = [[2,1],[3]]"}
+  val _ = check @{thm Replay.l62} @{prop "map (\<lambda>xs::nat list. length xs) [[1,2],[3]] = [2,1]"}
+  val _ = check @{thm Replay.l63} @{prop "map (\<lambda>xs::nat list. map (\<lambda>x. x+1) xs) [[1,2]] = [[2,3]]"}
+  val _ = check @{thm Replay.l64} @{prop "[1,2::nat] ! 1 = 2"}
+  val _ = check @{thm Replay.l65} @{prop "rev [1,2::nat] @ [3] = [2,1,3]"}
+  val _ = check @{thm Replay.l66} @{prop "(if Some (4::nat) = None then None else (\<lambda>x::nat. Some (x+1)) (the (Some 4))) = Some 5"}
+  val _ = check @{thm Replay.l67} @{prop "Some (3::nat) = Some 3"}
+  val _ = check @{thm Replay.l68} @{prop "(let zs = filter (\<lambda>v. v \<noteq> None) (map (\<lambda>v::nat option. v) [None,Some 3,Some 4]) in if zs = [] then None else hd zs) = Some 3"}
+  val _ = check @{thm Replay.l69} @{prop "map (\<lambda>zs::nat list list. concat zs) [[[1],[2]]] = [[1,2]]"}
 end
 \<close>
 end

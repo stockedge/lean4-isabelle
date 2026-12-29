@@ -241,6 +241,14 @@ partial def standardBEq (t p : Expr) : Bool := Id.run do
            (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
              t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base))
 
+-- These domains have at most one proof. Other dependent domains remain
+-- unsupported unless represented by an explicit carrier or refinement.
+def proofDomain (t : Expr) : Bool :=
+  t.isAppOfArity ``Not 1 || t.isAppOfArity ``Membership.mem 5 ||
+  match t with
+  | .fvar ⟨.str (.num .anonymous _) "propParam"⟩ => true
+  | _ => false
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -248,7 +256,49 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    if a == mkSort .zero && (b.find? (·.isAppOf ``dite)).isSome then
+      let i := ctx.length
+      let tag := mkFVar ⟨.str (.num .anonymous i) "propParam"⟩
+      let inner ← emit ((b.instantiate1 tag).liftLooseBVars 0 1) (none :: ctx)
+      return s!"(\\<forall>x{i}::bool. {inner})"
+    if let .forallE _ premise dst _ := a then
+      if proofDomain premise && dst.isAppOfArity ``List 1 && !dst.hasLooseBVar 0 then
+        -- A function from a proof to a list is one list when the premise
+        -- holds. Use a unique unused representative otherwise.
+        let i := ctx.length
+        let x := s!"choice{i}"
+        let (kind,g) ← domainGuard (fun v c => emit v c) (dst.lowerLooseBVars 1 1) x ctx
+        let pred ← emit premise ctx
+        let guard' := s!"(if {pred} then {g.getD "True"} else {x} = undefined)"
+        let tag := mkFVar ⟨.str (.num .anonymous i) "proofList"⟩
+        let inner ← emit ((b.instantiate1 tag).liftLooseBVars 0 1) (none :: ctx)
+        return s!"(\\<forall>{x}::{kind}. {guard'} \\<longrightarrow> {inner})"
     if a.isAppOfArity ``Decidable 1 then return ← emit b (none :: ctx)
+    if a.isAppOfArity ``Inhabited 1 then
+      let i := ctx.length
+      let x := s!"fallback{i}"
+      let (kind,g) ← domainGuard (fun v c => emit v c) a.appArg! x ctx
+      let tag := mkFVar ⟨.str (.num .anonymous i) "defaultValue"⟩
+      let inner ← emit ((b.instantiate1 tag).liftLooseBVars 0 1) (none :: ctx)
+      let body := match g with
+        | none => inner
+        | some test => s!"{test} \\<longrightarrow> {inner}"
+      return s!"(\\<forall>{x}::{kind}. {body})"
+    if a.isAppOfArity ``LawfulBEq 2 then
+      if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := a.appArg! then
+        -- The law may follow premises that already mention the comparator.
+        -- Retain those premises and state the law on the source domain.
+        let t := a.appFn!.appArg!
+        let (_,gx) ← domainGuard (fun v c => emit v c) t "lhs" ctx
+        let (_,gy) ← domainGuard (fun v c => emit v c) t "rhs" ctx
+        let eq := s!"(cmp{i} lhs rhs = (lhs = rhs))"
+        let law := [gx,gy].foldr (init := eq) fun g rest =>
+          match g with
+          | none => rest
+          | some test => s!"{test} \\<longrightarrow> {rest}"
+        let tag := mkFVar ⟨.str (.num .anonymous i) "lawfulBEq"⟩
+        let body := b.replace fun v => if v == a.appArg! then some tag else none
+        return s!"((\\<forall>lhs rhs. {law}) \\<longrightarrow> {← emit body (none :: ctx)})"
     -- Only discharge the pair when the law concerns this exact dictionary.
     -- Keep both slots for de Bruijn references to the surrounding scope.
     if a.isAppOfArity ``BEq 1 then
@@ -312,6 +362,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return "([" ++ String.intercalate "," codes ++ "]::nat list)"
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
+    if let .fvar ⟨.str (.num .anonymous i) "propParam"⟩ := e then return s!"x{i}"
+    if let .app (.fvar ⟨.str (.num .anonymous i) "proofList"⟩) _ := e then
+      return s!"choice{i}"
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
       unless e.getAppNumArgs == 1 do throw "invalid projection"
       return s!"(bridge_field{i}_{j} {← emit e.appArg! ctx})"
@@ -322,6 +375,20 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if let .ok result := emit e.headBeta ctx then return result
     if e.isApp && (e.getAppFn.isBVar || e.getAppFn.isLambda) then
       return s!"({← emit e.appFn! ctx} {← emit e.appArg! ctx})"
+    -- Eta-expand known partial applications through the ordinary lambda
+    -- renderer, including its guards for potentially empty source types.
+    let eta := fun (domain : Expr) =>
+      mkLambda .anonymous .default domain (mkApp (e.liftLooseBVars 0 1) (mkBVar 0))
+    if e.isAppOfArity ``id 1 || e.isAppOfArity ``Option.some 1 ||
+        e.isAppOfArity ``List.cons 1 then
+      return ← emit (eta e.appArg!) ctx
+    if e.isAppOfArity ``List.cons 2 || e.isAppOfArity ``List.map 3 ||
+        e.isAppOfArity ``List.filterMap 3 || e.isAppOfArity ``List.filter 2 ||
+        e.isAppOfArity ``List.reverse 1 || e.isAppOfArity ``List.length 1 ||
+        e.isAppOfArity ``List.flatten 1 then
+      let list := mkConst ``List [e.getAppFn.constLevels!.head!]
+      let t := mkApp list e.getAppArgs[0]!
+      return ← emit (eta (if e.isAppOfArity ``List.flatten 1 then mkApp list t else t)) ctx
     if e.isAppOfArity ``Function.comp 5 then
       let args := e.getAppArgs
       let g := args[4]!.liftLooseBVars 0 1
@@ -335,6 +402,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let x := s!"x{ctx.length}"
       let b := e.appArg!.liftLooseBVars 0 1
       let body := (mkApp b (mkBVar 0)).headBeta
+      if proofDomain a then
+        return s!"({← emit a ctx} \\<and> {← emit body (none :: ctx)})"
       let (t,g) ← domainGuard (fun v c => emit v c) a x ctx
       let out ← emit body (some x :: ctx)
       if let some test := g then return s!"(\\<exists>{x}::{t}. {test} \\<and> {out})"
@@ -564,6 +633,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [x,y] := as then
       if fn == ``Nat.gcd then return s!"(gcd {← emit x ctx} {← emit y ctx})"
       if fn == ``Char.ofNatAux then return ← emit x ctx
+      if fn == ``Inhabited.default then
+        if let .fvar ⟨.str (.num .anonymous i) "defaultValue"⟩ := y then
+          return s!"fallback{i}"
       if fn == ``Inhabited.default && x.isConstOf ``Nat && y.isConstOf ``instInhabitedNat then
         return "(0::nat)"
       if fn == ``Inhabited.default && x.isConstOf ``Char && y.isConstOf ``Char.instInhabited then
@@ -623,6 +695,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let l ← emit b ctx
         let v := s!"item{ctx.length}"
         return s!"(filter {p} {l}, filter (\\<lambda>{v}. \\<not> ({p} {v})) {l})"
+      if fn == ``List.getLast! || fn == ``List.head! then
+        let fallback ← emit (mkApp2 (mkConst ``Inhabited.default) e.getAppArgs[0]! a) ctx
+        let op := if fn == ``List.head! then "hd" else "last"
+        let l ← emit b ctx
+        return s!"(if {l} = [] then {fallback} else {op} {l})"
+      if fn == ``List.get then return s!"({← emit a ctx} ! {← emit b ctx})"
+      if fn == ``List.reverseAux then return s!"(rev {← emit a ctx} @ {← emit b ctx})"
       if fn == ``List.head then return s!"(hd {← emit a ctx})"
       if fn == ``List.getLast then return s!"(last {← emit a ctx})"
       if fn == ``List.filter then return s!"(filter {← emit a ctx} {← emit b ctx})"
@@ -635,6 +714,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let q := if fn == ``List.all then "\\<forall>" else "\\<exists>"
         return s!"({q}{v}\\<in>set {← emit a ctx}. {← emit b ctx} {v})"
     if let [t,a,b,c] := as then
+      if fn == ``Option.bind then
+        let opt ← emit b ctx
+        return s!"(if {opt} = None then None else {← emit c ctx} (the {opt}))"
+      if fn == ``List.findSome? then
+        let v := s!"found{ctx.length}"
+        return s!"(let {v} = filter (\\<lambda>o'. o' \\<noteq> None) (map {← emit b ctx} {← emit c ctx}) in if {v} = [] then None else hd {v})"
       if fn == ``Option.map then return s!"(map_option {← emit b ctx} {← emit c ctx})"
       if fn == ``List.insert then
         let mem := mkAppN (mkConst ``List.contains e.getAppFn.constLevels!) #[t,a,c,b]
@@ -685,16 +770,24 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let v ← emit c ctx
         let value := if fn == ``Array.modify then s!"({v} ({xs} ! {i}))" else v
         return s!"(list_update {xs} {i} {value})"
+    if let [t,inst,xs,a,b] := as then
+      if fn == ``List.replace then
+        let cmp ← if standardBEq t inst then pure "(=)"
+          else if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := inst then pure s!"cmp{i}"
+          else if inst.isAppOfArity ``BEq.mk 2 then emit inst.appArg! ctx
+          else throw "unsupported replacement comparator"
+        return s!"(bridge_replace {cmp} {← emit a ctx} {← emit b ctx} {← emit xs ctx})"
     if let [_,xs,i,v,_] := as then
       if fn == ``Array.set then return s!"(list_update {← emit xs ctx} {← emit i ctx} {← emit v ctx})"
     if let [_,_,_,f,xs] := as then
       if fn == ``Vector.map then return s!"(map {← emit f ctx} {← emit xs ctx})"
     if let [_,_,t,_,inst,inh,a,i] := as then
-      if fn == ``GetElem?.getElem! && t.isConstOf ``Nat && inh.isConstOf ``instInhabitedNat &&
+      if fn == ``GetElem?.getElem! &&
           (inst.isAppOfArity ``Array.instGetElem?NatLtSize 1 || inst.isAppOfArity ``List.instGetElem?NatLtLength 1) then
         let xs ← emit a ctx
         let index ← emit i ctx
-        return s!"(if {index} < length {xs} then {xs} ! {index} else (0::nat))"
+        let fallback ← emit (mkApp2 (mkConst ``Inhabited.default) t inh) ctx
+        return s!"(if {index} < length {xs} then {xs} ! {index} else {fallback})"
     if let [_,_,_,_,inst,a,i,_] := as then
       if fn == ``GetElem.getElem && (inst.isAppOfArity ``Array.instGetElemNatLtSize 1 ||
           inst.isAppOfArity ``List.instGetElemNatLtLength 1) then return s!"({← emit a ctx} ! {← emit i ctx})"
@@ -730,6 +823,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Int.natAbs then return s!"(nat (abs {← emit x ctx}))"
       if fn == ``Int.ofNat then return s!"(int {← emit x ctx})"
     if let [_,container,inst,xs,x] := as then
+      if fn == ``Membership.mem && container.isAppOfArity ``Option 1 &&
+          inst.isAppOfArity ``Option.instMembership 1 then
+        return s!"({← emit xs ctx} = Some {← emit x ctx})"
       if fn == ``Membership.mem &&
           ((container.isAppOfArity ``List 1 && inst.isAppOfArity ``List.instMembership 1) ||
            (container.isAppOfArity ``Array 1 && inst.isAppOfArity ``Array.instMembership 1)) then
@@ -1692,6 +1788,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((simp; fail) | auto)"
         else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
           "  by ((intro allI impI; (rule bridge_filter_le | rule bridge_filter_lt); auto; fail) | auto)"
+        else if prop.contains "(lists A" && prop.contains "else undefined" &&
+            (prop.contains "(map " || prop.contains "(foldr ") then
+          "  by ((intro allI impI; (rule ext)?; simp only: bridge_map_id bridge_filter_some bridge_fold_cons cong: if_cong; fail) | auto intro!: ext)"
         else if prop.contains "else f z = undefined" && prop.contains "(lists " then
           -- Simplify set, append and map operations before searching over
           -- the quantified carrier assumptions of polymorphic list functions.
@@ -1762,6 +1861,33 @@ lemma bridge_append_acc [simp]:
   "ys \<in> lists A \<Longrightarrow>
     rec_list (\<lambda>zs. if zs \<in> lists A then zs else undefined)
       (\<lambda>x _ r zs. if zs \<in> lists A then x # r zs else undefined) xs ys = xs @ ys"
+  by (induction xs) auto
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "simp only: bridge_map_id" then
+    let equations := r#"lemma bridge_map_id [simp]:
+  "xs \<in> lists A \<Longrightarrow> map (\<lambda>x. if x \<in> A then x else undefined) xs = xs"
+  by (induction xs) auto
+lemma bridge_filter_some [simp]:
+  "xs \<in> lists A \<Longrightarrow> map the (filter (\<lambda>v. v \<noteq> None)
+    (map (\<lambda>x. if x \<in> A then Some x else undefined) xs)) = xs"
+  by (induction xs) auto
+lemma bridge_fold_cons [simp]:
+  "xs \<in> lists A \<Longrightarrow> ys \<in> lists A \<Longrightarrow>
+    foldr (\<lambda>x. if x \<in> A then (\<lambda>zs. if zs \<in> lists A then x # zs else undefined) else undefined) xs ys = xs @ ys"
+  by (induction xs) auto
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "(bridge_replace " then
+    let equations := r#"fun bridge_replace :: "('a \<Rightarrow> 'a \<Rightarrow> bool) \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> 'a list \<Rightarrow> 'a list" where
+  "bridge_replace eq a b [] = []"
+| "bridge_replace eq a b (x # xs) = (if eq a x then b # xs else x # bridge_replace eq a b xs)"
+lemma bridge_replace_length [simp]: "length (bridge_replace eq a b xs) = length xs"
+  by (induction xs) auto
+lemma bridge_replace_absent [simp]: "a \<notin> set xs \<Longrightarrow> bridge_replace (=) a b xs = xs"
+  by (induction xs) auto
+lemma bridge_replace_append [simp]: "bridge_replace (=) a b (xs @ ys) =
+    (if a \<in> set xs then bridge_replace (=) a b xs @ ys else xs @ bridge_replace (=) a b ys)"
   by (induction xs) auto
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")

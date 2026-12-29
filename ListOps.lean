@@ -56,3 +56,15 @@ theorem list54 : (none : Option Nat).or (some 5) = some 5 := by decide
 theorem list55 : Option.all (fun x => x < 2) (none : Option Nat) = true := by decide
 theorem list56 : Option.any (fun x => x < 2) (some 3) = false := by decide
 theorem list57 : Option.map (fun x => x + 2) (some 3) = some 5 := by decide
+theorem list58 : [1,2].map id = [1,2] := by decide
+theorem list59 : [1,2].filterMap some = [1,2] := by decide
+theorem list60 : [1,2].foldr List.cons [3] = [1,2,3] := by decide
+theorem list61 : [[1,2],[3]].map List.reverse = [[2,1],[3]] := by decide
+theorem list62 : [[1,2],[3]].map List.length = [2,1] := by decide
+theorem list63 : [[1,2]].map (List.map (fun x => x + 1)) = [[2,3]] := by decide
+theorem list64 : [1,2].get ⟨1, by decide⟩ = 2 := by decide
+theorem list65 : List.reverseAux [1,2] [3] = [2,1,3] := by decide
+theorem list66 : Option.bind (some 4) (fun x => some (x+1)) = some 5 := by decide
+theorem list67 : 3 ∈ some 3 := by decide
+theorem list68 : [none, some 3, some 4].findSome? id = some 3 := by decide
+theorem list69 : [[[1],[2]]].map List.flatten = [[1,2]] := by decide
