@@ -2002,6 +2002,18 @@ def nativeCertificate? (env : Environment) (n : Name) (prop proof : Expr) : Opti
   guard (decl.type == expected)
   return ax
 
+-- An opaque local function can be interpreted by any HOL function of
+-- the translated type. Quantify it once across the entire statement.
+def abstractOpaqueFunctions (env : Environment) (input : Expr) : Expr := Id.run do
+  let mut term := input
+  for n in input.getUsedConstants do
+    let some (.opaqueInfo decl) := env.constants.map₂.find? n | continue
+    unless decl.levelParams.isEmpty && decl.type.isForall do continue
+    let x := mkFVar ⟨n⟩
+    let body := term.replace fun e => if e.isConstOf n then some x else none
+    term := mkForall n .default decl.type (body.abstract #[x])
+  return term
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -2062,7 +2074,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
-    let translated := translateType env ds info.type
+    let original := translateType env ds info.type
+    let generalized := if original.isOk then info.type else abstractOpaqueFunctions env info.type
+    let translated := if generalized == info.type then original else translateType env ds generalized
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
@@ -2074,7 +2088,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let rules? := if counts || portable || native?.isSome then none else steps value
+    let rules? := if generalized != info.type || counts || portable || native?.isSome then none else steps value
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
@@ -2096,9 +2110,22 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail))"#
+        -- Compare upper bounds pointwise to avoid case splits on nested maxima.
+        else if (prop.splitOn ") = (max ").length >= 3 && prop.contains "\\<longrightarrow>" &&
+            !prop.contains "(lists " && !prop.contains "Rightarrow" then
+          r#"  apply (intro allI impI)
+  subgoal
+    apply (rule bridge_upper)
+    subgoal for z
+      by ((drule bridge_bound_eq[where z=z])+; simp only: max.bounded_iff; auto)
+    done
+  done"#
         else if prop.contains "ordLE" || prop.contains "ordLT" then
           "  by (intro allI impI; metis)"
         else if prop.contains "(bridge_powmod " then
@@ -2237,6 +2264,15 @@ lemma bridge_append_acc [simp]:
   by (induction xs) auto
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "bridge_bound_eq" then
+    let upper := r#"lemma bridge_upper:
+  "(\<And>z. (x \<le> z) = (y \<le> z)) \<Longrightarrow> x = (y::'a::order)"
+  by (metis order.antisym order.refl)
+lemma bridge_bound_eq:
+  "max a b = max c d \<Longrightarrow> (max a b \<le> z) = (max c d \<le> z)"
+  by simp
+"#
+    out := out.replace "lemma l0:" (upper ++ "lemma l0:")
   if out.contains "bridge_append_pair" then
     let factors := r#"lemma bridge_append_pair:
   "a @ b = c @ c \<Longrightarrow> c @ c = a @ b \<and> (\<forall>z. c @ c @ z = a @ b @ z)"
@@ -2290,6 +2326,10 @@ lemma bridge_overlap:
     "a \<in> A" "b \<in> A" "c \<in> A" "e \<in> A" "\<forall>x\<in>A. \<forall>y\<in>A. f x y \<in> A"
   shows "f d e = f a g"
   using bridge_extend[OF assms(1,2,4,5,6,8)] assms(3,7) by auto
+lemma bridge_shift:
+  assumes "f a b = f c d" "bridge_assoc A f" "a \<in> A" "b \<in> A" "c \<in> A" "d \<in> A"
+  shows "f a b = f c d \<and> (\<forall>z\<in>A. f a (f b z) = f c (f d z))"
+  using assms unfolding bridge_assoc_def by metis
 lemma bridge_squares: "f a a = f b b \<Longrightarrow> f b b = f a a" by simp
 "#
     out := out.replace "lemma l0:" (laws ++ "lemma l0:")

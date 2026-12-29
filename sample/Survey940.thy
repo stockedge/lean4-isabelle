@@ -34,6 +34,10 @@ lemma bridge_overlap:
     "a \<in> A" "b \<in> A" "c \<in> A" "e \<in> A" "\<forall>x\<in>A. \<forall>y\<in>A. f x y \<in> A"
   shows "f d e = f a g"
   using bridge_extend[OF assms(1,2,4,5,6,8)] assms(3,7) by auto
+lemma bridge_shift:
+  assumes "f a b = f c d" "bridge_assoc A f" "a \<in> A" "b \<in> A" "c \<in> A" "d \<in> A"
+  shows "f a b = f c d \<and> (\<forall>z\<in>A. f a (f b z) = f c (f d z))"
+  using assms unfolding bridge_assoc_def by metis
 lemma bridge_squares: "f a a = f b b \<Longrightarrow> f b b = f a a" by simp
 lemma l0: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Rightarrow> 'a0)). x1 \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> ({f. (\<forall>z. if z \<in> A0 then f z \<in> A0 else f z = undefined)}) else f z = undefined)}) \<longrightarrow> ((bridge_assoc A0 x1) \<longrightarrow> (\<forall>x3::'a0. x3 \<in> A0 \<longrightarrow> (\<forall>x4::'a0. x4 \<in> A0 \<longrightarrow> (\<forall>x5::'a0. x5 \<in> A0 \<longrightarrow> (((x1 x3) ((x1 x4) x5)) = ((x1 ((x1 x3) x4)) x5))))))))"
   by ((intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?; hypsubst; simp add: bridge_laws; fail)
@@ -45,6 +49,9 @@ lemma l0: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Righta
        ; (frule bridge_overlap, assumption, assumption, assumption, assumption, assumption, assumption, assumption)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
@@ -61,6 +68,9 @@ lemma l1: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Righta
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail))
@@ -75,6 +85,9 @@ lemma l2: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Righta
        ; (frule bridge_overlap, assumption, assumption, assumption, assumption, assumption, assumption, assumption)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
@@ -100,6 +113,9 @@ lemma l6: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Righta
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail))
@@ -114,6 +130,9 @@ lemma l7: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Righta
        ; (frule bridge_overlap, assumption, assumption, assumption, assumption, assumption, assumption, assumption)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
@@ -130,6 +149,9 @@ lemma l8: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Righta
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail))
@@ -144,6 +166,9 @@ lemma l9: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Righta
        ; (frule bridge_overlap, assumption, assumption, assumption, assumption, assumption, assumption, assumption)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
@@ -160,6 +185,9 @@ lemma l10: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Right
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail))
@@ -174,6 +202,9 @@ lemma l11: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Right
        ; (frule bridge_overlap, assumption, assumption, assumption, assumption, assumption, assumption, assumption)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
@@ -190,6 +221,9 @@ lemma l12: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Right
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; fail))
@@ -204,6 +238,9 @@ lemma l13: "(\<forall>A0::'a0 set. (\<forall>x1::('a0 \<Rightarrow> ('a0 \<Right
        ; (frule bridge_overlap, assumption, assumption, assumption, assumption, assumption, assumption, assumption)?
        ; (frule bridge_swap, assumption)?
        ; (frule bridge_contract, assumption)?; simp add: bridge_laws; drule bridge_squares; simp; fail)
+    | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
+       ; (drule bridge_shift, assumption, assumption, assumption, assumption, assumption)+
+       ; (frule bridge_swap, assumption); simp add: bridge_laws; fail)
     | (intro allI impI; (drule bridge_closed)?; (simp only: bridge_unit_def)?
        ; (frule bridge_expand, assumption, assumption, assumption); drule sym; (simp only:)?
        ; (frule bridge_swap, assumption)?
