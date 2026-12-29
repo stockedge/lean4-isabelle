@@ -1827,6 +1827,23 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
+    -- Move carrier hypotheses back into the induction predicate so that
+    -- simplification can use membership of both the head and the tail.
+    let proof := Id.run do
+      unless rules?.isNone && proof.startsWith "  by " && prop.contains "(lists " &&
+          (prop.contains "(length (concat " || (prop.splitOn "(filter ").length >= 3 ||
+           (prop.contains "(butlast " && (prop.contains " @ " || prop.contains "(map ")) ||
+           (prop.contains "(rev " && (prop.contains "(filter " || prop.contains "(map "))) do
+        return proof
+      for binder in (prop.splitOn "(\\<forall>x").drop 1 do
+        let decl := (binder.splitOn ". ").head!
+        if decl.endsWith " list)" && !decl.contains "Rightarrow" then
+          let v := "x" ++ (decl.splitOn "::").head!
+          if prop.contains (decl ++ ". " ++ v ++ " \\<in> (lists ") then
+            return "  by ((intro allI impI; (erule rev_mp)+; induct_tac " ++ v ++
+              "; simp_all add: rev_map rev_filter map_butlast split: if_splits; fail) | (" ++
+              (proof.drop 5).toString ++ "))"
+      return proof
     IO.println s!"l{count} {n} {axs} {rules?.isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     for h : j in [:bounds.size] do
