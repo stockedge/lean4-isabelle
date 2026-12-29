@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 const fixtures = {
+  StringLit: ['4a8db835302f5da1b6e8e48a0a9f2b001402a4f0',2,'pkg/leanchecker/LeanCheckerTests'],
   '16108': ['de8aac5406f5db0a9d175cbd1d9c59a430829b34',3],
   omega_examples: ['8e6603435eea9fac680c74d9a7359154c1879e8d',13],
   and_intros: ['27e7f469014161758f4b0034331828dff2d876cf',1],
@@ -14,13 +15,19 @@ mkdirSync('build',{recursive:true})
 const target = 'build/Replay.thy'
 rmSync(target,{force:true})
 let input = readFileSync('Demo.lean','utf8')
-for (const [name,[sha,count]] of Object.entries(fixtures)) {
+for (const [name,[sha,count,dir='elab']] of Object.entries(fixtures)) {
   const raw = execFileSync('curl',['-fsSL','--retry','3',
-    'https://raw.githubusercontent.com/leanprover/lean4/v4.37.1/tests/elab/'+name+'.lean'])
+    'https://raw.githubusercontent.com/leanprover/lean4/v4.37.1/tests/'+dir+'/'+name+'.lean'])
   const hash = createHash('sha1').update('blob '+raw.length+'\0').update(raw).digest('hex')
   if (hash !== sha) throw Error('unexpected source '+name)
   writeFileSync('build/'+name+'.lean',raw)
   execFileSync('lean',['build/'+name+'.lean'],{stdio:'inherit'})
+  if(name==='StringLit'){
+    const ns='zzzzzzzzzzzzzzzzzzzzz_string'
+    if((raw.toString().match(/^theorem /gm)||[]).length!==count)throw Error('theorem count mismatch')
+    input+='\nnamespace '+ns+'\n'+raw.toString()+'\nend '+ns+'\n'
+    continue
+  }
   let n=0
   const prefix = name === 'array_map_module' ? 'zzzzzzzzzzzzzzzzzzz_' : name === 'grind_15867' ? 'zzzzzzzzzzzzzzzzz_' : name === 'grind_11539' ? 'zzzzzzzzzzzzzz_' : 'fixture_'
   input += '\n'+raw.toString().replace(/^module\r?\n/,'').replace(/^example\b/gm,()=> 'theorem '+prefix+name+'_'+(++n))+'\n'
@@ -30,7 +37,7 @@ writeFileSync('build/All.lean',input)
 writeFileSync('build/Reference.thy',readFileSync('Reference.thy'))
 writeFileSync('build/ROOT','session LeanReplay = HOL + theories Reference\n')
 execFileSync('lean',['--run','Bridge.lean','build/All.lean',target],{stdio:'inherit'})
-if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==126) throw Error('missing lemmas')
+if ((readFileSync(target,'utf8').match(/^lemma l\d+:/gm)||[]).length!==135) throw Error('missing lemmas')
 // Require guided cases to keep their introduction/elimination rules even
 // if fallback automation could also establish the statement.
 const generated = readFileSync(target,'utf8')
@@ -72,4 +79,4 @@ for (const [src,reason] of [
   if (!result.status || !(result.stdout+result.stderr).includes(reason) || existsSync('build/Reject.thy'))
     throw Error('unexpected rejection result '+src+' '+result.stdout+result.stderr)
 }
-console.log('PASS: 36 upstream examples, 90 local lemmas, 5 rejection tests, 126 reference statements and 1 mutation')
+console.log('PASS: 38 upstream examples, 97 local lemmas, 5 rejection tests, 135 reference statements and 1 mutation')

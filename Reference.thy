@@ -132,6 +132,15 @@ in
   val _ = check @{thm Replay.l123} @{prop "list_update [1,2::nat] 3 (Suc ([1,2] ! 3)) = [1,2]"}
   val _ = check @{thm Replay.l124} @{prop "drop 1 (take 5 [1,2,3::nat]) = [2,3]"}
   val _ = check @{thm Replay.l125} @{prop "ALL xs::nat list. length (xs @ [3]) = length xs + 1"}
+  val _ = check @{thm Replay.l126} @{prop "length [12354,128512::nat] = 2"}
+  val _ = check @{thm Replay.l127} @{prop "[101,769::nat] ~= [233]"}
+  val _ = check @{thm Replay.l128} @{prop "[12354::nat] @ [128512] = [12354,128512]"}
+  val _ = check @{thm Replay.l129} @{prop "(([]::nat list) = []) = True"}
+  val _ = check @{thm Replay.l130} @{prop "([128512::nat] = [12354]) = False"}
+  val _ = check @{thm Replay.l131} @{prop "ALL s::nat list. s \<in> lists {c::nat. c < 55296 | (57344 <= c & c < 1114112)} --> s @ [] = s"}
+  val _ = check @{thm Replay.l132} @{prop "ALL c::nat. c \<in> {v::nat. v < 55296 | (57344 <= v & v < 1114112)} --> c = c"}
+  val _ = check @{thm Replay.l133} @{prop "[97,98,99::nat] @ [100,101,102] = [97,98,99,100,101,102]"}
+  val _ = check @{thm Replay.l134} @{prop "True"}
 end
 \<close>
 end

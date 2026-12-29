@@ -102,3 +102,10 @@ theorem zzzzzzzzzzzzzzzzzzzz_e : (#[1,2] : Array Nat).modify 1 Nat.succ = #[1,3]
 theorem zzzzzzzzzzzzzzzzzzzz_f : (#[1,2] : Array Nat).modify 3 Nat.succ = #[1,2] := by decide
 theorem zzzzzzzzzzzzzzzzzzzz_g : (#[1,2,3] : Array Nat).extract 1 5 = #[2,3] := by decide
 theorem zzzzzzzzzzzzzzzzzzzz_h (xs : Array Nat) : (xs.push 3).size = xs.size + 1 := by simp
+theorem zzzzzzzzzzzzzzzzzzzzzz_a : "あ😀".length = 2 := by decide
+theorem zzzzzzzzzzzzzzzzzzzzzz_b : "é" ≠ "é" := by decide
+theorem zzzzzzzzzzzzzzzzzzzzzz_c : "あ".push '😀' = "あ😀" := by decide
+theorem zzzzzzzzzzzzzzzzzzzzzz_d : "".isEmpty = true := by decide
+theorem zzzzzzzzzzzzzzzzzzzzzz_e : ("😀" == "あ") = false := by decide
+theorem zzzzzzzzzzzzzzzzzzzzzz_f (s : String) : s ++ "" = s := by simp
+theorem zzzzzzzzzzzzzzzzzzzzzz_g (c : Char) : c = c := rfl

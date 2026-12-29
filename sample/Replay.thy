@@ -443,4 +443,26 @@ lemma l124: "((drop (1::nat) (take (5::nat) ((1::nat) # ((2::nat) # ((3::nat) # 
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 lemma l125: "(\<forall>x0::(nat list). ((length (x0 @ [(3::nat)])) = ((length x0) + (1::nat))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l126: "((length ([12354,128512]::nat list)) = (2::nat))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l127: "(([101,769]::nat list) \<noteq> ([233]::nat list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l128: "((([12354]::nat list) @ [(128512::nat)]) = ([12354,128512]::nat list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l129: "((([]::nat list) = []) = True)"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l130: "((([128512]::nat list) = ([12354]::nat list)) = False)"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l131: "(\<forall>x0::(nat list). x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) \<longrightarrow> ((x0 @ ([]::nat list)) = x0))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l132: "(\<forall>x0::nat. x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} \<longrightarrow> (x0 = x0))"
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule refl | simp)
+  done
+lemma l133: "((([97,98,99]::nat list) @ ([100,101,102]::nat list)) = ([97,98,99,100,101,102]::nat list))"
+  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+lemma l134: "True"
+  apply (rule TrueI)
+  done
 end

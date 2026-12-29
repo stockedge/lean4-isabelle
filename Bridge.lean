@@ -19,14 +19,23 @@ partial def ty (e : Expr) : Except String String := do
   if e.isAppOfArity ``Option 1 then return s!"({← ty e.appArg!} option)"
   throw s!"unsupported type {e}"
 
+-- Unicode scalar values exclude surrogates and values above U+10FFFF.
+def scalarSet := "{c::nat. c < 55296 \\<or> (57344 \\<le> c \\<and> c < 1114112)}"
+
 -- Fresh free variables replace Lean type binders during translation only.
 -- A HOL set can be empty even though the surrounding HOL type is inhabited.
 partial def carrier? (a : Expr) : Option (String × String) := do
+  if a.isConstOf ``Char then return (scalarSet, "nat")
+  if a.isConstOf ``String then return ("(lists " ++ scalarSet ++ ")", "(nat list)")
+  if a.isAppOfArity ``Option 1 then
+    let (d,t) ← carrier? a.appArg!
+    return (s!"(insert None (image Some {d}))", s!"({t} option)")
   if a.isAppOfArity ``List 1 || a.isAppOfArity ``Array 1 then
     let (d,t) ← carrier? a.appArg!
     return (s!"(lists {d})", s!"({t} list)")
   if let .forallE _ src dst _ := a then
-    guard (!dst.hasLooseBVars && a.hasFVar)
+    guard (!dst.hasLooseBVars && (a.hasFVar ||
+      (a.find? fun t => t.isConstOf ``String || t.isConstOf ``Char).isSome))
     let domain := fun e => carrier? e <|> ((ty e).toOption.map fun t => ("UNIV",t))
     let (d,s) ← domain src
     let (r,t) ← domain dst
@@ -94,6 +103,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let x := s!"x{ctx.length}"
       return s!"(let {x} = ({← emit v ctx} :: {kind}) in {← emit b (some x :: ctx)})"
     emit (b.instantiate1 v) ctx
+  | .lit (.strVal value) =>
+    let codes := value.toList.map fun c => toString c.toNat
+    return "([" ++ String.intercalate "," codes ++ "]::nat list)"
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
     if let .fvar ⟨.str (.num (.num .anonymous i) j) "field"⟩ := e.getAppFn then
@@ -121,6 +133,21 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<exists>{x}::{← ty a}. {← emit body (some x :: ctx)})"
     let fn := e.getAppFn.constName?.getD .anonymous
     let as := e.getAppArgs.toList
+    if let [x] := as then
+      if [``String.toList,``String.ofList,``Char.toNat].contains fn then return ← emit x ctx
+      if fn == ``String.length then return s!"(length {← emit x ctx})"
+      if fn == ``String.isEmpty then return s!"({← emit x ctx} = [])"
+      if fn == ``Char.ofNat then
+        if let some n := x.rawNatLit? then return s!"({(Char.ofNat n).toNat}::nat)"
+        let n ← emit x ctx
+        return s!"(if {n} \\<in> {scalarSet} then {n} else 0)"
+    if let [x,y] := as then
+      if fn == ``String.push then return s!"({← emit x ctx} @ [{← emit y ctx}])"
+      if fn == ``String.append then return s!"({← emit x ctx} @ {← emit y ctx})"
+    if let [t,u,v,inst,x,y] := as then
+      if fn == ``HAppend.hAppend && t.isConstOf ``String && t == u && t == v &&
+          inst.isAppOfArity ``instHAppendOfAppend 2 && inst.appArg!.isConstOf ``instAppendString then
+        return s!"({← emit x ctx} @ {← emit y ctx})"
     if e.isConstOf ``Nat.succ then return "Suc"
     if let [_,xs] := as then
       if [``List.toArray,``Array.toList,``Array.mk].contains fn then return ← emit xs ctx
@@ -192,11 +219,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           return s!"({op} {← emit a ctx} {← emit b ctx})"
       if fn == ``cond then return s!"(if {← emit p ctx} then {← emit a ctx} else {← emit b ctx})"
       if fn == ``Prod.mk then return s!"({← emit a ctx}, {← emit b ctx})"
-      if fn == ``BEq.beq && t.isConstOf ``Int &&
+      if fn == ``BEq.beq &&
           p.isAppOfArity ``Std.PreorderPackage.toBEq 2 &&
           p.appArg!.isAppOfArity ``Std.LinearPreorderPackage.toPreorderPackage 2 &&
           p.appArg!.appArg!.isAppOfArity ``Std.LinearOrderPackage.toLinearPreorderPackage 2 &&
-          p.appArg!.appArg!.appArg!.isConstOf ``Int.instLinearOrderPackage then
+          [( ``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
+           (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
+             t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base) then
         return s!"({← emit a ctx} = {← emit b ctx})"
       if fn == ``BEq.beq && t.isConstOf ``Nat && p.isAppOfArity ``instBEqOfDecidableEq 2 &&
           p.appArg!.isConstOf ``instDecidableEqNat then return s!"({← emit a ctx} = {← emit b ctx})"
@@ -249,7 +278,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``List.nil then
         if let some (_,t) := carrier? a then return s!"([]::{t} list)"
         return s!"([]::{← ty a} list)"
-      if fn == ``Option.none then return s!"(None::{← ty a} option)"
+      if fn == ``Option.none then
+        if let some (_,t) := carrier? a then return s!"(None::{t} option)"
+        return s!"(None::{← ty a} option)"
     if let [a,b] := as then
       if fn == ``Bool.and then return s!"({← emit a ctx} \\<and> {← emit b ctx})"
       if fn == ``Bool.or then return s!"({← emit a ctx} \\<or> {← emit b ctx})"
