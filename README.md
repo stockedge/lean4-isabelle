@@ -138,14 +138,14 @@ node list-report.mjs current-lists previous-lists
 
 ### Measured baseline
 
-[Survey run 52518562349](https://github.com/stockedge/lean4-isabelle/actions/runs/52518562349) at 820706c failed the full coverage gate. Of 2,530 candidate files, 513 passed file-level replay and 345 had a checked subset. Of 6,790 checked propositions, 1,020 used proof-guided scripts and 5,770 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
+[Survey run 52547646513](https://github.com/stockedge/lean4-isabelle/actions/runs/52547646513) at 6f251f8 failed the full coverage gate. Of 2,530 candidate files, 534 passed file-level replay and 354 had a checked subset. Of 7,341 checked propositions, 1,046 used proof-guided scripts and 6,295 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
 
-Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52501181515), 509 previously passing files retained their status. Four additional files passed, including all 125 propositions in `grind_lia_search_vars.lean`. The checked proposition count increased by 133. Unconfirmed files decreased from 211 to 210. One previously passing file, `lia_oss_verify_4.lean`, dropped to 426 of 474 checked propositions. The 48 statements in Survey44P1 received no credit. In the later arithmetic run linked above, excluding function-valued inputs from the linear division abstraction restored all 474 checks. The full survey totals here remain unchanged.
+Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52518562349), all 513 previously passing files retained their status, and 21 additional files passed. The checked proposition count increased by 551. Unconfirmed files decreased from 210 to 204. One previously partial file, `simpHigherOrder.lean`, had no confirmed proofs this time.
 
-This run includes transitive oracle checks and predates the later list, array and proof-rule changes. [File-level results](coverage.json) include remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, summary totals and exact partition contents. The flag below also requires the dependency check for every translated theorem and its associated range obligations. It checks the generated scripts, relying on the recorded Isabelle build outcomes for proof success. To reproduce the report, run
+This run predates the subsequent guarded fold, product, nonzero and propositional proof-rule changes. [File-level results](coverage.json) include remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, summary totals and exact partition contents. The flag below also requires the dependency check for every translated theorem and its associated range obligations. It checks the generated scripts, relying on the recorded Isabelle build outcomes for proof success. To reproduce the report, run
 
 ```sh
-gh run download 52518562349 -D artifacts
+gh run download 52547646513 -D artifacts
 node report.mjs artifacts --require-oracles
 ```
 
