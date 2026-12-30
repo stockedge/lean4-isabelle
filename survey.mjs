@@ -7,6 +7,7 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
+import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
@@ -35,7 +36,7 @@ writeFileSync(resultPath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
-  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
+  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
 }
 const shardCount=Number(process.env.SHARD_COUNT ?? 4)
 const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
@@ -61,6 +62,7 @@ for (const [i,r] of candidates.entries()){
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)
   const exit=exitPosition(raw)
+  r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
   r.unreachable=exit?r.candidates.filter(([line])=>line>exit.line)
     .map(([line,kind])=>({line,kind,name:raw.split(/\r?\n/)[line-1]
       ?.match(/^\s*(?:(?:public|private|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+([^\s({:]+)/)?.[1],
@@ -73,7 +75,6 @@ for (const [i,r] of candidates.entries()){
     report(r,'unreachable-after-exit')
     continue
   }
-  r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
   if (usesVerifLakeProject(r.file) && verifBuildFailure) {
     r.rejected=[]; r.programs=[]; r.sources=[]; r.unmapped=[]
     r.missing=lines
@@ -123,6 +124,9 @@ for (const [i,r] of candidates.entries()){
     if(count){remaining.set(line,count-1);return false}
     return true
   })
+  const guardedByLine=new Map(r.diagnosticCases.map(row=>[row.line,row]))
+  r.unresolvedDiagnostics=r.missing.filter(line=>guardedByLine.has(line)).map(line=>guardedByLine.get(line))
+  r.missing=r.missing.filter(line=>!guardedByLine.has(line))
   if(leakedUnreachable.length){
     report(r,'exit-not-honored',{detail:leakedUnreachable.map(row=>row.name)})
     continue
@@ -142,7 +146,7 @@ for (const [i,r] of candidates.entries()){
   const sourceTheory=separatedTheory.theory
   const statements=sourceTheory.match(/^lemma l\d+:/gm)||[]
   const map=separatedTheory.mapLines
-  if(r.sources.length!==lines.length || r.missing.length ||
+  if(r.sources.length+r.unresolvedDiagnostics.length!==lines.length || r.missing.length ||
      rawStatements.length+rawRejected.length+rawPrograms.length!==parsedSources.length || rawStatements.length!==rawMap.length ||
      statements.length+r.rejected.length+r.programs.length!==r.sources.length || statements.length!==map.length ||
      r.generated.some(row=>!rawRejected.concat(rawPrograms).some(line=>declarationName(line)===row.name) &&
@@ -185,7 +189,7 @@ function record(s,status){
   const mapping=checked.flatMap(p=>p.map)
   let final=s.parts.length===1 && !checked.length?status:
     !checked.length?'batch-unconfirmed':
-    checked.length!==s.parts.length || s.r.rejected.length?'partial-checked':'batch-checked'
+    checked.length!==s.parts.length || s.r.rejected.length || s.r.unresolvedDiagnostics?.length?'partial-checked':'batch-checked'
   if(s.r.unreachable?.length){
     if(final==='batch-checked')final='unreachable-batch-checked'
     else if(final==='partial-checked')final='unreachable-partial-checked'
@@ -217,6 +221,10 @@ function isolate(s){
 // Queue separate theories so that successful ones can share a fresh build.
 // Keep specialized arithmetic campaigns on their existing binary partitions.
 const retries=[]
+const retryWidths=new Map()
+const retryTimeouts=new Map()
+const initialBatchWidth=process.env.SCOPE==='division'?1:20
+const defaultRetryWidth=20
 function queueLemmas(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
   const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
@@ -237,7 +245,7 @@ function queueLemmas(s){
   for(const child of children)retries.push({...child,parts:s.parts,original:s.original,modularPower:s.modularPower})
 }
 let attempt=0
-function check(group){
+function check(group,adaptFile=null){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
   const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation))?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
@@ -246,12 +254,14 @@ function check(group){
     console.log('HOL',group.map(s=>s.name+' ('+s.map.length+')').join(', '),p.status,p.error?.code||'')
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
   writeFileSync(base+'/session'+(attempt++)+'.log',log)
-  if(p.status===0){
+  if(surveyBatchCompleted(p.status)){
+    if(adaptFile)retryTimeouts.delete(adaptFile)
     for(const s of group)record(s,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':'batch-checked')
     return
   }
   const failed=group.filter(s=>log.includes('/'+s.name+'.thy'))
   if(failed.length || group.length===1){
+    if(adaptFile)retryTimeouts.delete(adaptFile)
     for(const s of (failed.length?failed:group)){
       // Both Lake harnesses require rejection. Only count a specific HOL proof
       // failure at the false proposition, never timeouts or infrastructure errors.
@@ -270,6 +280,21 @@ function check(group){
     }
     if(failed.length && failed.length<group.length)check(group.filter(s=>!failed.includes(s)))
   }else if(log.includes('Timeout') || log.includes('exception Size raised') || p.error?.code==='ETIMEDOUT'){
+    // A timeout gives no proof credit. Shrink later batches so one slow session
+    // does not trigger the same recursive bisection across the remaining survey.
+    if(adaptFile && group.every(s=>s.r.file===adaptFile)){
+      const previousWidth=retryWidths.get(adaptFile)??defaultRetryWidth
+      const expectedWidth=retryWidths.get(adaptFile)??defaultRetryWidth
+      const consecutiveTimeouts=(retryTimeouts.get(adaptFile)??0)+1
+      retryTimeouts.set(adaptFile,consecutiveTimeouts)
+      const nextWidth=group.length===expectedWidth
+        ? adaptSurveyBatchWidth(previousWidth,{timedOut:true,groupSize:group.length,consecutiveTimeouts})
+        : previousWidth
+      if(nextWidth<previousWidth){
+        retryWidths.set(adaptFile,nextWidth)
+        console.log(`survey lemma retry width ${previousWidth}->${nextWidth} after timeout in ${adaptFile}`)
+      }
+    }
     const half=Math.floor(group.length/2)
     check(group.slice(0,half))
     check(group.slice(half))
@@ -284,14 +309,18 @@ for(const script of scripts){
     check([script])
     continue
   }
-  if(batch.length===(process.env.SCOPE==='division'?1:20) || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
+  if(batch.length===initialBatchWidth || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
     check(batch)
     batch=[]
   }
   batch.push(script)
 }
 if(batch.length)check(batch)
-for(let i=0;i<retries.length;i+=20)check(retries.slice(i,i+20))
+for(let i=0;i<retries.length;){
+  const {file,end}=retryBatchEnd(retries,i,retryWidths,defaultRetryWidth)
+  check(retries.slice(i,end),file)
+  i=end
+}
 for(const script of scripts){
   if(script.parts.some(p=>!p.status))throw Error('missing result '+script.original)
 }

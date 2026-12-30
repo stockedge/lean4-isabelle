@@ -42,25 +42,74 @@ export function rewriteSurveyExamples(source, candidates) {
 
 export function guardedDiagnosticCases(source, candidates) {
   const lines = source.split(/\r?\n/)
-  const selected = candidates.filter(([, kind]) => kind === 'example')
   const cases = []
-  for (const [line] of selected) {
-    const current = lines[line - 1] || ''
-    const previous = lines[line - 2] || ''
-    const guardedBy = /#guard_msgs\b.*\bin\b/.test(current) ? line :
-      /#guard_msgs\b.*\bin\s*$/.test(previous) ? line - 1 : undefined
-    if (guardedBy === undefined || !/\bexample\b/.test(current)) continue
-    let end = guardedBy - 2
-    while (end >= 0 && lines[end].trim() === '') end--
-    if (end < 0 || lines[end].trim() !== '-/') continue
-    let start = end - 1
-    while (start >= 0 && lines[start].trim() !== '/--') start--
-    if (start < 0) continue
-    const expectedError = lines.slice(start + 1, end).map(text => text.match(/^\s*error:\s*(.+)$/)?.[1]).find(Boolean)
-    if (!expectedError) continue
-    cases.push({ line, kind: 'example', guardedBy, expectedError })
+  for (const [line, kind] of candidates) {
+    if (!['theorem', 'lemma', 'example'].includes(kind)) continue
+    const sameLine = lines[line - 1] || ''
+    const ownGuard = /^\s*#guard_msgs\b.*\bin\b.*\b(?:theorem|lemma|example)\b/.test(sameLine)
+      ? { line: line - 1, text: sameLine } : undefined
+    const directGuard = ownGuard || guardForCommand(lines, line - 1)
+    const mutualGuard = directGuard ? undefined : guardForMutualMember(lines, line - 1)
+    const guard = directGuard || mutualGuard
+    if (!guard) continue
+    const expectedError = expectedErrorBeforeGuard(lines, guard.line)
+    if (mutualGuard && expectedError) {
+      const declarationName = (lines[line - 1] || '').match(/\b(?:theorem|lemma)\s+([^\s({:]+)/)?.[1]
+      const diagnosticTarget = expectedError.match(/`([^`]+)`/)?.[1]
+      if (!declarationName || !diagnosticTarget) continue
+      if (declarationName !== diagnosticTarget) {
+        cases.push({ line, kind, guardedBy: guard.line + 1, outcome: 'guarded-sibling-unverified',
+          diagnosticTarget, expectedError })
+        continue
+      }
+    }
+    if (expectedError) {
+      cases.push({ line, kind, guardedBy: guard.line + 1, outcome: 'expected-error', expectedError })
+    } else if (/\bdrop\s+error\b/.test(guard.text)) {
+      cases.push({ line, kind, guardedBy: guard.line + 1, outcome: 'guarded-unverified',
+        guardMode: guard.text.trim() })
+    }
   }
   return cases
+}
+
+function guardForCommand(lines, commandIndex) {
+  let index = commandIndex - 1
+  while (index >= 0) {
+    const text = lines[index].trim()
+    if (!text) { index--; continue }
+    if (/^#guard_msgs\b.*\bin\s*$/.test(text)) return { line: index, text }
+    if (/^(?:(?:variable|omit|include|set_option|open)\b.*\bin)\s*$/.test(text)) { index--; continue }
+    return undefined
+  }
+}
+
+function guardForMutualMember(lines, commandIndex) {
+  for (let index = commandIndex - 1; index >= 0; index--) {
+    if (/^\s*end\b/.test(lines[index])) return undefined
+    if (!/^\s*mutual\s*$/.test(lines[index])) continue
+    for (let prior = index - 1; prior >= 0; prior--) {
+      const text = lines[prior].trim()
+      if (!text) continue
+      if (/^#guard_msgs\b.*\bin\s*$/.test(text)) return { line: prior, text }
+      if (/^(?:(?:variable|omit|include|set_option|open)\b.*\bin)\s*$/.test(text)) continue
+      return undefined
+    }
+    return undefined
+  }
+  return undefined
+}
+
+function expectedErrorBeforeGuard(lines, guardIndex) {
+  let end = guardIndex - 1
+  while (end >= 0 && lines[end].trim() === '') end--
+  const inline = lines[end]?.match(/\/--?\s*error:\s*(.+?)\s*-\//)?.[1]
+  if (inline) return inline
+  if (end < 0 || lines[end].trim() !== '-/') return undefined
+  let start = end - 1
+  while (start >= 0 && lines[start].trim() !== '/--') start--
+  if (start < 0) return undefined
+  return lines.slice(start + 1, end).map(text => text.match(/^\s*error:\s*(.+)$/)?.[1]).find(Boolean)
 }
 
 export function separateGeneratedExtIff(sources, sourceText = '') {

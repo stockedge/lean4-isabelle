@@ -1,15 +1,67 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { selectFixtures, verifyFocusedResult } from './focused.mjs'
+import { copySurveyOutput, focusedTimeoutMs, runSurveyAndPersist, selectFixtures, verifyFocusedResult } from './focused.mjs'
 
 const inventory = { rows: [
   { file: 'tests/elab/alpha.lean', candidates: [[2, 'theorem']] },
   { file: 'tests/elab/beta.lean', candidates: [] },
   { file: 'doc/examples/example.lean', candidates: [[8, 'example']] }
 ] }
+
+test('focused timeout accepts only 1 through 300 minutes', () => {
+  assert.equal(focusedTimeoutMs(75), 4_500_000)
+  assert.equal(focusedTimeoutMs('300'), 18_000_000)
+  assert.throws(() => focusedTimeoutMs(0), /between 1 and 300 minutes/)
+  assert.throws(() => focusedTimeoutMs(301), /between 1 and 300 minutes/)
+})
+
+test('focused output synchronization copies newly written and updated survey artifacts', t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'focused-workspace-'))
+  const artifact = mkdtempSync(join(tmpdir(), 'focused-artifact-'))
+  t.after(() => { rmSync(workspace, { recursive: true, force: true }); rmSync(artifact, { recursive: true, force: true }) })
+  const source = join(workspace, 'build', 'survey')
+  mkdirSync(source, { recursive: true })
+  const session = join(source, 'session0.log')
+  writeFileSync(session, 'first check\n')
+  const copied = copySurveyOutput(workspace, artifact)
+  const destination = join(artifact, 'survey', 'session0.log')
+  assert.equal(readFileSync(destination, 'utf8'), 'first check\n')
+  writeFileSync(session, 'same-size edit')
+  const stat = statSync(session)
+  copied.set(session, `${stat.size}:${stat.mtimeMs}`)
+  copySurveyOutput(workspace, artifact, copied, true)
+  assert.equal(readFileSync(destination, 'utf8'), 'same-size edit')
+})
+
+test('focused runner keeps artifacts from an early failed survey exit', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'focused-early-workspace-'))
+  const artifact = mkdtempSync(join(tmpdir(), 'focused-early-artifact-'))
+  t.after(() => { rmSync(workspace, { recursive: true, force: true }); rmSync(artifact, { recursive: true, force: true }) })
+  const script = `const fs=require('node:fs');fs.mkdirSync('build/survey',{recursive:true});fs.writeFileSync('build/survey/Survey0P0.thy','theory Survey0P0\\n');console.log('proof failed');process.exitCode=1`
+  const result = await runSurveyAndPersist(process.execPath, ['-e', script], workspace, process.env,
+    5000, workspace, artifact, 10)
+  assert.equal(result.status, 1)
+  assert.equal(readFileSync(join(artifact, 'survey', 'Survey0P0.thy'), 'utf8'), 'theory Survey0P0\n')
+  assert.match(readFileSync(join(artifact, 'runner.log'), 'utf8'), /proof failed/)
+})
+
+test('focused runner preserves current artifacts after a timeout without success status', async t => {
+  const workspace = mkdtempSync(join(tmpdir(), 'focused-timeout-workspace-'))
+  const artifact = mkdtempSync(join(tmpdir(), 'focused-timeout-artifact-'))
+  t.after(() => { rmSync(workspace, { recursive: true, force: true }); rmSync(artifact, { recursive: true, force: true }) })
+  const source = join(workspace, 'build', 'survey')
+  mkdirSync(source, { recursive: true })
+  writeFileSync(join(source, 'session0.log'), 'runner started\n')
+  const script = `const fs=require('node:fs');fs.appendFileSync('build/survey/session0.log','process ready\\n');console.log('READY');setTimeout(()=>fs.appendFileSync('build/survey/session0.log','still running\\n'),100);setInterval(()=>{},1000)`
+  const result = await runSurveyAndPersist(process.execPath, ['-e', script], workspace, process.env,
+    1200, workspace, artifact, 20, 'READY')
+  assert.equal(result.status, null)
+  assert.equal(result.error?.code, 'ETIMEDOUT')
+  assert.equal(readFileSync(join(artifact, 'survey', 'session0.log'), 'utf8'), 'runner started\nprocess ready\nstill running\n')
+})
 
 test('accepts exact candidate paths from inventory', () => {
   assert.deepEqual(selectFixtures('tests/elab/alpha.lean\ndoc/examples/example.lean', inventory).map(item => item.path),

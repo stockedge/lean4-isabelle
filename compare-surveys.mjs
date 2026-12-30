@@ -58,6 +58,15 @@ function validateCheckedRecord(record, expected, shardDir) {
     return fail('post-#exit declarations do not match pinned inventory')
   if (record.status.startsWith('unreachable-') && unreachable.length === 0)
     return fail('unreachable status and declarations disagree')
+  const expectedDiagnostics = expected.guardedDiagnostics
+  const diagnostics = record.guardedDiagnostics || []
+  if (expectedDiagnostics && JSON.stringify(canonical(diagnostics)) !== JSON.stringify(canonical(expectedDiagnostics)))
+    return fail('guarded diagnostics differ from pinned inventory')
+  const unresolvedDiagnostics = record.unresolvedDiagnostics || []
+  if (unresolvedDiagnostics.some(row => !(expectedDiagnostics || []).some(expectedRow => JSON.stringify(canonical(row)) === JSON.stringify(canonical(expectedRow)))))
+    return fail('unresolved diagnostic does not match pinned inventory')
+  if (new Set(unresolvedDiagnostics.map(row => `${row.line}:${row.kind}`)).size !== unresolvedDiagnostics.length)
+    return fail('duplicate unresolved diagnostic')
   for (const row of unreachable) {
     if (!row || row.reason !== 'after-#exit' || !Number.isSafeInteger(row.line) ||
         !Number.isSafeInteger(row.exitLine) || row.line <= row.exitLine)
@@ -77,10 +86,13 @@ function validateCheckedRecord(record, expected, shardDir) {
   if (!Array.isArray(record.mapping)) return fail('missing checked mapping')
   if (!Array.isArray(record.sources) || !Array.isArray(record.missing) || record.missing.length)
     return fail('source lines are incomplete')
-  const reachableCandidates = candidates.filter(candidate => !unreachable.some(row => row.line === candidate.line && row.kind === candidate.kind))
-  const sourceLines = record.sources.map(item => item?.[0]).sort((a, b) => a - b)
+  const reachableCandidates = candidates.filter(candidate =>
+    !unreachable.some(row => row.line === candidate.line && row.kind === candidate.kind))
+  const sourceLines = [...record.sources.map(item => item?.[0]), ...unresolvedDiagnostics.map(row => row.line)].sort((a, b) => a - b)
   const expectedLines = reachableCandidates.map(candidate => candidate.line).sort((a, b) => a - b)
-  if (JSON.stringify(sourceLines) !== JSON.stringify(expectedLines)) return fail('source lines do not match inventory')
+  if (JSON.stringify(sourceLines) !== JSON.stringify(expectedLines)) return fail('source and guarded-diagnostic lines do not match inventory')
+  if (unresolvedDiagnostics.length && ['batch-checked', 'unreachable-batch-checked'].includes(record.status))
+    return fail('batch-checked status cannot omit guarded declarations')
 
   const originalPath = join(shardDir, 'survey', `${record.theory}.thy`)
   if (!existsSync(originalPath)) return fail(`missing ${record.theory}.thy`)
