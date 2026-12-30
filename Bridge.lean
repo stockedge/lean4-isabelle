@@ -4858,6 +4858,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "::comm_ring_1" && !prop.contains "\\<longrightarrow>" &&
             !prop.contains "of_nat " && !prop.contains "of_int " then
           "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
+        else if (prop.contains " AND " || prop.contains " OR ") && prop.contains " div (2 ^ " then
+          "  by (intro allI impI; simp add: bridge_bit_and_div_power2 bridge_bit_or_div_power2)"
         else if prop.contains " ^ " && prop.contains " * " && info.type.isForall && intPolynomialEq info.type then
           "  by (intro allI; bridge_poly)"
         else if prop.contains "::comm_semiring_1" ||
@@ -5094,6 +5096,18 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
   by (metis mult_2 mod_add_eq)
 "#
     out := out.replace "lemma l0:" (doubling ++ "lemma l0:")
+  if (out.contains " AND " || out.contains " OR ") && out.contains " div (2 ^ " then
+    let bitwiseShift := r#"lemma bridge_bit_div_power2:
+  "bit (n div (2::nat)^k) i = bit n (i+k)" for n k i :: nat
+  by (simp add: bit_iff_odd div_exp_eq add.commute)
+lemma bridge_bit_and_div_power2:
+  "(m AND n) div (2::nat)^k = (m div (2::nat)^k) AND (n div (2::nat)^k)" for m n k :: nat
+  by (rule bit_eqI; simp add: bit_and_iff bridge_bit_div_power2)
+lemma bridge_bit_or_div_power2:
+  "(m OR n) div (2::nat)^k = (m div (2::nat)^k) OR (n div (2::nat)^k)" for m n k :: nat
+  by (rule bit_eqI; simp add: bit_or_iff bridge_bit_div_power2)
+"#
+    out := out.replace "lemma l0:" (bitwiseShift ++ "lemma l0:")
   if ["bridge_order","BridgeEQ","BridgeLT","BridgeGT","bridge_lex","bridge_nat_cmp"].any (out.contains ·) then
     let ordering := r#"datatype bridge_order = BridgeLT | BridgeEQ | BridgeGT
 definition bridge_nat_cmp :: "nat \<Rightarrow> nat \<Rightarrow> bridge_order" where
