@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { explicitNoTheoremCoverage, manifestRecoveryAccounting, manifestSourceAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
+import { explicitNoTheoremCoverage, manifestRecoveryAccounting, manifestRecoveryLimits, manifestSourceAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
 
 test('timeout bisection preserves original global line ids and isolates a slow declaration', async () => {
   const calls = []
@@ -35,6 +35,27 @@ test('a successful initial retry keeps whole manifest indices and does not inven
   })
   assert.equal(result.attempts, 1)
   assert.deepEqual(result.outcomes, [{ lines: [12, 90], status: 'ok', value: [12, 90] }])
+})
+
+test('large WP manifests receive a bounded structural recovery budget', () => {
+  const workload = { lineCount: 73, platform: 'linux',
+    source: 'import Std.WP\n' + Array.from({ length: 12 }, () => 'vcgen; spec').join('\n') }
+  const limits = manifestRecoveryLimits(workload)
+  assert.equal(limits.maxAttempts, 25)
+  assert.equal(limits.maxDurationMs, 657_000)
+  assert.equal(limits.perAttemptTimeoutMs, 90_000)
+  assert.ok(limits.maxAttempts < 73)
+  assert.ok(limits.maxDurationMs <= 720_000)
+})
+
+test('ordinary or small manifests retain the existing recovery budget', () => {
+  assert.deepEqual(manifestRecoveryLimits({ lineCount: 73, source: 'import Std.WP\nvcgen', platform: 'linux' }), {
+    maxAttempts: 9, maxDurationMs: 180_000, perAttemptTimeoutMs: 45_000
+  })
+  assert.deepEqual(manifestRecoveryLimits({ lineCount: 12,
+    source: 'import Std.WP\n' + Array(12).fill('vcgen; spec').join('\n'), platform: 'win32' }), {
+    maxAttempts: 9, maxDurationMs: 180_000, perAttemptTimeoutMs: 300_000
+  })
 })
 
 test('accounting rejects duplicate or missing line credit', () => {

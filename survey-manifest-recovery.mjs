@@ -53,6 +53,26 @@ export async function recoverTimedOutManifest(lines, runAttempt, {
   return { attempts, outcomes }
 }
 
+// Give large manifests that visibly contain many WP proof steps a larger,
+// still finite recovery window. This is based only on source structure, so it
+// applies equally to any fixture with the same workload shape.
+export function manifestRecoveryLimits({ lineCount, source, platform = process.platform }) {
+  if (!Number.isSafeInteger(lineCount) || lineCount < 0 || typeof source !== 'string')
+    throw new RangeError('invalid manifest recovery workload')
+  const defaultAttemptTimeoutMs = platform === 'win32' ? 300_000 : 45_000
+  const wpSteps = source.match(/\b(?:vcgen|spec)\b/g)?.length ?? 0
+  const hasWpImport = /\bimport\s+Std\.WP\b/.test(source)
+  if (lineCount < 32 || !hasWpImport || wpSteps < 8) {
+    return { maxAttempts: 9, maxDurationMs: 180_000,
+      perAttemptTimeoutMs: defaultAttemptTimeoutMs }
+  }
+  return {
+    maxAttempts: Math.min(25, Math.max(13, 9 + Math.ceil(lineCount / 4))),
+    maxDurationMs: Math.min(720_000, Math.max(360_000, lineCount * 9_000)),
+    perAttemptTimeoutMs: 90_000
+  }
+}
+
 export function manifestRecoveryAccounting(lines, outcomes) {
   const expected = [...lines].sort((a, b) => a - b)
   const seen = outcomes.flatMap(outcome => outcome.lines).sort((a, b) => a - b)
