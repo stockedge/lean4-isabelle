@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, copyFileSync, existsSync, mkdtempSync } from 'node:fs'
-import { resolve, join, dirname } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, rmSync, copyFileSync, renameSync, existsSync, mkdtempSync, readdirSync, statSync } from 'node:fs'
+import { resolve, join, dirname, relative } from 'node:path'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -120,12 +120,100 @@ function makeWorkspace(inventory, upstream) {
   return { workspace, upstream }
 }
 
-function copySurveyOutput(workspace, destination) {
-  const source = join(workspace, 'build', 'survey')
-  if (existsSync(source)) cpSync(source, join(destination, 'survey'), { recursive: true, force: true })
+export function focusedTimeoutMs(value = 75) {
+  const minutes = Number(value)
+  if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > 300)
+    throw new RangeError('focused timeout must be between 1 and 300 minutes')
+  return minutes * 60_000
 }
 
-export function runFocused({ fixtureInput, repo = here, upstream = join(repo, 'upstream') }) {
+export function copySurveyOutput(workspace, destination, copied = new Map(), force = false) {
+  const source = join(workspace, 'build', 'survey')
+  if (!existsSync(source)) return copied
+  const target = join(destination, 'survey')
+  mkdirSync(target, { recursive: true })
+  function visit(directory) {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name)
+      if (entry.isDirectory()) { visit(path); continue }
+      if (!entry.isFile()) continue
+      let stat
+      try { stat = statSync(path) }
+      catch (error) { if (error.code === 'ENOENT') continue; throw error }
+      const stamp = `${stat.size}:${stat.mtimeMs}`
+      if (!force && copied.get(path) === stamp) continue
+      const destinationPath = join(target, relative(source, path))
+      mkdirSync(dirname(destinationPath), { recursive: true })
+      const temporaryPath = `${destinationPath}.tmp`
+      try {
+        copyFileSync(path, temporaryPath)
+        renameSync(temporaryPath, destinationPath)
+        const after = statSync(path)
+        if (after.size === stat.size && after.mtimeMs === stat.mtimeMs)
+          copied.set(path, `${after.size}:${after.mtimeMs}`)
+        else copied.delete(path)
+      } catch (error) {
+        rmSync(temporaryPath, { force: true })
+        if (error.code === 'ENOENT') continue
+        throw error
+      }
+    }
+  }
+  visit(source)
+  return copied
+}
+
+export function runSurveyAndPersist(command, args, cwd, env, timeoutMs, workspace, artifactDir, syncIntervalMs = 5000, readyMarker = null) {
+  return new Promise(resolvePromise => {
+    const logPath = join(artifactDir, 'runner.log')
+    const copied = new Map()
+    let timedOut = false
+    let spawnError
+    let settled = false
+    let forceKill
+    let timeout
+    let syncInterval
+    let readyOutput = ''
+    const startTimeout = () => {
+      if (timeout) return
+      timeout = setTimeout(() => {
+        timedOut = true
+        child.kill('SIGTERM')
+        forceKill = setTimeout(() => child.kill('SIGKILL'), 10000)
+      }, timeoutMs)
+      timeout.unref?.()
+    }
+    const finish = (status, signal) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      clearTimeout(forceKill)
+      if (syncInterval) clearInterval(syncInterval)
+      copySurveyOutput(workspace, artifactDir, copied, true)
+      resolvePromise({ status: timedOut ? null : status, signal,
+        error: timedOut ? { code: 'ETIMEDOUT', message: 'focused survey timed out' } : spawnError })
+    }
+    writeFileSync(logPath, '')
+    copySurveyOutput(workspace, artifactDir, copied)
+    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    child.stdout.on('data', chunk => {
+      appendFileSync(logPath, chunk)
+      if (readyMarker && !timeout) {
+        readyOutput += chunk.toString()
+        if (readyOutput.includes(readyMarker)) startTimeout()
+      }
+    })
+    child.stderr.on('data', chunk => appendFileSync(logPath, chunk))
+    child.once('error', error => { spawnError = error; finish(null, null) })
+    child.once('close', finish)
+    syncInterval = setInterval(() => copySurveyOutput(workspace, artifactDir, copied), syncIntervalMs)
+    if (!readyMarker) startTimeout()
+  })
+}
+
+export async function runFocused({ fixtureInput, repo = here, upstream = join(repo, 'upstream'), timeoutMinutes = process.env.FOCUSED_TIMEOUT_MINUTES ?? 75 }) {
+  const limitMs = focusedTimeoutMs(timeoutMinutes)
+  const timeoutMs = Math.max(1, limitMs - Math.min(60_000, Math.floor(limitMs * 0.05)))
   const outputRoot = join(repo, 'build', 'focused')
   rmSync(outputRoot, { recursive: true, force: true })
   mkdirSync(outputRoot, { recursive: true })
@@ -148,9 +236,8 @@ export function runFocused({ fixtureInput, repo = here, upstream = join(repo, 'u
     const isolated = makeWorkspace(fullInventory, upstream)
     let survey
     try {
-      survey = run(process.execPath, [join(isolated.workspace, 'survey.mjs'), upstream, item.path], isolated.workspace)
-      writeFileSync(join(artifactDir, 'runner.log'), (survey.stdout ?? '') + '\n' + (survey.stderr ?? '') + (survey.error ? `\n${survey.error.message}\n` : ''))
-      copySurveyOutput(isolated.workspace, artifactDir)
+      survey = await runSurveyAndPersist(process.execPath, [join(isolated.workspace, 'survey.mjs'), upstream, item.path],
+        isolated.workspace, process.env, timeoutMs, isolated.workspace, artifactDir)
       const resultsPath = join(artifactDir, 'survey', 'results.jsonl')
       const checked = existsSync(resultsPath)
         ? verifyFocusedResult(readFileSync(resultsPath, 'utf8'), item, artifactDir)
@@ -166,7 +253,7 @@ export function runFocused({ fixtureInput, repo = here, upstream = join(repo, 'u
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const result = runFocused({ fixtureInput: process.env.FOCUSED_FIXTURE_PATHS ?? '' })
+    const result = await runFocused({ fixtureInput: process.env.FOCUSED_FIXTURE_PATHS ?? '' })
     if (!result.ok) process.exitCode = 1
   } catch (error) {
     writeFailure(join(here, 'build', 'focused'), error.message)

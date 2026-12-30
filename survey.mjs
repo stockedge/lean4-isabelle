@@ -219,7 +219,9 @@ function isolate(s){
 // Keep specialized arithmetic campaigns on their existing binary partitions.
 const retries=[]
 const retryWidths=new Map()
-const defaultRetryWidth=process.env.SCOPE==='division'?1:20
+const retryTimeouts=new Map()
+const initialBatchWidth=process.env.SCOPE==='division'?1:20
+const defaultRetryWidth=20
 function queueLemmas(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
   const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
@@ -250,11 +252,13 @@ function check(group,adaptFile=null){
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
   writeFileSync(base+'/session'+(attempt++)+'.log',log)
   if(surveyBatchCompleted(p.status)){
+    if(adaptFile)retryTimeouts.delete(adaptFile)
     for(const s of group)record(s,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':'batch-checked')
     return
   }
   const failed=group.filter(s=>log.includes('/'+s.name+'.thy'))
   if(failed.length || group.length===1){
+    if(adaptFile)retryTimeouts.delete(adaptFile)
     for(const s of (failed.length?failed:group)){
       // Both Lake harnesses require rejection. Only count a specific HOL proof
       // failure at the false proposition, never timeouts or infrastructure errors.
@@ -278,8 +282,10 @@ function check(group,adaptFile=null){
     if(adaptFile && group.every(s=>s.r.file===adaptFile)){
       const previousWidth=retryWidths.get(adaptFile)??defaultRetryWidth
       const expectedWidth=retryWidths.get(adaptFile)??defaultRetryWidth
+      const consecutiveTimeouts=(retryTimeouts.get(adaptFile)??0)+1
+      retryTimeouts.set(adaptFile,consecutiveTimeouts)
       const nextWidth=group.length===expectedWidth
-        ? adaptSurveyBatchWidth(previousWidth,{timedOut:true,groupSize:group.length})
+        ? adaptSurveyBatchWidth(previousWidth,{timedOut:true,groupSize:group.length,consecutiveTimeouts})
         : previousWidth
       if(nextWidth<previousWidth){
         retryWidths.set(adaptFile,nextWidth)
@@ -300,7 +306,7 @@ for(const script of scripts){
     check([script])
     continue
   }
-  if(batch.length===defaultRetryWidth || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
+  if(batch.length===initialBatchWidth || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
     check(batch)
     batch=[]
   }

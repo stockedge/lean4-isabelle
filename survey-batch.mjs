@@ -1,9 +1,10 @@
-export function adaptSurveyBatchWidth(width, { timedOut, groupSize }) {
+export function adaptSurveyBatchWidth(width, { timedOut, groupSize, consecutiveTimeouts = 1 }) {
   if (!Number.isSafeInteger(width) || width < 1 ||
-      !Number.isSafeInteger(groupSize) || groupSize < 1) {
+      !Number.isSafeInteger(groupSize) || groupSize < 1 ||
+      !Number.isSafeInteger(consecutiveTimeouts) || consecutiveTimeouts < 1) {
     throw new RangeError('survey batch widths must be positive safe integers')
   }
-  if (!timedOut || width === 1 || groupSize === 1) return width
+  if (!timedOut || consecutiveTimeouts < 2 || width === 1 || groupSize === 1) return width
   return Math.max(1, Math.floor(width / 2))
 }
 
