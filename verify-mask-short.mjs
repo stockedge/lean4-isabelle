@@ -12,6 +12,7 @@ const helpers = source.slice(bodyStart, end)
 assert.match(helpers, /bit \(\(2::nat\)\^m - Suc 0\)/)
 assert.match(helpers, /One_nat_def\[symmetric\]/)
 assert.ok(helpers.includes('cases "n \\<le> i"'))
+assert.match(helpers, /have index_eq: "n \+ \(i - n\) = i"/)
 assert.match(helpers, /add_diff_inverse_nat/)
 
 const directory = 'build/mask-short'

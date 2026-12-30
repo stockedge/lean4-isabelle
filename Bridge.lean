@@ -5124,9 +5124,18 @@ proof (rule bit_eqI)
   assume possible: "possible_bit TYPE(nat) i"
   show "bit ((x AND ((2::nat)^m - Suc 0) * 2^n)) i \<longleftrightarrow>
       bit (((x div 2^n mod 2^m) * 2^n)) i"
-    using possible by (cases "n \<le> i"; simp add: bit_simps add_diff_inverse_nat
-      bridge_bit_exp_minus_one add.commute
-      flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
+  proof (cases "n \<le> i")
+    case True
+    have index_eq: "n + (i - n) = i" using True by arith
+    show ?thesis using possible True index_eq
+      by (simp add: bit_simps bridge_bit_exp_minus_one conj_commute
+        flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
+  next
+    case False
+    show ?thesis using possible False
+      by (simp add: bit_simps bridge_bit_exp_minus_one
+        flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
+  qed
 qed
 method_setup bridge_nat_mask = \<open>
   Scan.succeed (fn ctxt =>
