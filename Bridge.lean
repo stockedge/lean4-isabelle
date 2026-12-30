@@ -4,6 +4,38 @@ import Std.WP
 import Lean.AutoDecl
 open Lean
 
+def abstractCompleteTypeIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteType"⟩ => some i
+  | _ => none
+
+def abstractCompleteDictIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteDict"⟩ => some i
+  | _ => none
+
+def abstractCompletePairIndex? (type dictionary : Expr) : Option Nat := do
+  let i ← abstractCompleteTypeIndex? type
+  let j ← abstractCompleteDictIndex? dictionary
+  guard (i == j)
+  return i
+
+def abstractCompleteCCPOIndex? (type dictionary : Expr) : Option Nat := do
+  guard (dictionary.isAppOfArity ``Lean.Order.instCCPOOfCompleteLattice 2)
+  let args := dictionary.getAppArgs
+  let i ← abstractCompleteTypeIndex? type
+  guard (abstractCompleteTypeIndex? args[0]! == some i)
+  guard (abstractCompleteDictIndex? args[1]! == some i)
+  return i
+
+def abstractCompleteOrderIndex? (type dictionary : Expr) : Option Nat := do
+  guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
+  let args := dictionary.getAppArgs
+  let i ← abstractCompleteTypeIndex? type
+  guard (abstractCompleteTypeIndex? args[0]! == some i)
+  guard (abstractCompleteDictIndex? args[1]! == some i)
+  return i
+
 namespace Bridge.PointwiseLattice
 
 open Lean
@@ -237,38 +269,6 @@ def lower? (expression : Expr) : Option Expr := do
 
 end Bridge.PointwiseLattice
 
-def abstractCompleteTypeIndex? (e : Expr) : Option Nat :=
-  match e with
-  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteType"⟩ => some i
-  | _ => none
-
-def abstractCompleteDictIndex? (e : Expr) : Option Nat :=
-  match e with
-  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteDict"⟩ => some i
-  | _ => none
-
-def abstractCompletePairIndex? (type dictionary : Expr) : Option Nat := do
-  let i ← abstractCompleteTypeIndex? type
-  let j ← abstractCompleteDictIndex? dictionary
-  guard (i == j)
-  return i
-
-def abstractCompleteCCPOIndex? (type dictionary : Expr) : Option Nat := do
-  guard (dictionary.isAppOfArity ``Lean.Order.instCCPOOfCompleteLattice 2)
-  let args := dictionary.getAppArgs
-  let i ← abstractCompleteTypeIndex? type
-  guard (abstractCompleteTypeIndex? args[0]! == some i)
-  guard (abstractCompleteDictIndex? args[1]! == some i)
-  return i
-
-def abstractCompleteOrderIndex? (type dictionary : Expr) : Option Nat := do
-  guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
-  let args := dictionary.getAppArgs
-  let i ← abstractCompleteTypeIndex? type
-  guard (abstractCompleteTypeIndex? args[0]! == some i)
-  guard (abstractCompleteDictIndex? args[1]! == some i)
-  return i
-
 namespace Bridge
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
@@ -327,6 +327,8 @@ namespace PointwiseLattice
 partial def lowerRelation? (type dictionary left right : Expr) (levels : List Level) : Option Expr := do
   let type := type.consumeMData
   let dictionary := dictionary.consumeMData
+  if (abstractCompleteOrderIndex? type dictionary).isSome then
+    return mkAppN (mkConst ``Lean.Order.PartialOrder.rel levels) #[type, dictionary, left, right]
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instPartialOrderProp then
     return mkAppN (mkConst ``Lean.Order.PartialOrder.rel levels) #[type, dictionary, left, right]
   if let .forallE name domain codomain binderInfo := type.consumeMData then
@@ -1462,40 +1464,44 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   | _ =>
     let args := e.getAppArgs
     let fn := e.getAppFn.constName?.getD .anonymous
-    if fn == ``Lean.Order.bot && args.size == 2 &&
-        (abstractCompleteCCPOIndex? args[0]! args[1]!).isSome then
-      return "bot"
+    if fn == ``Lean.Order.bot && args.size == 2 then
+      if let some i := abstractCompleteCCPOIndex? args[0]! args[1]! then
+        return s!"(bot::'a{i}::complete_lattice)"
     if args.size >= 2 && (abstractCompletePairIndex? args[0]! args[1]!).isSome then
       let kind ← ty args[0]!
       if fn == ``Lean.Order.join && args.size == 4 then
         return s!"(sup {← emit args[2]! ctx} {← emit args[3]! ctx})"
       if fn == ``Lean.Order.meet && args.size == 4 then
         return s!"(inf {← emit args[2]! ctx} {← emit args[3]! ctx})"
-      if fn == ``Lean.Order.top && args.size == 2 then return "top"
+      if fn == ``Lean.Order.top && args.size == 2 then return s!"(top::{kind})"
       if fn == ``Lean.Order.CompleteLattice.ofProp && args.size == 3 then
         return s!"(if {← emit args[2]! ctx} then (top::{kind}) else (bot::{kind}))"
       if fn == ``Lean.Order.iSup && args.size == 4 then
         let index := s!"latticeIndex{ctx.length}"
+        let value := s!"latticeValue{ctx.length}"
         let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
         let f ← emit args[3]! ctx
         let set := match guard? with
-          | none => s!"range ({f})"
-          | some guard => "{x::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
-              ". " ++ guard ++ " \\<and> x = (" ++ f ++ " " ++ index ++ ") }"
+          | none => s!"(range ({f}))"
+          | some guard => "{" ++ value ++ "::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
+              ". " ++ guard ++ " \\<and> " ++ value ++ " = (" ++ f ++ " " ++ index ++ ") }"
         return s!"(Sup {set})"
       if fn == ``Lean.Order.iInf && args.size == 4 then
         let index := s!"latticeIndex{ctx.length}"
+        let value := s!"latticeValue{ctx.length}"
         let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
         let f ← emit args[3]! ctx
         let set := match guard? with
-          | none => s!"range ({f})"
-          | some guard => "{x::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
-              ". " ++ guard ++ " \\<and> x = (" ++ f ++ " " ++ index ++ ") }"
+          | none => s!"(range ({f}))"
+          | some guard => "{" ++ value ++ "::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
+              ". " ++ guard ++ " \\<and> " ++ value ++ " = (" ++ f ++ " " ++ index ++ ") }"
         return s!"(Inf {set})"
       if fn == ``Lean.Order.himp && args.size == 4 then
         let left ← emit args[2]! ctx
         let right ← emit args[3]! ctx
-        return "(Sup {x::" ++ kind ++ ". inf " ++ left ++ " x \\<le> " ++ right ++ "})"
+        let value := s!"latticeValue{ctx.length}"
+        return "(Sup {" ++ value ++ "::" ++ kind ++ ". inf " ++ left ++ " " ++ value ++
+          " \\<le> " ++ right ++ "})"
     if let .fvar ⟨.str (.num .anonymous i) "propParam"⟩ := e then return s!"x{i}"
     if let .app (.fvar ⟨.str (.num .anonymous i) "proofValue"⟩) _ := e then
       return s!"choice{i}"

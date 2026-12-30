@@ -98,6 +98,9 @@ theorem abstractCompleteLatticeRegression (x y : l) (Φ Ψ : Nat → l)
     (h : x ⊔ (⨆ i, Φ i) ⊑ y ⊓ (⨅ j, Ψ j)) : Φ 3 ⊑ Ψ 5 ∧ x ⊑ y := by
   grind
 
+theorem abstractPiOrderRegression (f g : Nat → l) (h : f ⊑ g) : f 0 ⊑ g 0 := by
+  exact h 0
+
 theorem abstractOfPropRegression (p q : Prop) (r : Nat → Prop) (x y : l) :
     (⌜True⌝ ⊓ x ⊔ (⨆ _ : Nat, ⊥) ⊔ ⌜False⌝ ⊓ y : l) = x ⊓ (⨅ _ : Nat, ⊤) ∧
       (⌜p⌝ ⊓ ⌜q⌝ ⊔ ⨆ i, ⌜r i⌝ : l) = ⌜(p ∧ q) ∨ ∃ i, r i⌝ := by
@@ -135,7 +138,10 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "complete_lattice"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Sup"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Inf"
+#assert_abstract_lattice_emits abstractPiOrderRegression "\\<le>"
 #assert_abstract_lattice_emits abstractOfPropRegression "if"
+#assert_abstract_lattice_emits abstractOfPropRegression "top::'a0::complete_lattice"
+#assert_abstract_lattice_emits abstractOfPropRegression "bot::'a0::complete_lattice"
 #assert_abstract_lattice_emits abstractHeytingRegression "image (inf a) S"
 #assert_abstract_lattice_emits singletonCompleteLatticeRegression "()"
 #assert_abstract_lattice_emits singletonCompleteLatticeOrderRegression "True"
