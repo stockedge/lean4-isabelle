@@ -8,6 +8,7 @@ import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
+import {hasLiteralStringPosGetCandidate} from './literal-string-pos-timeout.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
@@ -102,8 +103,10 @@ for (const [i,r] of candidates.entries()){
   const invocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
     input:resolve(input),output:resolve(output),manifest:resolve(manifest),base,
     lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake'})
+  const extendedLiteralLookupTimeout=hasLiteralStringPosGetCandidate(raw,lines)
+  const timeout=extendedLiteralLookupTimeout?300000:(process.platform==='win32'?300000:45000)
   const p=spawnSync(invocation.command,invocation.args,{cwd:invocation.cwd,
-    env:useLake?process.env:leanEnv,timeout:process.platform==='win32'?300000:45000,
+    env:useLake?process.env:leanEnv,timeout,
     maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
   const rawRejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
