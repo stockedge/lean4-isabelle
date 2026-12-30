@@ -3776,6 +3776,70 @@ next
   have small: "m-u < m" using pos mpos by arith
   show ?thesis using False that small by (simp add: bridge_signed_abs_nat)
 qed
+definition bridge_signed_nat :: "nat \<Rightarrow> nat \<Rightarrow> int" where
+  "bridge_signed_nat x m = (if 2*x < m then int x else int x - int m)"
+lemma bridge_signed_nat_inline:
+  "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
+  by (simp add: bridge_signed_nat_def)
+lemma bridge_signed_abs_midpoint:
+  assumes "m = 2*h" "0 < h" "x < m"
+  shows "(if 2*(if 2*x < m then x else m-x) < m
+      then int (if 2*x < m then x else m-x)
+      else int (if 2*x < m then x else m-x) - int m) =
+    (if x = h then (if 2*h < m then int h else int h - int m)
+      else int (if 2*x < m then x else m-x))"
+proof (cases "x < h")
+  case True
+  have low: "2*x < m" using assms(1) True by arith
+  have neq: "x \<noteq> h" using True by arith
+  show ?thesis using low neq by simp
+next
+  case False
+  show ?thesis
+  proof (cases "x = h")
+    case True
+    then show ?thesis using assms(1) by simp
+  next
+    case False
+    have high: "m < 2*x" using assms(1) False \<open>\<not> x < h\<close> by arith
+    have small: "2*(m-x) < m" using assms(1,3) False \<open>\<not> x < h\<close> by arith
+    show ?thesis using high small False by simp
+  qed
+qed
+lemma bridge_signed_abs_pow:
+  "bridge_signed_nat (nat (abs (bridge_signed_nat x (2^w))) mod (2^w)) (2^w) =
+    (if x = 2^(w - 1) mod (2^w)
+      then bridge_signed_nat (2^(w - 1) mod (2^w)) (2^w)
+      else int (nat (abs (bridge_signed_nat x (2^w)))))"
+    if "x < 2^w" for x w :: nat
+proof (cases w)
+  case 0
+  then show ?thesis using that by (simp add: bridge_signed_nat_def)
+next
+  case (Suc k)
+  let ?m = "(2::nat)^(Suc k)"
+  let ?h = "(2::nat)^k"
+  have m_eq: "?m = 2*?h" by (simp add: power_Suc mult.commute)
+  have hpos: "0 < ?h" by simp
+  have hlt: "?h < ?m" using m_eq hpos by arith
+  have bounded: "x < ?m" using that Suc by simp
+  have abs_nat: "nat (abs (bridge_signed_nat x ?m)) = (if 2*x < ?m then x else ?m-x)"
+    using bounded by (simp add: bridge_signed_nat_def bridge_signed_abs_nat)
+  have abs_bound: "nat (abs (bridge_signed_nat x ?m)) < ?m"
+  proof (cases "2*x < ?m")
+    case True
+    then show ?thesis using abs_nat bounded by simp
+  next
+    case False
+    have xpos: "0 < x" using False m_eq hpos by arith
+    have eq: "nat (abs (bridge_signed_nat x ?m)) = ?m-x" using abs_nat False by simp
+    show ?thesis using eq xpos by arith
+  qed
+  have midpoint: "2^(Suc k - 1) mod ?m = ?h" using hlt by simp
+  show ?thesis
+    using bridge_signed_abs_midpoint[of x ?h ?m] bounded m_eq hpos hlt abs_bound midpoint
+    by (simp add: bridge_signed_nat_def bridge_signed_abs_nat bridge_signed_abs_nat_mod)
+qed
 lemma bridge_bit_at:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
   by (simp add: bit_iff_odd odd_iff_mod_2_eq_one)
@@ -5070,7 +5134,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
-            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_abs_nat bridge_signed_abs_nat_mod; fail) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" &&
               (prop.splitOn "mod 2 = (1::nat)").length >= 3 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
@@ -5203,7 +5267,7 @@ lemma bridge_lexD:
   by (induction xs arbitrary: ys) (case_tac ys; auto split: if_splits)+
 "#
     out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
-  if out.contains "bridge_signed_abs_nat_mod" || out.contains "bridge_bit_at" ||
+  if out.contains "bridge_signed_abs_pow" || out.contains "bridge_signed_abs_nat_mod" || out.contains "bridge_bit_at" ||
       out.contains "bridge_pow_bit_top" || out.contains "bridge_msb_bit" ||
       out.contains "bridge_bit_last_iff" || out.contains "bridge_bit_reverse_index" then
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
