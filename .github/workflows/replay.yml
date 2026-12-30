@@ -112,7 +112,9 @@ jobs:
           diff -u sample/Survey1590.thy build/survey/Survey1590.thy
       - name: Check well-founded recursion and reject the three admitted proofs
         run: |
-          node survey.mjs upstream tests/elab/wfrec-nat.lean
+          status=0
+          node survey.mjs upstream tests/elab/wfrec-nat.lean || status=$?
+          test "$status" -eq 1
           node <<'JS'
           const r = JSON.parse(require("fs").readFileSync("build/survey/results.jsonl"))
           const eq = require("assert").deepStrictEqual
