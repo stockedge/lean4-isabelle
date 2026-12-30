@@ -4780,7 +4780,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
     let (sourceProof, _) := expandProofHelpers env n value 1024
-    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    -- Some translated declarations carry an extra conjunction for the
+    -- interpretation of an otherwise-untranslated type (currently `unit`).
+    -- The Lean proof term proves only the source proposition, so replaying it
+    -- directly would target the synthetic conjunction. Let the ordinary HOL
+    -- backend solve these wrapped statements instead of miscrediting them as
+    -- source-guided.
+    let translatedWithUnitCase := prop.contains "\\<and>" && prop.contains "(() ="
+    let rules? := if !original.isOk || counts || portable || native?.isSome || translatedWithUnitCase || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
