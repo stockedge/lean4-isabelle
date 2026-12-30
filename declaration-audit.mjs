@@ -60,6 +60,11 @@ export function codeLines(text) {
   })
 }
 
+export function exitLine(text) {
+  const index = codeLines(text).findIndex(line => /(?:^|\s)#exit\b/.test(line))
+  return index < 0 ? null : index + 1
+}
+
 export function regexCandidates(text) {
   return codeLines(text).flatMap((line, i) => {
     const match = line.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|local|unsafe)\s+)*(theorem|lemma|example)\b/)

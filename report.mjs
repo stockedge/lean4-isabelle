@@ -22,18 +22,38 @@ for(let i=0;i<shardCount;i++){
  const totals={}
  const shardFiles=[]
  for(const line of src.split(/\r?\n/).filter(line=>line.trim())){
-   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts}=JSON.parse(line)
+   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts,unreachable=[],unmapped=[]}=JSON.parse(line)
    const id=index.get(file)
    assert.notEqual(id,undefined,'unexpected input '+file)
    assert.equal(id%shardCount,i,file)
    shardFiles.push(file)
-   const candidates=expected[id].candidates
+   const expectedRow=expected[id]
+   const candidates=expectedRow.candidates
    assert.equal(candidates.length,possibleDeclarations,file)
    totals[status]=(totals[status]||0)+1
-   const passed=status==='batch-checked'||status==='partial-checked'
+   const passed=['batch-checked','partial-checked','unreachable-batch-checked','unreachable-partial-checked'].includes(status)
+   const candidateRows=candidates.map(([line,kind])=>({line,kind}))
+   const expectedUnreachable=expectedRow.exitLine
+     ? candidateRows.filter(row=>row.line>expectedRow.exitLine).map(row=>({line:row.line,kind:row.kind,reason:'after-#exit',exitLine:expectedRow.exitLine}))
+     : []
+   const unreachableKey=row=>`${row.line}:${row.kind}:${row.reason}:${row.exitLine}`
+   assert.deepEqual(unreachable.map(unreachableKey).sort(),expectedUnreachable.map(unreachableKey).sort(),file+' unreachable inventory')
+   if(status.startsWith('unreachable-'))assert.ok(unreachable.length>0,file)
+   for(const row of unreachable){
+     assert.equal(row.reason,'after-#exit',file)
+     assert.ok(Number.isSafeInteger(row.line)&&Number.isSafeInteger(row.exitLine)&&row.line>row.exitLine,file)
+     if(row.name&&status!=='exit-not-honored'){
+       assert.ok(!sources.some(([,name])=>name===row.name),file+' unreachable source was translated')
+       assert.ok(!mapping.some(item=>item.match(/^l\d+ (.+?) #\[/)?.[1]===row.name),file+' unreachable source was mapped')
+       assert.ok(!programs.some(item=>item==='PROGRAM '+row.name),file+' unreachable source was marked a program')
+       assert.ok(!rejected.some(item=>item.startsWith('REJECT ')&&item.split(/\s+/)[2]===row.name),file+' unreachable source was rejected')
+       assert.ok(!unmapped.some(item=>item==='UNMAPPED '+row.name),file+' Lean parsed a post-exit source')
+     }
+   }
    if(passed){
      assert.equal(theory,'Survey'+id,file)
-     assert.deepEqual(sources.map(([n])=>n).sort((a,b)=>a-b),candidates.map(([n])=>n),file)
+     const reachableRows=candidateRows.filter(candidate=>!unreachable.some(row=>row.line===candidate.line&&row.kind===candidate.kind))
+     assert.deepEqual(sources.map(([n])=>n).sort((a,b)=>a-b),reachableRows.map(({line})=>line).sort((a,b)=>a-b),file)
      assert.equal(missing.length,0,file)
      assert.ok(mapping.length>0,file)
      const original=readFileSync(base+'survey/'+theory+'.thy','utf8')
@@ -67,12 +87,16 @@ for(let i=0;i<shardCount;i++){
      }
      assert.equal(all.length,blocks.length,file)
      assert.deepEqual(mapping,checked,file)
-     assert.equal(status==='batch-checked',all.length===checked.length && rejected.length===0,file)
+     const complete=all.length===checked.length&&rejected.length===0
+     assert.equal(status==='batch-checked'||status==='unreachable-batch-checked',complete,file)
+     if(status==='unreachable-partial-checked')assert.ok(checked.length>0,file)
      const names=all.map((x,j)=>{
        const m=x.match(/^l(\d+) (.+) #\[.*\] (true|false)$/)
-       assert.ok(m && Number(m[1])===j,file)
+       const theoryId=blocks[j]?.match(/^lemma (l\d+):/m)?.[1]
+       assert.ok(m && `l${m[1]}`===theoryId,file)
        return m[2]
      })
+     assert.equal(new Set(all.map(x=>x.match(/^l(\d+) /)?.[1])).size,all.length,file+' duplicate lemma ids')
      for(const item of programs)names.push(item.slice('PROGRAM '.length))
      const remaining=new Set(sources.map(([,name])=>name))
      for(const name of names)assert.ok(remaining.delete(name),file+' '+name)
@@ -80,7 +104,7 @@ for(let i=0;i<shardCount;i++){
      for(const name of remaining)assert.ok(rejected.some(x=>x.startsWith('REJECT unsupported '+name+' ')||x.startsWith('REJECT axiom '+name+' ')),file)
    }
    const directed=mapping.filter(x=>x.endsWith(' true')).length
-   list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
+   list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,unreachableCount:unreachable.length,rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
  }
  assert.deepEqual(shardFiles.sort(),expected.filter((_,id)=>id%shardCount===i).map(x=>x.file).sort(),'incomplete shard '+i)
  assert.deepEqual(totals,JSON.parse(readFileSync(base+'survey/summary.json','utf8')))
