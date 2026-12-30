@@ -5494,21 +5494,66 @@ lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
   return out ++ "end\n"
 end Bridge
 
+private def runFrontendForRecovery (input : String) (opts : Options) (fileName : String) : IO (Option Environment × Bool) := do
+  let inputCtx := Parser.mkInputContext input fileName
+  let opts := Lean.internal.cmdlineSnapshots.setIfNotSet opts true
+  let opts := Elab.async.setIfNotSet opts true
+  let ctx := { inputCtx with }
+  let setup stx := do
+    return .ok {
+      imports := stx.imports
+      isModule := stx.isModule
+      mainModuleName := `ReplayInput
+      opts
+      trustLevel := 0
+      plugins := #[]
+    }
+  let snap ← Language.Lean.process setup none ctx
+  let snaps := Language.toSnapshotTree snap
+  let hasErrors ← snaps.runAndReport opts false {}
+  let some cmdState := Language.Lean.waitForFinalCmdState? snap
+    | return (none, true)
+  return (some cmdState.env, hasErrors)
+
 unsafe def main (args : List String) : IO Unit := do
-  let survey := args.head? == some "--survey"
+  let recovery := args.head? == some "--survey-recovery"
+  let survey := args.head? == some "--survey" || recovery
   let (file,dest,wanted) ← match args with
     | ["--survey",file,dest,manifest] => do
       let lines := (← IO.FS.readFile manifest).splitOn ","
       let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
       pure (file,dest,some ns.toArray)
+    | ["--survey-recovery",file,dest,manifest,_statusFile] => do
+      let lines := (← IO.FS.readFile manifest).splitOn ","
+      let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
+      pure (file,dest,some ns.toArray)
     | ["--survey",file,dest] | [file,dest] => pure (file,dest,none)
     | _ => throw (IO.userError "expected [--survey] INPUT.lean OUTPUT.thy [survey-lines]")
+  let statusFile ← if recovery then
+    match args with
+    | ["--survey-recovery",_,_,_,statusFile] => pure statusFile
+    | _ => throw (IO.userError "missing recovery status path")
+  else pure ""
   enableInitializersExecution
   initSearchPath (← findSysroot)
   -- The survey gives anonymous examples synthetic definition names. Avoid
   -- adding a defProp warning inside the fixture's #guard_msgs block.
-  let opts : Options := if wanted.isSome then ({} : Options).setBool `linter.defProp false else {}
-  let some env ← Elab.runFrontend (← IO.FS.readFile file) opts file `ReplayInput
-    | throw (IO.userError "Lean rejected input")
+  let opts : Options := if wanted.isSome && !recovery then ({} : Options).setBool `linter.defProp false else {}
+  let source ← IO.FS.readFile file
+  let env? ← if recovery then do
+    let (env?, hasErrors) ← runFrontendForRecovery source opts file
+    let status := Json.mkObj [
+      ("frontendHasErrors", toJson hasErrors),
+      ("environmentAvailable", toJson env?.isSome),
+      ("sourceBytes", toJson source.utf8ByteSize)
+    ]
+    IO.FS.writeFile statusFile (status.compress ++ "\n")
+    pure env?
+  else do
+    let some env ← Elab.runFrontend source opts file `ReplayInput
+      | throw (IO.userError "Lean rejected input")
+    pure (some env)
+  if recovery && env?.isNone then return
+  let some env := env? | throw (IO.userError "Lean rejected input header")
   let (result,_) ← (Bridge.render env survey wanted).toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result
