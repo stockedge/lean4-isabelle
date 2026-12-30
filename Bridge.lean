@@ -5205,7 +5205,7 @@ lemma bridge_lexD:
     out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
   if out.contains "bridge_signed_abs_nat_mod" || out.contains "bridge_bit_at" ||
       out.contains "bridge_pow_bit_top" || out.contains "bridge_msb_bit" ||
-      out.contains "bridge_bit_reverse_index" then
+      out.contains "bridge_bit_last_iff" || out.contains "bridge_bit_reverse_index" then
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
