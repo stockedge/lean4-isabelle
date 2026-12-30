@@ -3807,6 +3807,10 @@ next
   case (Suc k)
   then show ?thesis using that by (simp add: bridge_bit_top)
 qed
+lemma bridge_bit_last_iff:
+  "((x div 2^(w - 1)) mod 2 = 1) = (2^(w - 1) \<le> x)"
+    if "x < 2^w" for x w :: nat
+  using that by (simp only: bridge_bit_at bridge_pow_bit_top)
 lemma bridge_msb_bit:
   "2*x \<ge> 2^w \<longleftrightarrow> bit x (w - Suc 0)" if "x < 2^w" for x w :: nat
 proof (cases w)
@@ -5074,7 +5078,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             if prop.contains "2 *" then
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (" ++ standard ++ "))"
             else
-              "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_pow_bit_top; fail) | (" ++ standard ++ "))"
+              "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then

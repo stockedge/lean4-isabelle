@@ -7,7 +7,7 @@ const helpers = match[1]
 if (/\bomega\b/.test(helpers)) throw new Error('signed-bit helpers must use pinned HOL methods')
 for (const route of [
   'bridge_signed_abs_nat_mod', 'bridge_bit_at', 'bridge_pow_bit_top',
-  'bridge_msb_bit', 'bridge_bit_reverse_index'
+  'bridge_msb_bit', 'bridge_bit_last_iff', 'bridge_bit_reverse_index'
 ]) {
   if (!bridge.includes(route)) throw new Error(`missing generated route: ${route}`)
 }
@@ -21,7 +21,7 @@ const routeTactic = (route, fallback = common) => {
   return `${pieces[1].trim()}${fallback}${pieces[2]}`
 }
 const expectedTactics = new Map([
-  ['l140', routeTactic('bridge_bit_at bridge_pow_bit_top')],
+  ['l140', routeTactic('bridge_bit_last_iff')],
   ['l256', routeTactic('bridge_bit_at bridge_msb_bit')],
   ['l133', routeTactic('bridge_bit_reverse_index')],
   ['l583', routeTactic('bridge_signed_abs_nat_mod', 'auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where \'a=int], simp))?')]

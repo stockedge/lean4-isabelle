@@ -1,6 +1,6 @@
 (* Exact propositions from the pinned grind_bitvec2 survey output. *)
 lemma l140: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < 2 ^ x0 \<longrightarrow> (((x1 div (2 ^ (x0 - (1::nat)))) mod 2 = (1::nat)) = (((2::nat) ^ (x0 - (1::nat))) \<le> x1))))"
-  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_pow_bit_top; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
+  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 
 lemma l256: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < 2 ^ x0 \<longrightarrow> ((2 * x1 \<ge> (2 ^ x0::nat)) = ((x1 div (2 ^ (x0 - (1::nat)))) mod 2 = (1::nat)))))"
   by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
