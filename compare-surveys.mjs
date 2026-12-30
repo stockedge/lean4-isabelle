@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -100,6 +100,10 @@ function validateCheckedRecord(record, expected, shardDir) {
 function loadRun(root, expectedInventory, shardCount, { allowTestInventory = false } = {}) {
   const issues = []
   const shardDirs = new Map()
+  const foundShards = readdirSync(root).filter(name => /^survey-[0-9]+$/.test(name))
+    .map(name => Number(name.slice(7))).sort((a, b) => a - b)
+  if (JSON.stringify(foundShards) !== JSON.stringify([...Array(shardCount).keys()]))
+    issues.push(`survey shard directories: expected exactly ${shardCount} contiguous shards`)
   let inventory
   for (let shard = 0; shard < shardCount; shard++) {
     const dir = join(root, `survey-${shard}`)

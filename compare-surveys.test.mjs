@@ -176,6 +176,17 @@ test('sixteen shard comparisons reject a missing shard and mismatched shard summ
   assert.ok(result.right.issues.some(issue => issue.includes('survey-15: missing shard directory')))
 })
 
+test('comparison rejects extra shard directories outside the requested count', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run, { shards: 4 })
+  mkdirSync(join(run, 'survey-4'))
+  const result = compareSurveyRuns(run, run, { shards: 4, allowTestInventory: true })
+  assert.ok(result.left.issues.some(issue => issue.includes('expected exactly 4 contiguous shards')))
+})
+
 test('production comparisons require the pinned inventory', t => {
   const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
