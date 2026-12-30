@@ -5353,10 +5353,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "else f z = undefined" then
           if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
               prop.contains "then (top::" && prop.contains "else (bot::" then
-            "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
+            "  by (((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
               "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
-              "(auto intro: Sup_upper Sup_least simp: ac_simps; fail)) | " ++
-              "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
+              "(rule order.antisym; ((rule Sup_least; auto) | (rule Sup_upper; auto)); fail)) | " ++
+              "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
           else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
               prop.contains "Inf (range " then
             -- Use explicit generic complete-lattice bounds for the two image sets.
@@ -5394,10 +5394,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((rule allI | rule impI)+; auto intro: bridge_himp_top simp: ac_simps)"
         else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
             prop.contains "then (top::" && prop.contains "else (bot::" then
-          "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
+          "  by (((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
             "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
-            "(auto intro: Sup_upper Sup_least simp: ac_simps; fail)) | " ++
-            "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
+            "(rule order.antisym; ((rule Sup_least; auto) | (rule Sup_upper; auto)); fail)) | " ++
+            "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
             prop.contains " + (1::nat)" && prop.contains "\\<or> False" then
