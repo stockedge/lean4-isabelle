@@ -423,6 +423,9 @@ elab "#assert_state_m_run_reduced " target:ident : command => do
 #assert_state_m_run_reduced statePureTripleRegression
 #assert_state_m_run_reduced stateGetTripleRegression
 #assert_state_m_run_reduced stateSetTripleRegression
+#assert_state_m_run_reduced stateSetAliasTripleRegression
+#assert_state_m_run_reduced stateBranchTripleRegression
+#assert_state_m_run_reduced stateMatchTripleRegression
 #assert_state_m_run_reduced stateBindTripleRegression
 
 def RegressionOpaqueHeapProp : Type := Nat → Prop
