@@ -5,7 +5,7 @@
 Run it against downloaded full-survey artifacts:
 
 ```sh
-node negative-inventory.mjs ../upstream ../survey20 build/negative-inventory.json 52734356523
+node negative-inventory.mjs ../upstream ../survey20 ./negative-inventory.json 52734356523
 ```
 
 For [20-shard survey run 52734356523](https://github.com/stockedge/lean4-isabelle/actions/runs/52734356523), the audit found 2,460 declarations rejected by the bridge's kernel axiom check for `sorryAx`, across 2,530 files and 23,039 source candidates. The generated report records the run ID and a SHA-256 over the sorted JSONL artifacts. The source candidates stay in the full denominator. The negative inventory adds zero proof credit and makes a zero adjustment to coverage.
