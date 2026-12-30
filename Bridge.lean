@@ -517,6 +517,10 @@ def verifyTripleCandidateIff (env : Environment) (source lowered candidate tripl
       let valid := (Kernel.isDefEq env {} mappingType expected).toOption == some true
       pure valid
     | .error _ => pure false
+
+def selectedCandidateMappingAllowed (requiresIffEvidence : Bool) (verifiedCandidates : Array Expr)
+    (candidate : Expr) : Bool :=
+  !requiresIffEvidence || verifiedCandidates.contains candidate
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
 def timeScales : List (Name × Nat) :=
@@ -6063,12 +6067,18 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         original := direct
         translationType := candidate
         break
+    let selectedMappingVerified :=
+      selectedCandidateMappingAllowed tripleMappingVerified verifiedCandidates translationType
     let mut ordinary := match original with
       | .ok _ => original
-      | .error _ => translateType env ds translationType true
+      | .error _ =>
+        if needsWpReduction && !selectedMappingVerified then
+          .error "unverified selected WP candidate mapping"
+        else translateType env ds translationType true
     if let .error _ := ordinary then
       for candidate in candidates do
-        if tripleMappingVerified && !verifiedCandidates.contains candidate then continue
+        if !selectedCandidateMappingAllowed tripleMappingVerified verifiedCandidates candidate then
+          continue
         let relaxed := translateType env ds candidate true
         if let .ok _ := relaxed then
           ordinary := relaxed
@@ -6086,29 +6096,48 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               else pure none
           catch _ => pure none
         if let some (some fallback) := fallback? then
+          let fallbackMappingVerified ← if tripleMappingVerified then
+              match tripleLowering? with
+              | some (lowered, tripleIff) => do
+                  let eqProof? ← if (Kernel.isDefEq env {} lowered fallback).toOption == some true then
+                      attemptMetaBounded 3000 (Meta.mkEqRefl lowered)
+                    else pure none
+                  match eqProof? with
+                  | some proof => verifyTripleCandidateIff env info.type lowered fallback tripleIff proof
+                  | none => pure false
+              | none => pure false
+            else pure true
           let direct := match deriv with
             | some (stmt, _) =>
               if tripleMappingVerified then
-                if baseMappingVerified then translateType env ds fallback
+                if fallbackMappingVerified then translateType env ds fallback
                 else .error "unverified Triple fallback mapping"
               else .ok (stmt, #[])
             | none =>
-              if tripleMappingVerified && !baseMappingVerified then .error "unverified Triple fallback mapping"
+              if !fallbackMappingVerified then .error "unverified Triple fallback mapping"
               else translateType env ds fallback
-          let relaxed := match direct with
-            | .ok _ => direct
-            | .error _ => translateType env ds fallback true
+          let relaxed := if fallbackMappingVerified then
+              match direct with
+              | .ok _ => direct
+              | .error _ => translateType env ds fallback true
+            else direct
           if let .ok _ := relaxed then
             if let .error _ := original then original := direct
             ordinary := relaxed
             translationType := fallback
+            if fallbackMappingVerified then
+              verifiedCandidates := verifiedCandidates.push fallback
     let translated := match ordinary with
       | .ok _ => ordinary
       | .error _ =>
-        let tagInput := if needsWpReduction then translationType else sanitizedBaseType
-        match tagObligation? env tagInput with
-        | some obligation => translateType env ds obligation true
-        | none => ordinary
+        let tagMappingVerified :=
+          selectedCandidateMappingAllowed tripleMappingVerified verifiedCandidates translationType
+        if needsWpReduction && !tagMappingVerified then ordinary
+        else
+          let tagInput := if needsWpReduction then translationType else sanitizedBaseType
+          match tagObligation? env tagInput with
+          | some obligation => translateType env ds obligation true
+          | none => ordinary
     let stringPosGetChecks :=
       if info.type.getUsedConstants.contains ``String.Pos.get then
         (collectStringPosGets info.type).all fun get =>

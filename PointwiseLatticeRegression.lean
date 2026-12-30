@@ -274,6 +274,21 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 #assert_triple_iff_mapping statePureTripleRegression
 
 open Lean Elab Command Meta in
+elab "#assert_unverified_triple_retry_blocked" : command => do
+  let (unverifiedBlocked, verifiedAllowed, defeqOnlyAllowed) ← liftTermElabM do
+    let verified := mkConst ``True
+    let unverified := mkConst ``False
+    let unverifiedBlocked :=
+      !Bridge.selectedCandidateMappingAllowed true #[verified] unverified
+    let verifiedAllowed := Bridge.selectedCandidateMappingAllowed true #[verified] verified
+    let defeqOnlyAllowed := Bridge.selectedCandidateMappingAllowed false #[] unverified
+    pure (unverifiedBlocked, verifiedAllowed, defeqOnlyAllowed)
+  unless unverifiedBlocked && verifiedAllowed && defeqOnlyAllowed do
+    throwError "relaxed or tagged retry did not enforce checked Triple mapping"
+
+#assert_unverified_triple_retry_blocked
+
+open Lean Elab Command Meta in
 elab "#assert_state_m_wp_reduction " target:ident : command => do
   let constant ← getConstInfo target.getId
   let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
