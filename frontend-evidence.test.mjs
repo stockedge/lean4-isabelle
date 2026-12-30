@@ -56,6 +56,14 @@ test('eight-way partition isolates bitvec and balances every other candidate coh
     partitionFrontendEvidence(manifest).map(group => group.map(row => row.file)))
 })
 
+test('dynamic recovery manifests work without bitvec and with one currently failing file', () => {
+  const row = manifest.files.find(item => item.file !== 'tests/lean/grind/experiments/bitvec.lean')
+  const selected = { ...manifest, files: [row], baseline: { ...manifest.baseline, files: 1,
+    candidates: row.possibleDeclarations } }
+  const groups = partitionFrontendEvidence(selected, 1)
+  assert.deepEqual(groups.map(group => group.map(item => item.file)), [[row.file]])
+})
+
 test('report is bound to baseline run, parser audit digest, and exact zero-credit denominator', () => {
   const results = manifest.files.map(row => ({ file: row.file, baselineCandidateCount: row.possibleDeclarations,
     previouslyMappedSources: 0, matchedBaselineCandidates: 0,

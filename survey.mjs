@@ -17,10 +17,22 @@ import {isLargeArithmeticSingleton} from './survey-large-arithmetic.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
 const root = process.argv[2]
-const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
+const inventoryBytes=readFileSync('build/inventory.json')
+const inventory=JSON.parse(inventoryBytes.toString('utf8'))
+const {rows}=inventory
 const candidates=rows.filter(r=>r.candidates.length)
 const base=resolve('build/survey')
 mkdirSync(base,{recursive:true})
+const bridgeBytes=readFileSync('Bridge.lean')
+const shardCount=Number(process.env.SHARD_COUNT ?? 4)
+const shard=process.env.SHARD === undefined ? null : Number(process.env.SHARD)
+const shardLayout=process.env.SHARD_LAYOUT??'modulo'
+const runMetadata={schema:1,upstreamCommit:inventory.summary.commit,
+  sourceCommit:process.env.GITHUB_SHA??null,workflowRunId:process.env.GITHUB_RUN_ID??null,
+  workflowAttempt:process.env.GITHUB_RUN_ATTEMPT??null,
+  inventorySha256:createHash('sha256').update(inventoryBytes).digest('hex'),
+  bridgeSha256:createHash('sha256').update(bridgeBytes).digest('hex'),shard,shardCount,shardLayout}
+writeFileSync(base+'/run-metadata.json',JSON.stringify(runMetadata,null,2)+'\n')
 // Keep one frontend process per fixture. Only the translator is shared.
 // A full survey always rebuilds it from this checkout before processing inputs.
 let bridge=resolve('Bridge.lean')
@@ -38,24 +50,23 @@ if(!process.argv[3] || process.env.PRECOMPILE_BRIDGE==='1'){
 }
 const resultPath=base+'/results.jsonl'
 writeFileSync(resultPath,'')
+const sessionEvidencePath=base+'/session-evidence.jsonl'
+writeFileSync(sessionEvidencePath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
   appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
 }
-const shardCount=Number(process.env.SHARD_COUNT ?? 4)
-const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
-const shardLayout=process.env.SHARD_LAYOUT??'modulo'
 if(shardLayout!=='modulo' && shardLayout!==balancedSurveyLayout) throw Error('invalid survey layout')
-if(shardLayout===balancedSurveyLayout && (shard===undefined || shardCount!==balancedSurveyShardCount))
+if(shardLayout===balancedSurveyLayout && (shard===null || shardCount!==balancedSurveyShardCount))
   throw Error('balanced-v1 requires a shard and exactly 20 shards')
-if(shard!==undefined && (!Number.isSafeInteger(shardCount) || shardCount<1 ||
+if(shard!==null && (!Number.isSafeInteger(shardCount) || shardCount<1 ||
     !Number.isSafeInteger(shard) || shard<0 || shard>=shardCount)) throw Error("invalid survey partition")
-const shardAssignments=shard===undefined?undefined:surveyShardAssignments(candidates,shardCount,shardLayout)
+const shardAssignments=shard===null?undefined:surveyShardAssignments(candidates,shardCount,shardLayout)
 if(shardLayout===balancedSurveyLayout){
   writeFileSync(base+'/partition.json',JSON.stringify({layout:shardLayout,shardCount,shard})+'\n')
 } else rmSync(base+'/partition.json',{force:true})
-const belongsToShard=(r,i)=>shard===undefined||shardAssignments.get(r.file)===shard
+const belongsToShard=(r,i)=>shard===null||shardAssignments.get(r.file)===shard
 const selected=candidates.filter((r,i)=>belongsToShard(r,i) &&
   (!process.argv[3] || r.file.includes(process.argv[3])))
 const verifSelected=selected.filter(r=>usesVerifLakeProject(r.file))
@@ -392,15 +403,27 @@ function queueLemmas(s){
 }
 let attempt=0
 function check(group,adaptFile=null){
-  writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
+  const sessionId=attempt++
+  const rootText='session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n'
+  writeFileSync(base+'/ROOT',rootText)
+  const rootSnapshot=`session${sessionId}.root.json`
+  const rootSha256=createHash('sha256').update(rootText).digest('hex')
+  writeFileSync(base+'/'+rootSnapshot,JSON.stringify({sessionId,rootText,rootSha256})+'\n')
+  const theories=group.map(s=>({name:s.name,sha256:createHash('sha256').update(readFileSync(base+'/'+s.name+'.thy')).digest('hex')}))
   const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation || s.largeArithmetic))?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   if(process.env.SCOPE==='division')
     console.log('HOL',group.map(s=>s.name+' ('+s.map.length+')').join(', '),p.status,p.error?.code||'')
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
-  writeFileSync(base+'/session'+(attempt++)+'.log',log)
+  const logPath=`session${sessionId}.log`
+  writeFileSync(base+'/'+logPath,log)
+  const finished=p.status===0 && !p.error && /Finished LeanSurvey\s*\(/.test(log)
+  appendFileSync(sessionEvidencePath,JSON.stringify({sessionId,rootSnapshot,rootSha256,
+    theories,logPath,logSha256:createHash('sha256').update(log).digest('hex'),
+    exitCode:p.status,runnerError:p.error?.code??null,finished})+'\n')
   if(surveyBatchCompleted(p.status)){
+    if(!finished)throw Error('Isabelle returned success without a finished LeanSurvey log')
     if(adaptFile)retryTimeouts.delete(adaptFile)
     for(const s of group)record(s,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':'batch-checked')
     return

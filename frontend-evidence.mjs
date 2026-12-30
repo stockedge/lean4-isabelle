@@ -10,13 +10,19 @@ import { auditOracleGuards } from './parser-survey.mjs'
 export const FRONTEND_EVIDENCE_PIN = '6be762c4573d467cf3159beda61a8e74cc269a36'
 export const FRONTEND_EVIDENCE_SHARDS = 8
 
+function executionIdentity() {
+  return { sourceCommit: process.env.GITHUB_SHA ?? null,
+    workflowRunId: process.env.GITHUB_RUN_ID ?? null,
+    workflowAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null }
+}
+
 export function validateFrontendEvidenceManifest(manifest) {
   if (!manifest || manifest.schema !== 1 || manifest.upstreamCommit !== FRONTEND_EVIDENCE_PIN ||
       !manifest.baseline || !Array.isArray(manifest.files)) throw Error('invalid pinned frontend evidence manifest')
   const base = manifest.baseline
   if (!Number.isSafeInteger(base.runId) || base.runId <= 0 || !Number.isSafeInteger(base.attempt) || base.attempt <= 0 ||
-      !/^[0-9a-f]{64}$/.test(base.inventorySha256) || !Number.isSafeInteger(base.files) || base.files < 1 ||
-      !Number.isSafeInteger(base.candidates) || base.candidates < 1 || manifest.files.length !== base.files)
+      !/^[0-9a-f]{64}$/.test(base.inventorySha256) || !Number.isSafeInteger(base.files) || base.files < 0 ||
+      !Number.isSafeInteger(base.candidates) || base.candidates < 0 || manifest.files.length !== base.files)
     throw Error('invalid pinned baseline metadata')
   const seenFiles = new Set(), seenCandidates = new Set()
   let candidates = 0
@@ -56,20 +62,23 @@ export function matchBaselineCandidates(baseline, parserRow) {
 
 export function partitionFrontendEvidence(manifest, shardCount = FRONTEND_EVIDENCE_SHARDS) {
   validateFrontendEvidenceManifest(manifest)
-  if (!Number.isSafeInteger(shardCount) || shardCount < 2 || shardCount > 32)
-    throw Error('frontend evidence shard count must be between 2 and 32')
+  if (!Number.isSafeInteger(shardCount) || shardCount < 1 || shardCount > 32)
+    throw Error('frontend evidence shard count must be between 1 and 32')
   const isolatedFile = 'tests/lean/grind/experiments/bitvec.lean'
   const isolated = manifest.files.filter(row => row.file === isolatedFile)
-  if (isolated.length !== 1) throw Error('pinned large bitvec fixture is missing or duplicated')
+  if (isolated.length > 1) throw Error('pinned large bitvec fixture is duplicated')
   const groups = Array.from({ length: shardCount }, () => [])
   const loads = Array(shardCount).fill(0)
-  groups[0].push(isolated[0])
-  loads[0] = isolated[0].possibleDeclarations
+  const start = isolated.length ? 1 : 0
+  if (isolated.length) {
+    groups[0].push(isolated[0])
+    loads[0] = isolated[0].possibleDeclarations
+  }
   const rest = manifest.files.filter(row => row.file !== isolatedFile)
     .sort((a, b) => b.possibleDeclarations - a.possibleDeclarations || a.file.localeCompare(b.file))
   for (const row of rest) {
-    let target = 1
-    for (let i = 2; i < shardCount; i++) if (loads[i] < loads[target]) target = i
+    let target = start
+    for (let i = start + 1; i < shardCount; i++) if (loads[i] < loads[target]) target = i
     groups[target].push(row)
     loads[target] += row.possibleDeclarations
   }
@@ -204,6 +213,7 @@ export function runFrontendEvidence({ upstreamRoot, manifest, outDir, lean = 'le
   const saveProgress = () => {
     const report = { schema: 1, upstreamCommit: parser.commit, leanVersion: parser.leanVersion,
       parserAuditSha256, bridgeSha256: results[0]?.bridgeSha256 ?? null,
+      execution: executionIdentity(),
       baseline: runManifest.baseline, scope: { shard: shardIndex, shardCount, files },
       totals: totals(results, runManifest), results }
     writeFileSync(join(out, 'progress.json'), JSON.stringify(report, null, 2) + '\n')
@@ -235,6 +245,7 @@ export function runFrontendEvidence({ upstreamRoot, manifest, outDir, lean = 'le
   }
   const report = { schema: 1, upstreamCommit: parser.commit, leanVersion: parser.leanVersion,
     parserAuditSha256, bridgeSha256: results[0]?.bridgeSha256 ?? null,
+    execution: executionIdentity(),
     baseline: runManifest.baseline, scope: { shard: shardIndex, shardCount, files },
     totals: totals(results, runManifest), results }
   validateFrontendEvidenceReport(report, runManifest, { artifactRoot: join(out, 'recovery') })
@@ -273,10 +284,13 @@ export function aggregateFrontendEvidenceReports({ manifest, shards, shardCount 
     if (report.upstreamCommit !== first.upstreamCommit || report.leanVersion !== first.leanVersion ||
         report.bridgeSha256 !== first.bridgeSha256 || report.baseline.runId !== manifest.baseline.runId ||
         report.baseline.attempt !== manifest.baseline.attempt ||
-        report.baseline.inventorySha256 !== manifest.baseline.inventorySha256)
+        report.baseline.inventorySha256 !== manifest.baseline.inventorySha256 ||
+        report.execution?.sourceCommit !== first.execution?.sourceCommit ||
+        report.execution?.workflowRunId !== first.execution?.workflowRunId)
       throw Error('frontend evidence shards came from different compiler, bridge, or baseline runs')
     shardRows.push({ shard: index, parserAuditSha256: report.parserAuditSha256,
-      files: report.results.length, verifiedDeclarations: report.totals.verifiedDeclarations })
+      files: report.results.length, verifiedDeclarations: report.totals.verifiedDeclarations,
+      workflowAttempt: report.execution?.workflowAttempt ?? null })
     for (const row of report.results) results.push({ ...row, shard: index,
       artifactDirectory: `frontend-evidence-shard-${index}/recovery/${row.artifactDirectory}` })
   }
@@ -288,6 +302,8 @@ export function aggregateFrontendEvidenceReports({ manifest, shards, shardCount 
     `${row.shard}:${row.parserAuditSha256}`).join('\n')).digest('hex')
   const report = { schema: 1, upstreamCommit: first.upstreamCommit, leanVersion: first.leanVersion,
     parserAuditSha256, bridgeSha256: first.bridgeSha256, baseline: manifest.baseline,
+    execution: first.execution ? { ...first.execution,
+      shardAttempts: shardRows.map(row => ({ shard: row.shard, attempt: row.workflowAttempt })) } : null,
     scope: { shardCount, shards: shardRows }, totals: totals(results, manifest), results }
   if (report.totals.baselineFiles !== manifest.baseline.files ||
       report.totals.baselineCandidates !== manifest.baseline.candidates || report.totals.fullFilesChecked !== 0 ||
