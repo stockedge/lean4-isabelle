@@ -4810,9 +4810,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         let rules := if prop.contains "(gcd " then
             rules.map (fun r => if r == "rule refl | simp" then "rule refl | simp add: gcd_non_0_nat" else r)
           else rules
-        let prefix := if translatedWithUnitCase then "  apply (rule conjI)\n" else ""
-        let suffix := if translatedWithUnitCase then "  apply (simp)\n" else ""
-        prefix ++ String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ suffix ++ "  done"
+        let proofPrefix := if translatedWithUnitCase then "  apply (rule conjI)\n" else ""
+        let proofSuffix := if translatedWithUnitCase then "  apply (simp)\n" else ""
+        proofPrefix ++ String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ proofSuffix ++ "  done"
       | none =>
         if let some script := relProof then script
         else if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
