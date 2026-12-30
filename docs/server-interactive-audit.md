@@ -15,7 +15,7 @@ The 20-shard survey recorded all four fixtures as resource errors, with 29 possi
 | `cancellation_par.lean` | 9 | 26, 32, 36, 47, 53, 57, 68, 74, 78 |
 | `cancellation_try_plain.lean` | 2 | 38, 44 |
 
-A local exact-harness run with a 60 second per-file limit matched three snapshots. `cancellation.lean` exceeded that limit, so its result remains `resource-error`; this does not change the survey record or grant proof credit. The other three matches are also behavior-check evidence only.
+A local run with a 60 second per-file limit matched three snapshots and timed out on `cancellation.lean`. Re-running with a 300 second per-file limit matched all four snapshots (4/4). The shorter run's timeout is retained as a resource-error observation; the successful full run confirms the expected cancellation behavior. Neither result changes the survey record or grants proof credit.
 
 ## Reproduce
 
@@ -23,7 +23,7 @@ From this repository root, with the pinned upstream checkout at `../upstream` an
 
 ```powershell
 $env:LEAN_EXE = (elan which lean)
-node server-interactive-audit.mjs ..\upstream ..\survey20 .\server-interactive-audit.json 60000
+node server-interactive-audit.mjs ..\upstream ..\survey20 .\server-interactive-audit.json 300000
 ```
 
 The command writes a report even when one fixture fails. It exits nonzero for a runner timeout/error, nonzero runner exit, snapshot mismatch, or when the prior survey does not show all four resource errors. Increase the final timeout argument for a slower host; a timeout is recorded as an error and never as a snapshot match. The report contains captured output and each fixture's prior survey status, missing source lines, and proof credit (always zero).
