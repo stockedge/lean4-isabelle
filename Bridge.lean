@@ -5037,7 +5037,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             while bound * bound < maxNumeral info.type do
               bound := bound + 1
             let k := toString bound
-            "  by (((rule allI | rule impI)+; have bounds: \"(-" ++ k ++ "::int) \<le> x0\" \"x0 \<le> (" ++ k ++ "::int)\" \"(-" ++ k ++ "::int) \<le> x1\" \"x1 \<le> (" ++ k ++ "::int)\" by linarith; interval_cases x0; interval_cases x1; presburger; fail) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; subgoal_tac \"(-" ++ k ++ "::int) \\<le> x0\" \"x0 \\<le> (" ++ k ++ "::int)\" \"(-" ++ k ++ "::int) \\<le> x1\" \"x1 \\<le> (" ++ k ++ "::int)\"; linarith; interval_cases x0; interval_cases x1; presburger; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
