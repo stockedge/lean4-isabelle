@@ -32,7 +32,9 @@ test('keeps guarded expected-error examples as diagnostic cases instead of proof
   assert.deepEqual(guardedDiagnosticCases('example : True := True.intro\n', [[1, 'example']]), [])
   const mixed = '/--\nerror: Invalid field `every`\n-/\n#guard_msgs in\nexample := x.every\n#guard_msgs in example := x.all\n'
   assert.deepEqual(guardedDiagnosticCases(mixed, [[5, 'example'], [6, 'example']]), [
-    { line: 5, kind: 'example', guardedBy: 4, outcome: 'expected-error', expectedError: 'Invalid field `every`' }
+    { line: 5, kind: 'example', guardedBy: 4, outcome: 'expected-error', expectedError: 'Invalid field `every`' },
+    { line: 6, kind: 'example', guardedBy: 6, outcome: 'guarded-unverified',
+      guardMode: '#guard_msgs in example := x.all' }
   ])
 })
 
@@ -72,6 +74,27 @@ test('keeps drop-error declarations explicitly unverified and does not infer suc
   ].join('\n')
   assert.deepEqual(guardedDiagnosticCases(source, [[4, 'example']]), [{ line: 4, kind: 'example',
     guardedBy: 2, outcome: 'guarded-unverified', guardMode: '#guard_msgs (drop error, trace) in' }])
+})
+
+test('plain guard wrappers mark only their immediate declaration as unverified', () => {
+  const source = [
+    '#guard_msgs in',
+    'example : True := by trivial',
+    '',
+    '#guard_msgs in #check Nat',
+    'theorem afterOtherCommand : True := True.intro',
+    '',
+    '-- #guard_msgs in',
+    'theorem afterComment : True := True.intro',
+    '',
+    '/-- info: expected diagnostic from the wrapped command -/',
+    '#guard_msgs in',
+    'example : True := by trivial'
+  ].join('\n')
+  assert.deepEqual(guardedDiagnosticCases(source, [[2, 'example'], [5, 'theorem'], [8, 'theorem'], [12, 'example']]), [
+    { line: 2, kind: 'example', guardedBy: 1, outcome: 'guarded-unverified', guardMode: '#guard_msgs in' },
+    { line: 12, kind: 'example', guardedBy: 11, outcome: 'guarded-unverified', guardMode: '#guard_msgs in' }
+  ])
 })
 
 test('records only same-line ext_iff declarations as generated attribute companions', () => {
