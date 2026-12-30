@@ -198,13 +198,13 @@ gh run download 52568695458 -D previous-lists
 node list-report.mjs current-lists previous-lists
 ```
 
-### Measured baseline
+### Historical four-shard baseline
 
-[Survey run 52573609487](https://github.com/stockedge/lean4-isabelle/actions/runs/52573609487) at 37fe1b3 failed the full coverage gate. Of 2,530 candidate files, 543 passed file-level replay and 344 had a checked subset. Of 7,449 checked propositions, 1,080 used proof-guided scripts and 6,369 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
+[Survey run 52573609487](https://github.com/stockedge/lean4-isabelle/actions/runs/52573609487), launched from commit [`37fe1b3`](https://github.com/stockedge/lean4-isabelle/commit/37fe1b3bab8792538f3530755f23eca9034113a2), failed the full coverage gate. Of 2,530 candidate files, 543 passed file-level replay and 344 had a checked subset. Of 7,449 checked propositions, 1,080 used proof-guided scripts and 6,369 were independently reproved. Partial files do not count as passing. Two Lake negative cases produced the expected HOL rejection and contribute no positive proofs.
 
 Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52547646513), the net change was nine more fully checked files and 108 more checked propositions. Unconfirmed files rose from 204 to 218.
 
-This run predates the Fin recursor changes. [File-level results](coverage.json) include remaining failures and unconfirmed cases. The report checks shard inventories, source mappings, summary totals and exact partition contents. The flag below also requires the dependency check for every translated theorem and its associated range obligations. It checks the generated scripts, relying on the recorded Isabelle build outcomes for proof success. To reproduce the report, run
+This run predates the Fin recursor changes. Its [historical file-level results](https://github.com/stockedge/lean4-isabelle/blob/37fe1b3bab8792538f3530755f23eca9034113a2/coverage.json) include remaining failures and unconfirmed cases; the current [coverage.json](coverage.json) records the later 20-shard run. The report checks shard inventories, source mappings, summary totals and exact partition contents. The flag below also requires the dependency check for every translated theorem and its associated range obligations. It checks the generated scripts, relying on the recorded Isabelle build outcomes for proof success. To reproduce the historical report, run
 
 ```sh
 gh run download 52573609487 -D artifacts
