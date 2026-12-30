@@ -415,6 +415,19 @@ def fieldZeroChar (t law : Expr) : Bool := Id.run do
         (mkApp (mkConst ``instOfNatNat) (mkRawNatLit 0))
   return false
 
+-- Proof terms have at most one inhabitant. Preserve their proposition as a
+-- guard and represent the proof value by the singleton HOL type.
+def proofDomain (t : Expr) : Bool :=
+  t.isAppOfArity ``Not 1 || t.isAppOfArity ``Membership.mem 5 ||
+  match t with
+  | .fvar ⟨.str (.num .anonymous _) "propParam"⟩ => true
+  | _ => false
+
+def propParamIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "propParam"⟩ => some i
+  | _ => none
+
 partial def ty (e : Expr) : Except String String := do
   if let some i := abstractCompleteTypeIndex? e then
     return s!"'a{i}::complete_lattice"
@@ -436,6 +449,7 @@ partial def ty (e : Expr) : Except String String := do
   if let .fvar ⟨.str (.num .anonymous i) "datatype"⟩ := e then return s!"bridge_data{i}"
   if let .forallE _ a b _ := e then
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
+  if (propParamIndex? e).isSome then return "unit"
   if e.isConstOf ``Unit || e.isConstOf ``PUnit then return "unit"
   if e.isAppOfArity ``Id 1 then return ← ty e.appArg!
   if e.consumeMData == mkSort .zero then return "bool"
@@ -468,7 +482,10 @@ partial def carrier? (a : Expr) : Option (String × String) := do
   if let .forallE _ src dst _ := a then
     guard (!dst.hasLooseBVars && (a.hasFVar ||
       (a.find? fun t => t.isConstOf ``String || t.isConstOf ``Char).isSome))
-    let domain := fun e => carrier? e <|> ((ty e).toOption.map fun t => ("UNIV",t))
+    let domain := fun e =>
+      match propParamIndex? e with
+      | some i => some ("(if x" ++ toString i ++ " then UNIV else {})", "unit")
+      | none => carrier? e <|> ((ty e).toOption.map fun t => ("UNIV",t))
     let (d,s) ← domain src
     let (r,t) ← domain dst
     -- Canonical extensions make HOL function equality independent of values
@@ -720,14 +737,6 @@ partial def standardBEq (t p : Expr) : Bool := Id.run do
            (``USize,``instLinearOrderPackageUSize), (``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
            (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
              t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base))
-
--- These domains have at most one proof. Other dependent domains remain
--- unsupported unless represented by an explicit carrier or refinement.
-def proofDomain (t : Expr) : Bool :=
-  t.isAppOfArity ``Not 1 || t.isAppOfArity ``Membership.mem 5 ||
-  match t with
-  | .fvar ⟨.str (.num .anonymous _) "propParam"⟩ => true
-  | _ => false
 
 -- Closed-start polymorphic ranges. Check the computational dictionaries
 -- before using ordinal positions. Lawfulness and finiteness are proofs.
@@ -1321,11 +1330,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
             some (mkFVar ⟨.str (.num .anonymous 0) "finFiber"⟩)
           else none
         return ← emit erased (none :: ctx)
-    if a == mkSort .zero && (b.find? (·.isAppOf ``dite)).isSome then
+    if a.consumeMData == mkSort .zero then
       let i := ctx.length
       let tag := mkFVar ⟨.str (.num .anonymous i) "propParam"⟩
       let inner ← emit ((b.instantiate1 tag).liftLooseBVars 0 1) (none :: ctx)
       return s!"(\\<forall>x{i}::bool. {inner})"
+    if proofDomain a then
+      let premise ← emit a ctx
+      let body ← emit (b.instantiate1 (mkConst ``Unit.unit)) ctx
+      return s!"({premise} \\<longrightarrow> {body})"
     if let .forallE _ premise dst _ := a then
       if proofDomain premise && (dst.isAppOfArity ``List 1 || dst.isAppOfArity ``Fin 1) && !dst.hasLooseBVar 0 then
         -- A function from a proof has one value when the premise
@@ -1588,7 +1601,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let b := e.appArg!.liftLooseBVars 0 1
       let body := (mkApp b (mkBVar 0)).headBeta
       if proofDomain a then
-        return s!"({← emit a ctx} \\<and> {← emit body (none :: ctx)})"
+        return s!"({← emit a ctx} \\<and> {← emit body (some "()" :: ctx)})"
       let (t,g) ← domainGuard (fun v c => emit v c) a x ctx
       let out ← emit body (some x :: ctx)
       if let some test := g then return s!"(\\<exists>{x}::{t}. {test} \\<and> {out})"

@@ -95,6 +95,10 @@ section AbstractCompleteLattice
 theorem propositionIndexedISupRegression (P : Prop) (f : P → Prop) (h : P) (hf : f h) :
     (⨆ h : P, f h) := le_iSup f h hf
 
+theorem propositionEmptyFunctionRegression (P : Prop) (f g : P → Prop) (hn : ¬ P) : f = g := by
+  funext h
+  exact False.elim (hn h)
+
 variable {l : Type} [CompleteLattice l]
 
 theorem abstractCompleteLatticeRegression (x y : l) (Φ Ψ : Nat → l)
@@ -142,6 +146,8 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Sup"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Inf"
 #assert_abstract_lattice_emits propositionIndexedISupRegression "\\<exists>"
+#assert_abstract_lattice_emits propositionIndexedISupRegression "()"
+#assert_abstract_lattice_emits propositionEmptyFunctionRegression "if x0 then UNIV else {}"
 #assert_abstract_lattice_emits abstractPiOrderRegression "\\<le>"
 #assert_abstract_lattice_emits abstractOfPropRegression "if"
 #assert_abstract_lattice_emits abstractOfPropRegression "top::'a0::complete_lattice"
