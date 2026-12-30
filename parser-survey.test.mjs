@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { additiveCoverageGate, auditOracleGuards, classifyLineGroups, classifyNoNamedTheorems,
-  expectedLineCounts, prepareParserSurveyInput, validateSelectedSources } from './parser-survey.mjs'
+import { additiveCoverageGate, auditGuidedLetUnfolding, auditOracleGuards, classifyLineGroups, classifyNoNamedTheorems,
+  additionsForCohort, expectedLineCounts, prepareParserSurveyInput, validateSelectedSources } from './parser-survey.mjs'
 
 test('rewrites parser-located examples inside command wrappers and on the same line', () => {
   const source = '#guard_msgs in example : True := True.intro example : True := True.intro\n'
@@ -21,6 +21,12 @@ test('rewrites only selected examples and preserves an existing noncomputable mo
     { line: 1, column: 0, kind: 'example' }, { line: 2, column: exampleColumn, kind: 'example' }
   ], [2])
   assert.equal(output, 'example : True := True.intro\n#guard_msgs in noncomputable def SurveyExample1 : Nat := by exact 1\n')
+})
+
+test('preserves the partial modifier without adding an incompatible noncomputable modifier', () => {
+  const source = 'partial example : Nat := 1\n'
+  const output = prepareParserSurveyInput(source, [{ line: 1, column: 8, kind: 'example' }], [1])
+  assert.equal(output, 'partial def SurveyExample1 : Nat := 1\n')
 })
 
 test('rejects parser columns that do not point to an example command', () => {
@@ -57,6 +63,22 @@ end
     { expected: 1, guarded: [], missing: ['l0'], ok: false })
 })
 
+test('requires Let_def before guided disjunction steps while keeping the statement unchanged', () => {
+  const statement = 'lemma l15: "(let x0 = 1 in True ∨ 0 < x0)"'
+  const good = `theory T imports Main begin\n${statement}\n  unfolding Let_def\n  apply (rule disjI1)\n  apply (rule TrueI)\n  done\nend\n`
+  assert.deepEqual(auditGuidedLetUnfolding(good), { checked: ['l15'], missing: [], ok: true })
+  assert.deepEqual(auditGuidedLetUnfolding(good, { requireGuidedLet: true }),
+    { checked: ['l15'], missing: [], ok: true })
+  assert.equal(good.includes(statement), true)
+  const absent = good.replace('  unfolding Let_def\n', '')
+  assert.deepEqual(auditGuidedLetUnfolding(absent), { checked: [], missing: ['l15'], ok: false })
+  const late = good.replace('  unfolding Let_def\n', '').replace('  done\n', '  unfolding Let_def\n  done\n')
+  assert.deepEqual(auditGuidedLetUnfolding(late), { checked: [], missing: ['l15'], ok: false })
+  const absentFromExpectedFixture = 'theory T imports Main begin\nlemma l0: "True" by simp\nend\n'
+  assert.deepEqual(auditGuidedLetUnfolding(absentFromExpectedFixture, { requireGuidedLet: true }),
+    { checked: [], missing: ['no-guided-let-disjunction'], ok: false })
+})
+
 test('rejects empty inventories and any count below the expected additive total', () => {
   assert.equal(additiveCoverageGate({ additions: 0, verifiedAdditions: 0 }).ok, false)
   assert.equal(additiveCoverageGate({ additions: 4, verifiedAdditions: 3 }).ok, false)
@@ -85,4 +107,11 @@ test('requires exact selected source names with one disjoint map, reject, or pro
   assert.equal(validateSelectedSources({ expected, sources: [...sources, sources[0]], mapNames: ['a', 'a', 'b'] }).ok, false)
   assert.equal(validateSelectedSources({ expected, sources, mapNames: ['a'], rejectedNames: ['b'], unmappedNames: ['b'] }).ok, false)
   assert.equal(validateSelectedSources({ expected, sources, mapNames: ['a'], programNames: ['b', 'extra'] }).ok, false)
+})
+
+test('keeps the original candidate cohort separate from partial parser-error recoveries', () => {
+  const inventory = { additions: [{ id: 'ParserAdd0' }], partialAdditions: [{ id: 'ParserPartialAdd0' }] }
+  assert.deepEqual(additionsForCohort(inventory, 'baseline'), [{ id: 'ParserAdd0' }])
+  assert.deepEqual(additionsForCohort(inventory, 'partial'), [{ id: 'ParserPartialAdd0' }])
+  assert.throws(() => additionsForCohort(inventory, 'all'), /unsupported additive cohort/)
 })

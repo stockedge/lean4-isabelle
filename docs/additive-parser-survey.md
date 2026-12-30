@@ -14,6 +14,8 @@ node declaration-audit.mjs upstream --all --batch-size 750 --output build/declar
 node parser-inventory.mjs upstream build/inventory.json \
   build/declaration-audit/report.json build/parser-inventory
 node parser-survey.mjs upstream build/parser-inventory/additions.json
+node parser-survey.mjs upstream build/parser-inventory/additions.json \
+  --cohort partial --output-dir build/parser-survey-partial
 ```
 
 The parser audit reports parse failures and exits nonzero when they exist. The
@@ -30,10 +32,25 @@ For the pinned corpus artifact used to seed this implementation, the parser
 found 85 additional declaration locations in parse-clean, non-negative files.
 It left 689 files unresolved because the standalone parser lacked syntax or
 elaboration context, excluded 317 `tests/elab_fail/` fixtures, found 21 legacy
-line candidates absent from the parsed commands, and found no post-`#exit`
-candidates. The original parser audit had 4,663 parse-clean files and 752
+line candidates absent from the parsed commands, and classified 20 legacy
+candidates after `#exit` as unreachable. The original parser audit had 4,663 parse-clean files and 752
 parse-error files overall. These are inventory counts, not translation proof
 counts.
+
+The first baseline replay [run 52704977966](https://github.com/stockedge/lean4-isabelle/actions/runs/52704977966)
+verified 13 of the 85 parser-only locations with Isabelle oracle guards. The
+other 72 were rejected, program-valued, or unconfirmed. This remains partial
+coverage.
+
+The inventory also keeps a separate partial cohort for parser-error files. A
+file enters this cohort only when every recorded diagnostic is an `unknown tactic`
+error and the diagnostics are complete (not truncated). In the pinned
+artifact, that rule selected 68 files and 29 parser-only declaration locations
+from 425 parsed candidate nodes. Their original parse errors remain in
+`unresolved.jsonl`; `recovered-parse-errors.jsonl` records why their candidate
+locations may be attempted. These declarations run under distinct
+`ParserPartialAddN` theories and a separate Isabelle output directory. They do
+not change or replace the parse-clean 85-candidate baseline.
 
 Each candidate carries a parser line and column. Anonymous examples are
 renamed at that exact location, including examples inside command wrappers and
