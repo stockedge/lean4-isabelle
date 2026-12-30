@@ -2804,28 +2804,60 @@ def isProofDeclaration (env : Environment) (type : Expr) : Bool :=
   | .ok sort => (Kernel.isDefEq env {} sort (mkSort .zero)).toOption == some true
   | .error _ => false
 
+partial def ownedProofHelperName (owner candidate : Name) : Bool :=
+  match candidate with
+  | .str parent component =>
+    owner.isPrefixOf parent && component.startsWith "_proof_" &&
+      (parent == owner || ownedProofHelperName owner parent)
+  | _ => false
+
+def sourceProofBody? (env : Environment) (name : Name) (levels : List Level) : Option Expr := do
+  let some info := env.constants.map₂.find? name | none
+  guard (isProofDeclaration env info.type)
+  let (body, levelParams) ← match info with
+    | .defnInfo defn => if defn.safety == .safe then some (defn.value, defn.levelParams) else none
+    | .thmInfo theorem => some (theorem.value, theorem.levelParams)
+    | _ => none
+  return body.instantiateLevelParams levelParams levels
+
 -- Inline only safe proof definitions nested under the current source owner.
 -- This exposes Lean-generated `_proof_*` helpers without unfolding imported
 -- library declarations or unrelated user definitions. The fuel bounds every
 -- path; Isabelle still checks the resulting tactic against the original goal.
-partial def expandProofHelpers (env : Environment) (owner : Name) (e : Expr) (fuel : Nat) : Expr := Id.run do
-  if fuel == 0 then return e
+partial def expandProofHelpers (env : Environment) (owner : Name) (e : Expr) (fuel : Nat) : Expr × Nat := Id.run do
+  if fuel == 0 then return (e, 0)
+  let fuel := fuel - 1
   let fn := e.getAppFn
   if let some name := fn.constName? then
-    if name.toString.startsWith (owner.toString ++ ".") then
-      if let some (.defnInfo info) := env.constants.map₂.find? name then
-        if info.safety == .safe && isProofDeclaration env info.type then
-          let body := (mkAppN info.value e.getAppArgs).headBeta
-          if body != e then return expandProofHelpers env owner body (fuel - 1)
+    if ownedProofHelperName owner name then
+      if let some body := sourceProofBody? env name fn.constLevels! then
+        let expanded := (mkAppN body e.getAppArgs).headBeta
+        if expanded != e then return expandProofHelpers env owner expanded fuel
   match e with
-  | .app f a => return mkApp (expandProofHelpers env owner f (fuel - 1)) (expandProofHelpers env owner a (fuel - 1))
-  | .forallE n t b bi => return .forallE n (expandProofHelpers env owner t (fuel - 1)) (expandProofHelpers env owner b (fuel - 1)) bi
-  | .lam n t b bi => return .lam n (expandProofHelpers env owner t (fuel - 1)) (expandProofHelpers env owner b (fuel - 1)) bi
-  | .letE n t v b nondep => return .letE n (expandProofHelpers env owner t (fuel - 1))
-      (expandProofHelpers env owner v (fuel - 1)) (expandProofHelpers env owner b (fuel - 1)) nondep
-  | .mdata md b => return .mdata md (expandProofHelpers env owner b (fuel - 1))
-  | .proj n i b => return .proj n i (expandProofHelpers env owner b (fuel - 1))
-  | _ => return e
+  | .app f a =>
+    let (f, fuel) := expandProofHelpers env owner f fuel
+    let (a, fuel) := expandProofHelpers env owner a fuel
+    return (mkApp f a, fuel)
+  | .forallE n t b bi =>
+    let (t, fuel) := expandProofHelpers env owner t fuel
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.forallE n t b bi, fuel)
+  | .lam n t b bi =>
+    let (t, fuel) := expandProofHelpers env owner t fuel
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.lam n t b bi, fuel)
+  | .letE n t v b nondep =>
+    let (t, fuel) := expandProofHelpers env owner t fuel
+    let (v, fuel) := expandProofHelpers env owner v fuel
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.letE n t v b nondep, fuel)
+  | .mdata md b =>
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.mdata md b, fuel)
+  | .proj n i b =>
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.proj n i b, fuel)
+  | _ => return (e, fuel)
 
 -- An unparameterized data type with nullary constructors is in bijection
 -- with the initial segment of the naturals indexed by constructor order.
@@ -4743,7 +4775,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let sourceProof := expandProofHelpers env n value 64
+    let (sourceProof, _) := expandProofHelpers env n value 1024
     let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
