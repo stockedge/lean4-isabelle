@@ -5119,9 +5119,15 @@ lemma bridge_bit_or_div_power2:
   by (subst One_nat_def[symmetric]; subst mask_eq_exp_minus_1[symmetric]; simp add: bit_mask_iff)
 lemma bridge_nat_and_mask_slice:
   "(x AND ((2::nat)^m - Suc 0) * 2^n) = (x div 2^n mod 2^m) * 2^n" for x m n :: nat
-  by (rule bit_eqI; cases "n \<le> na"; simp add: bit_simps add_diff_inverse_nat
+proof (rule bit_eqI)
+  fix i
+  assume possible: "possible_bit TYPE(nat) i"
+  show "bit ((x AND ((2::nat)^m - Suc 0) * 2^n)) i \<longleftrightarrow>
+      bit (((x div 2^n mod 2^m) * 2^n)) i"
+    using possible by (cases "n \<le> i"; simp add: bit_simps add_diff_inverse_nat
       bridge_bit_exp_minus_one add.commute
       flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
+qed
 method_setup bridge_nat_mask = \<open>
   Scan.succeed (fn ctxt =>
     SIMPLE_METHOD' (fn i => fn st =>
