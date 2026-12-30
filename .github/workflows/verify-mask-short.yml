@@ -1,5 +1,8 @@
 name: Verify natural mask helper
-on: workflow_dispatch
+on:
+  push:
+    branches: [verify-mask-short]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
