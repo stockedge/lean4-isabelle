@@ -1,4 +1,4 @@
-import {readFileSync,writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync,readdirSync} from 'node:fs'
 import assert from 'node:assert/strict'
 const root = process.argv[2]
 const commit='6be762c4573d467cf3159beda61a8e74cc269a36'
@@ -8,7 +8,11 @@ assert.equal(summary.commit,commit)
 const expected=rows.filter(x=>x.candidates.length)
 const index=new Map(expected.map(({file},i)=>[file,i]))
 const list=[]
-for(let i=0;i<4;i++){
+// Older surveys used four partitions. A missing partition cannot silently
+// shrink coverage because the index and full inventory are checked below.
+const shardCount=readdirSync(root).filter(name=>/^survey-[0-9]+$/.test(name)).length
+assert.ok([4,8].includes(shardCount),'expected four or eight survey artifacts')
+for(let i=0;i<shardCount;i++){
  const base=root+'/survey-'+i+'/'
  assert.ok(readFileSync(base+'inventory.json','utf8')===inventory,'inconsistent inventories')
  const src=readFileSync(base+'survey/results.jsonl','utf8')
@@ -16,7 +20,7 @@ for(let i=0;i<4;i++){
  for(const line of src.trim().split('\n')){
    const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts}=JSON.parse(line)
    const id=index.get(file)
-   assert.equal(id%4,i,file)
+   assert.equal(id%shardCount,i,file)
    const candidates=expected[id].candidates
    assert.equal(candidates.length,possibleDeclarations,file)
    totals[status]=(totals[status]||0)+1

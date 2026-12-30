@@ -18,9 +18,13 @@ const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
   appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
 }
+const shardCount=Number(process.env.SHARD_COUNT ?? 4)
+const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
+if(shard!==undefined && (!Number.isSafeInteger(shardCount) || shardCount<1 ||
+    !Number.isSafeInteger(shard) || shard<0 || shard>=shardCount)) throw Error("invalid survey partition")
 const scripts=[]
 for (const [i,r] of candidates.entries()){
-  if(process.env.SHARD && (i%4)!==Number(process.env.SHARD)) continue
+  if(shard!==undefined && i%shardCount!==shard) continue
   if(process.argv[3] && !r.file.includes(process.argv[3])) continue
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)

@@ -36,10 +36,45 @@ def timeBinary (add : Bool) (l r out inst : Expr) (x y : String) : Except String
 
 -- Follow projections from a particular Field dictionary. Class names
 -- alone do not identify operations in the presence of local instances.
-def fieldPath (t d : Expr) (path : List Name) : Bool :=
+def projectionPath (t d : Expr) (path : List Name) : Bool :=
   match path with
   | [] => d == mkFVar ⟨`bridgeFieldDict⟩
-  | n :: ns => d.isAppOfArity n 2 && d.appFn!.appArg! == t && fieldPath t d.appArg! ns
+  | n :: ns => d.isAppOfArity n 2 && d.appFn!.appArg! == t && projectionPath t d.appArg! ns
+
+inductive RingKind where
+  | ring | commRing | commSemiring
+  deriving BEq
+
+def ringKind? (t : Expr) : Option (RingKind × Bool) := do
+  let .fvar ⟨.str .anonymous tag⟩ := t | none
+  match tag with
+  | "bridgeCommRing" => return (.commRing,false)
+  | "bridgeRing" => return (.ring,false)
+  | "bridgeTrivialCommRing" => return (.commRing,true)
+  | "bridgeTrivialRing" => return (.ring,true)
+  | "bridgeCommSemiring" => return (.commSemiring,false)
+  | "bridgeTrivialCommSemiring" => return (.commSemiring,true)
+  | _ => none
+
+-- Reuse the field projection paths, stopping at the actual dictionary.
+def fieldPath (t d : Expr) (path : List Name) : Bool := Id.run do
+  let some (kind,_) := ringKind? t | return projectionPath t d path
+  let `Lean.Grind.Field.toCommRing :: rest := path.reverse | return false
+  if kind == .commRing then return projectionPath t d rest.reverse
+  if kind == .commSemiring then
+    let `Lean.Grind.CommRing.toCommSemiring :: tail := rest | return false
+    return projectionPath t d tail.reverse
+  match rest with
+  | `Lean.Grind.CommRing.toRing :: tail => return projectionPath t d tail.reverse
+  | `Lean.Grind.CommRing.toCommSemiring :: `Lean.Grind.CommSemiring.toSemiring :: tail =>
+    return projectionPath t d (`Lean.Grind.Ring.toSemiring :: tail).reverse
+  | _ => return false
+
+-- Fin exposes the same modular casts through the Grind ring hierarchy.
+def finCastPath (t d : Expr) (path : List Name) : Bool :=
+  match path with
+  | [] => d.isAppOfArity ``Lean.Grind.Fin.instCommRingFinOfNeZeroNat 2 && d.appFn!.appArg! == t.appArg!
+  | n :: ns => d.isAppOfArity n 2 && d.appFn!.appArg! == t && finCastPath t d.appArg! ns
 
 def semiringPath := [`Lean.Grind.CommSemiring.toSemiring, `Lean.Grind.CommRing.toCommSemiring,
   `Lean.Grind.Field.toCommRing]
@@ -75,6 +110,12 @@ def fieldZeroChar (t law : Expr) : Bool := Id.run do
   return false
 
 partial def ty (e : Expr) : Except String String := do
+  if let some (kind,trivial) := ringKind? e then
+    if trivial then return "unit"
+    return match kind with
+      | .ring => "'r::ring_1"
+      | .commRing => "'r::comm_ring_1"
+      | .commSemiring => "'r::comm_semiring_1"
   if e == mkFVar ⟨`bridgeOrderedField⟩ then return "'f::linordered_field"
   if e == mkFVar ⟨`bridgeField⟩ then return "'f::field"
   if e == mkFVar ⟨`bridgeFieldZero⟩ then return "'f::field_char_0"
@@ -772,6 +813,45 @@ def hashObservation (owner : Name) (op : String) (e : Expr)
     return s!"(case {← lookup xs k} of None => (0::nat) | Some hv => hv)"
   | _, _ => throw "unsupported hash observation"
 
+-- Lean section variables can precede their ring instance. Open only
+-- independent elements of the same carrier and restore their order.
+-- HOL ring_1 excludes 0 = 1, so also check the singleton interpretation.
+def ringBodies? (b : Expr) : Option (Expr × Expr) := do
+  let t := mkFVar ⟨`bridgeRingParameter⟩
+  let mut body := b.instantiate1 t
+  let mut xs := #[]
+  while body.isForall && body.bindingDomain! == t do
+    let x := mkFVar ⟨.num `bridgeElement xs.size⟩
+    xs := xs.push x
+    body := body.bindingBody!.instantiate1 x
+  let .forallE _ cls rest _ := body | none
+  guard (cls.getAppNumArgs == 1 && cls.appArg! == t)
+  let (tag,single) ← match cls.getAppFn.constName? with
+    | some `Lean.Grind.CommSemiring => some (`bridgeCommSemiring,`bridgeTrivialCommSemiring)
+    | some `Lean.Grind.CommRing => some (`bridgeCommRing,`bridgeTrivialCommRing)
+    | some `Lean.Grind.Ring => some (`bridgeRing,`bridgeTrivialRing)
+    | _ => none
+  let term := (rest.instantiate1 (mkFVar ⟨`bridgeFieldDict⟩)).abstract xs
+  let closed := xs.foldr (init := term) fun _ acc => mkForall .anonymous .default t acc
+  let render := fun (k : Name) => closed.replace fun x => if x == t then some (mkFVar ⟨k⟩) else none
+  return (render tag,render single)
+
+def ringScalar (emit : Expr → List (Option String) → Except String String)
+    (e : Expr) (ctx : List (Option String)) : Except String String := do
+  let a := e.getAppArgs
+  let t := a[1]!
+  let some (_,trivial) := ringKind? t | throw "unsupported scalar carrier"
+  let d := a[3]!
+  unless a[2]! == t && d.isAppOfArity ``instHSMul 3 && d.getAppArgs[0]! == a[0]! &&
+      d.getAppArgs[1]! == t do throw "custom scalar action"
+  let cast ← if a[0]!.isConstOf ``Nat && fieldPath t d.appArg!
+      ([`Lean.Grind.NatModule.nsmul,`Lean.Grind.Semiring.toNatModule] ++ semiringPath) then pure "of_nat"
+    else if a[0]!.isConstOf ``Int && fieldPath t d.appArg!
+      ([`Lean.Grind.IntModule.zsmul,`Lean.Grind.Ring.toIntModule] ++ ringPath) then pure "of_int"
+    else throw "unsupported scalar dictionary"
+  if trivial then return "()"
+  return s!"(({cast} {← emit a[4]! ctx}::{← ty t}) * {← emit a[5]! ctx})"
+
 def emitField (emit : Expr → List (Option String) → Except String String)
     (e t : Expr) (fn : Name) (ctx : List (Option String)) : Except String String := do
   if t == mkFVar ⟨`bridgeOrderedField⟩ && e.getAppNumArgs == 4 then
@@ -931,6 +1011,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let body := (b.instantiate1 tag).liftLooseBVars 0 1
       return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a && ctx.isEmpty then
+      if let some (main,singleton) := ringBodies? b then
+        return s!"({← emit main [none,none]} \\<and> {← emit singleton [none,none]})"
       if let .forallE _ cls rest _ := b then
         if cls.isAppOfArity `Lean.Grind.Field 1 && cls.appArg! == mkBVar 0 then
           let t := mkFVar ⟨`bridgeField⟩
@@ -1117,6 +1199,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.val 3 then return ← emit e.appArg! ctx
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
+    if e.isAppOfArity ``HSMul.hSMul 6 && (ringKind? e.getAppArgs[1]!).isSome then
+      return ← ringScalar (fun x c => emit x c) e ctx
     if e.isAppOfArity ``optParam 2 then return ← emit e.appFn!.appArg! ctx
     if e.isAppOfArity ``Nonempty 1 && e.appArg!.isAppOfArity ``Fin 1 then
       return s!"((0::nat) < {← emit e.appArg!.appArg! ctx})"
@@ -1387,10 +1471,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         return s!"(let {x} = {← emit args[4]! ctx} in {← emit args[5]!.bindingBody! (some x :: ctx)})"
     if let some t := e.getAppArgs[0]? then
       if t == mkFVar ⟨`bridgeField⟩ || t == mkFVar ⟨`bridgeFieldZero⟩ ||
-          t == mkFVar ⟨`bridgeOrderedField⟩ then
+          (ringKind? t).isSome || t == mkFVar ⟨`bridgeOrderedField⟩ then
         if [``LE.le,``GE.ge,``LT.lt,``GT.gt,``OfNat.ofNat,``Nat.cast,``Int.cast,``Inv.inv,
             ``Neg.neg,``HAdd.hAdd,``HMul.hMul,``HSub.hSub,``HDiv.hDiv,``HPow.hPow].contains fn then
-          return ← emitField (fun x c => emit x c) e t fn ctx
+          let term ← emitField (fun x c => emit x c) e t fn ctx
+          if let some (_,true) := ringKind? t then return "()"
+          return term
     if e.isConstOf ``Ordering.eq then return "BridgeEQ"
     if e.isConstOf ``Ordering.lt then return "BridgeLT"
     if e.isConstOf ``Ordering.gt then return "BridgeGT"
@@ -1938,9 +2024,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           return s!"({← emit a ctx} = {← emit b ctx})"
     if let [t,n,inst] := as then
       if t.isAppOfArity ``Fin 1 then
-        if (fn == ``Nat.cast || fn == ``NatCast.natCast) && n.isAppOfArity ``Fin.NatCast.instNatCast 2 then
+        if (fn == ``Nat.cast || fn == ``NatCast.natCast) &&
+            (n.isAppOfArity ``Fin.NatCast.instNatCast 2 || finCastPath t n
+              [`Lean.Grind.Semiring.natCast,`Lean.Grind.CommSemiring.toSemiring,`Lean.Grind.CommRing.toCommSemiring]) then
           return s!"({← emit inst ctx} mod {← emit t.appArg! ctx})"
-        if (fn == ``Int.cast || fn == ``IntCast.intCast) && n.isAppOfArity ``Fin.IntCast.instIntCast 2 then
+        if (fn == ``Int.cast || fn == ``IntCast.intCast) &&
+            (n.isAppOfArity ``Fin.IntCast.instIntCast 2 || finCastPath t n
+              [`Lean.Grind.Ring.intCast,`Lean.Grind.CommRing.toRing]) then
           let x ← emit inst ctx
           let m ← emit t.appArg! ctx
           let r := s!"((nat (abs {x})) mod {m})"
@@ -4245,6 +4335,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by blast"
         else if prop.contains "::rat" && prop.contains "inverse " && prop.contains " ^ " then
           "  by (auto simp: field_simps algebra_simps power2_eq_square; simp add: field_simps power_Suc[symmetric])"
+        else if prop.contains "::comm_semiring_1" ||
+            (prop.contains "::comm_ring_1) * " && (prop.contains "((of_nat (" || prop.contains "((of_int (")) then
+          "  by (auto simp: algebra_simps)"
+        else if prop.contains "::comm_ring_1" || prop.contains "::ring_1" then
+          if prop.contains " dvd " && prop.contains "(of_int x2::" && prop.contains "(int x3)" then
+            "  by (auto; subgoal_tac \"x2 = int x3\"; (simp | presburger))"
+          else "  by (auto; (algebra | presburger))"
         else if prop.contains "::linordered_field" then
           "  by (intro allI impI; simp only: ac_simps; simp add: field_simps algebra_simps power2_eq_square; simp only: add_divide_distrib[symmetric]; simp add: algebra_simps)"
         else if prop.contains "::field" && prop.contains " ^ " then
