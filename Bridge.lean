@@ -261,6 +261,40 @@ def ringKind? (t : Expr) : Option (RingKind × Bool) := do
   | "bridgeTrivialCommSemiring" => return (.commSemiring,true)
   | _ => none
 
+namespace PointwiseLattice
+
+partial def lowerRelation? (type dictionary left right : Expr) (levels : List Level) : Option Expr := do
+  if isProp type && dictionary.isConstOf ``Std.Internal.Order.instPartialOrderProp then
+    return mkAppN (mkConst ``Lean.Order.PartialOrder.rel levels) #[type, dictionary, left, right]
+  if let .forallE name domain codomain binderInfo := type.consumeMData then
+    if dictionary.isAppOfArity ``Lean.Order.instOrderPi 3 then
+      let args := dictionary.getAppArgs
+      if args[0]! == domain then
+        let index := mkBVar 0
+        let pointwise := (args[2]!.liftLooseBVars 0 1).app index |>.headBeta
+        let body ← lowerRelation? codomain pointwise
+          (left.liftLooseBVars 0 1 |>.app index)
+          (right.liftLooseBVars 0 1 |>.app index) levels
+        return .forallE name domain body binderInfo
+  if type.isAppOfArity ``Prod 2 && dictionary.isAppOfArity ``Lean.Order.instPartialOrderProd 4 then
+    let typeArgs := type.getAppArgs
+    let dictArgs := dictionary.getAppArgs
+    let leftA ← productFst? type left
+    let leftB ← productSnd? type left
+    let rightA ← productFst? type right
+    let rightB ← productSnd? type right
+    let first ← lowerRelation? typeArgs[0]! dictArgs[2]! leftA rightA levels
+    let second ← lowerRelation? typeArgs[1]! dictArgs[3]! leftB rightB levels
+    return mkApp2 (mkConst ``And) first second
+  none
+
+def lowerRelationApp? (e : Expr) : Option Expr := do
+  unless e.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do none
+  let args := e.getAppArgs
+  lowerRelation? args[0]! args[1]! args[2]! args[3]! e.appFn!.appFn!.appFn!.constLevels!
+
+end PointwiseLattice
+
 -- Reuse the field projection paths, stopping at the actual dictionary.
 def fieldPath (t d : Expr) (path : List Name) : Bool := Id.run do
   let some (kind,_) := ringKind? t | return projectionPath t d path
@@ -1096,6 +1130,7 @@ def emitField (emit : Expr → List (Option String) → Except String String)
   throw "unsupported field operation or dictionary"
 
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
+  let e := (Bridge.PointwiseLattice.lowerRelationApp? e).getD e
   let e := (Bridge.PointwiseLattice.lower? e).getD e
   match e with
   | .mdata _ a => emit a ctx
