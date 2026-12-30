@@ -146,7 +146,9 @@ function runParserBatches({ root, files, lean, batchSize, timeoutMs }) {
         continue
       }
       const regex = regexCandidates(source)
-      const parserCandidates = parsed.candidates.map(c => ({ line: c.line, column: c.column, kind: c.kind }))
+      const parserCandidates = parsed.candidates.map(c => ({ line: c.line, column: c.column,
+        ...(Number.isSafeInteger(c.endLine) ? { endLine: c.endLine } : {}),
+        ...(Number.isSafeInteger(c.endColumn) ? { endColumn: c.endColumn } : {}), kind: c.kind }))
       results.push({
         file, status: batchFailed ? 'runner-error' : parsed.status,
         regexCount: regex.length, parserCount: parserCandidates.length,
