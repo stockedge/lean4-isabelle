@@ -46,7 +46,7 @@ const modTheory = renderFixture('ModularCancellationFixture.lean', resolve('buil
 for (const lemma of ['l2', 'l3', 'l4', 'l5']) {
   const block = modTheory.match(new RegExp(`^lemma ${lemma}:[\\s\\S]*?(?=^ML |^end$)`, 'm'))?.[0]
   assert.ok(block, `missing generated modular lemma ${lemma}`)
-  assert.match(block, /bridge_nat_mod_add_cancel/,
+  assert.match(block, /bridge_nat_mod_add_cancel_right/,
     `modular cancellation route must handle ${lemma}`)
   assert.match(block, /bridge_nat_mod_add_zero[\s\S]*; auto\)/,
     `modular cancellation route must finish simplified residue goals ${lemma}`)

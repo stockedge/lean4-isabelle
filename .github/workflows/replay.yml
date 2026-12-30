@@ -27,9 +27,17 @@ jobs:
       - name: Check variable bit-last route and modular cancellation helpers
         run: |
           node bit-last-route.mjs
-          node modular-cancel-diagnostics.mjs
-          isabelle build -o threads=1 -o quick_and_dirty=false -D build/bit-last-route
-          isabelle build -o threads=1 -o quick_and_dirty=false -D build/bitvec-get-lsb-last
+          diagnostic_status=0
+          node modular-cancel-diagnostics.mjs || diagnostic_status=$?
+          if ! isabelle build -o threads=1 -o quick_and_dirty=false -D build/bit-last-route; then
+            isabelle build_log -H Error BitLastRoute
+            diagnostic_status=1
+          fi
+          if ! isabelle build -o threads=1 -o quick_and_dirty=false -D build/bitvec-get-lsb-last; then
+            isabelle build_log -H Error BitVecGetLsbLast
+            diagnostic_status=1
+          fi
+          exit "$diagnostic_status"
       - name: Replay flatMap append and congruence dispatch
         run: |
           mkdir -p build/flatmap

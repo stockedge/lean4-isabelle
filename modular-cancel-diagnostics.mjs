@@ -23,6 +23,7 @@ const stages = [
   ['full', null]
 ]
 const timeoutMs = 120_000
+const failures = []
 
 for (const [name, theory] of stages) {
   const directory = name === 'full' ? resolve('build/modular-cancel') : resolve(`build/modular-cancel-diagnostics/${name}`)
@@ -48,7 +49,14 @@ for (const [name, theory] of stages) {
     if (log.stdout) process.stdout.write(log.stdout)
     if (log.stderr) process.stderr.write(log.stderr)
     const detail = result.error ? result.error.message : `exit status ${result.status}`
-    throw new Error(`modular-cancel stage ${name} failed after ${elapsed}ms: ${detail}`)
+    failures.push(`${name}: ${detail} after ${elapsed}ms`)
+    console.error(`modular-cancel stage ${failures.at(-1)}`)
+    continue
   }
   console.log(`Finished modular-cancel stage ${name} in ${elapsed}ms`)
+}
+
+if (failures.length) {
+  console.error(`modular-cancel diagnostics failed: ${failures.join('; ')}`)
+  process.exitCode = 1
 }

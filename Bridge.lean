@@ -3966,6 +3966,14 @@ proof -
     using that(2) mpos by (rule bridge_nat_mod_add_cancel)
   show ?thesis using eq that by (simp add: mod_less)
 qed
+lemma bridge_nat_mod_add_cancel_right:
+  "((a+c) mod m = (b+c) mod m) = (a=b)"
+  if "a < m" "b < m" for a b c m :: nat
+  using bridge_nat_mod_add_cancel[of a b c m] that by (metis add.commute)
+lemma bridge_nat_mod_add_cancel_mixed:
+  "((c+a) mod m = (b+c) mod m) = (a=b)"
+  if "a < m" "b < m" for a b c m :: nat
+  using bridge_nat_mod_add_cancel[of a b c m] that by (metis add.commute)
 "#
 
 def focusedArith? (prop : String) : Option String := do
@@ -5329,7 +5337,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             else
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
-            "  by ((rule allI | rule impI)+; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_zero ac_simps; auto)"
+            "  by ((rule allI | rule impI)+; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
