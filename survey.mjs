@@ -7,6 +7,7 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
+import {adaptSurveyBatchWidth,surveyBatchCompleted} from './survey-batch.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
@@ -160,6 +161,8 @@ function isolate(s){
 // Queue separate theories so that successful ones can share a fresh build.
 // Keep specialized arithmetic campaigns on their existing binary partitions.
 const retries=[]
+let batchWidth=process.env.SCOPE==='division'?1:20
+let retryWidth=process.env.SCOPE==='division'?1:20
 function queueLemmas(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
   const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
@@ -189,7 +192,7 @@ function check(group){
     console.log('HOL',group.map(s=>s.name+' ('+s.map.length+')').join(', '),p.status,p.error?.code||'')
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
   writeFileSync(base+'/session'+(attempt++)+'.log',log)
-  if(p.status===0){
+  if(surveyBatchCompleted(p.status)){
     for(const s of group)record(s,/^tests\/lake\/tests\/(challenge-olean-issue|check-audit-reject)\/Solution\.lean$/.test(s.r.file)?'unexpected-acceptance':'batch-checked')
     return
   }
@@ -213,6 +216,15 @@ function check(group){
     }
     if(failed.length && failed.length<group.length)check(group.filter(s=>!failed.includes(s)))
   }else if(log.includes('Timeout') || log.includes('exception Size raised') || p.error?.code==='ETIMEDOUT'){
+    // A timeout gives no proof credit. Shrink later batches so one slow session
+    // does not trigger the same recursive bisection across the remaining survey.
+    const previousWidth=batchWidth
+    batchWidth=adaptSurveyBatchWidth(batchWidth,{timedOut:true,groupSize:group.length})
+    const previousRetryWidth=retryWidth
+    const retryGroupSize=group.length===1 && group[0].map.length>1?retryWidth:group.length
+    retryWidth=adaptSurveyBatchWidth(retryWidth,{timedOut:true,groupSize:retryGroupSize})
+    if(batchWidth<previousWidth) console.log(`survey retry batch width ${previousWidth}->${batchWidth} after timeout`)
+    if(retryWidth<previousRetryWidth) console.log(`survey lemma retry width ${previousRetryWidth}->${retryWidth} after timeout`)
     const half=Math.floor(group.length/2)
     check(group.slice(0,half))
     check(group.slice(half))
@@ -227,14 +239,18 @@ for(const script of scripts){
     check([script])
     continue
   }
-  if(batch.length===(process.env.SCOPE==='division'?1:20) || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
+  if(batch.length===batchWidth || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
     check(batch)
     batch=[]
   }
   batch.push(script)
 }
 if(batch.length)check(batch)
-for(let i=0;i<retries.length;i+=20)check(retries.slice(i,i+20))
+for(let i=0;i<retries.length;){
+  const group=retries.slice(i,i+retryWidth)
+  i+=group.length
+  check(group)
+}
 for(const script of scripts){
   if(script.parts.some(p=>!p.status))throw Error('missing result '+script.original)
 }
