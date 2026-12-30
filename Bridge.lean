@@ -5060,12 +5060,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
-            "  by (((rule allI | rule impI)+; solves \\<open>simp add: Let_def bridge_signed_abs_nat bridge_signed_abs_nat_mod\\<close>) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_abs_nat bridge_signed_abs_nat_mod; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" &&
               (prop.splitOn "mod 2 = (1::nat)").length >= 3 then
             "  by (((rule allI | rule impI)+; (simp only: One_nat_def)?; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" && prop.contains "2 ^" then
-            "  by (((rule allI | rule impI)+; solves \\<open>simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit\\<close>) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
