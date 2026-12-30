@@ -3779,16 +3779,21 @@ qed
 lemma bridge_bit_at:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
   by (simp add: bit_iff_odd odd_iff_mod_2_eq_one)
+lemma bridge_lt_two_mod:
+  "(1 \<le> q) = (q mod 2 = 1)" if "q < 2" for q :: nat
+proof -
+  have q01: "q = 0 \<or> q = 1" using that by arith
+  show ?thesis using q01 by (cases q01; simp)
+qed
 lemma bridge_bit_top:
   "2^k \<le> x \<longleftrightarrow> bit x k" if "x < 2^(Suc k)" for x k :: nat
 proof -
   have qpos: "0 < (2::nat)^k" by simp
-  have qbound: "x div 2^k < 2" using that by (simp add: div_less_iff_less_mult)
+  have qbound: "x div (2::nat)^k < (2::nat)" using that by (simp add: div_less_iff_less_mult)
   have threshold: "2^k \<le> x \<longleftrightarrow> 1 \<le> x div 2^k"
     using qpos by (simp add: less_eq_div_iff_mult_less_eq)
-  have q01: "x div 2^k = 0 \<or> x div 2^k = 1" using qbound by presburger
   have high: "1 \<le> x div 2^k \<longleftrightarrow> (x div 2^k) mod 2 = 1"
-    using q01 by (cases q01; simp)
+    using bridge_lt_two_mod[OF qbound] .
   have bit: "bit x k \<longleftrightarrow> (x div 2^k) mod 2 = 1"
     by (simp add: bit_iff_odd odd_iff_mod_2_eq_one)
   show ?thesis using threshold high bit by blast
@@ -3819,7 +3824,7 @@ proof (cases "i < w")
 next
   case False
   have wi: "w \<le> i" using False by arith
-  have pow: "2^w \<le> 2^i" using wi by (rule power_increasing; simp)
+  have pow: "(2::nat)^w \<le> (2::nat)^i" using wi by (rule power_increasing; simp)
   have xi: "x < 2^i" using that pow by arith
   have qlt: "x div 2^i < 1" using xi by (simp add: div_less_iff_less_mult)
   have zero: "x div 2^i = 0" using qlt by simp
