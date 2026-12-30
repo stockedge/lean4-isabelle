@@ -7,7 +7,7 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
-import {adaptSurveyBatchWidth,surveyBatchCompleted} from './survey-batch.mjs'
+import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
@@ -161,8 +161,8 @@ function isolate(s){
 // Queue separate theories so that successful ones can share a fresh build.
 // Keep specialized arithmetic campaigns on their existing binary partitions.
 const retries=[]
-let batchWidth=process.env.SCOPE==='division'?1:20
-let retryWidth=process.env.SCOPE==='division'?1:20
+const retryWidths=new Map()
+const defaultRetryWidth=process.env.SCOPE==='division'?1:20
 function queueLemmas(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
   const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
@@ -183,7 +183,7 @@ function queueLemmas(s){
   for(const child of children)retries.push({...child,parts:s.parts,original:s.original,modularPower:s.modularPower})
 }
 let attempt=0
-function check(group){
+function check(group,adaptFile=null){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
   const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation))?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
@@ -218,13 +218,17 @@ function check(group){
   }else if(log.includes('Timeout') || log.includes('exception Size raised') || p.error?.code==='ETIMEDOUT'){
     // A timeout gives no proof credit. Shrink later batches so one slow session
     // does not trigger the same recursive bisection across the remaining survey.
-    const previousWidth=batchWidth
-    batchWidth=adaptSurveyBatchWidth(batchWidth,{timedOut:true,groupSize:group.length})
-    const previousRetryWidth=retryWidth
-    const retryGroupSize=group.length===1 && group[0].map.length>1?retryWidth:group.length
-    retryWidth=adaptSurveyBatchWidth(retryWidth,{timedOut:true,groupSize:retryGroupSize})
-    if(batchWidth<previousWidth) console.log(`survey retry batch width ${previousWidth}->${batchWidth} after timeout`)
-    if(retryWidth<previousRetryWidth) console.log(`survey lemma retry width ${previousRetryWidth}->${retryWidth} after timeout`)
+    if(adaptFile && group.every(s=>s.r.file===adaptFile)){
+      const previousWidth=retryWidths.get(adaptFile)??defaultRetryWidth
+      const expectedWidth=retryWidths.get(adaptFile)??defaultRetryWidth
+      const nextWidth=group.length===expectedWidth
+        ? adaptSurveyBatchWidth(previousWidth,{timedOut:true,groupSize:group.length})
+        : previousWidth
+      if(nextWidth<previousWidth){
+        retryWidths.set(adaptFile,nextWidth)
+        console.log(`survey lemma retry width ${previousWidth}->${nextWidth} after timeout in ${adaptFile}`)
+      }
+    }
     const half=Math.floor(group.length/2)
     check(group.slice(0,half))
     check(group.slice(half))
@@ -239,7 +243,7 @@ for(const script of scripts){
     check([script])
     continue
   }
-  if(batch.length===batchWidth || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
+  if(batch.length===defaultRetryWidth || (batch.length && batch.reduce((n,s)=>n+s.map.length,0)+script.map.length>100)){
     check(batch)
     batch=[]
   }
@@ -247,9 +251,9 @@ for(const script of scripts){
 }
 if(batch.length)check(batch)
 for(let i=0;i<retries.length;){
-  const group=retries.slice(i,i+retryWidth)
-  i+=group.length
-  check(group)
+  const {file,end}=retryBatchEnd(retries,i,retryWidths,defaultRetryWidth)
+  check(retries.slice(i,end),file)
+  i=end
 }
 for(const script of scripts){
   if(script.parts.some(p=>!p.status))throw Error('missing result '+script.original)
