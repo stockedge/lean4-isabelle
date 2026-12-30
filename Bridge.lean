@@ -6165,6 +6165,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           "  by (simp add: upt_conv_Cons)"
         else if portable || native?.isSome then
           "  by ((simp; fail) | auto)"
+        else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "\\<longleftrightarrow>" then
+          "  by ((intro allI impI; rule arg_cong[where f=length]; rule filter_cong; auto; fail) | auto)"
         else if (prop.splitOn "(length (filter ").length >= 3 && prop.contains "set " then
           "  by ((intro allI impI; (rule bridge_filter_le | rule bridge_filter_lt); auto; fail) | auto)"
         else if (prop.contains "(last (" && prop.contains " @ " && !prop.contains " ! ") ||
@@ -6173,10 +6175,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else if prop.contains "(last (concat " || prop.contains "(hd (concat " then
           "  by (auto simp: bridge_concat_last bridge_concat_head hd_map last_map hd_rev last_rev)"
         else if prop.contains "(lists " && ["(hd ", "(last ", "(tl ", " ! ", " := "].any (fun op => prop.contains op) then
-          "  by (auto simp: hd_map last_map map_tl hd_rev last_rev hd_conv_nth last_conv_nth nth_tl nth_butlast nth_append list_update_append split: if_splits; (linarith | presburger)?)"
+          "  by (auto intro: nth_equalityI simp: hd_map last_map map_tl hd_rev last_rev hd_conv_nth last_conv_nth nth_tl nth_butlast nth_append list_update_append split: if_splits; (linarith | presburger)?)"
         else if prop.contains "(lists A" && prop.contains "else undefined" &&
             (prop.contains "(map " || prop.contains "(foldr ") then
-          "  by ((intro allI impI; (rule ext)?; simp only: bridge_map_id bridge_filter_some bridge_fold_cons cong: if_cong; fail) | auto intro!: ext)"
+          "  by ((intro allI impI; (rule ext)?; simp only: bridge_map_id bridge_filter_some bridge_fold_cons cong: if_cong; fail) | auto intro!: ext split: option.splits if_splits)"
         else if prop.contains "else f z = undefined" && prop.contains "(lists " then
           -- Simplify set, append and map operations before searching over
           -- the quantified carrier assumptions of polymorphic list functions.
