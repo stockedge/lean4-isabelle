@@ -6104,11 +6104,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       let standardAxioms := [``propext, ``Classical.choice, ``Quot.sound]
       let untrusted := axs.filter fun ax => !standardAxioms.contains ax
       IO.println s!"STATEMENT-AXIOMS {n} {String.intercalate "," (untrusted.toList.map toString)}"
-      if n.toString.endsWith ".SurveyExample1" || n.toString.endsWith ".SurveyExample6" then
-        let (expanded, fuel) := expandProofHelpers env n value 4096
-        let direct := untrusted.filter fun ax => nativeReflectUsesAxiom value nativeBvReflectName ax
-        let throughHelpers := untrusted.filter fun ax => nativeReflectUsesAxiom expanded nativeBvReflectName ax
-        IO.println s!"STATEMENT-PROOF-GATE {n} fuel={fuel} direct={String.intercalate "," (direct.toList.map toString)} helpers={String.intercalate "," (throughHelpers.toList.map toString)}"
     let statementOnly := statementReplay && nativeBv?.isSome &&
       (minMaxCommutativityOperator? info.type).isSome &&
       !statementUsesForbiddenAxiom env info.type
