@@ -80,6 +80,7 @@ jobs:
             exit 1
           fi
           grep -E 'REJECT unsupported .*intmodule_duplicate_dictionary' build/intmodule-lowering/mismatch.log
+          grep -F 'multiple IntModule dictionaries are unsupported' build/intmodule-lowering/mismatch.log
           grep -F 'uncaught exception: no named theorems' build/intmodule-lowering/mismatch.log
       - name: Audit and replay exact fixtures
         env:

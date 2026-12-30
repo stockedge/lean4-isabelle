@@ -1906,6 +1906,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if let some (main,singleton) := ringBodies? b then
         return s!"({← emit main [none,none]} \\<and> {← emit singleton [none,none]})"
       if let .forallE _ cls rest _ := b then
+        if cls.isAppOfArity `Lean.Grind.IntModule 1 && cls.appArg! == mkBVar 0 &&
+            hasNestedIntModuleBinder rest then
+          throw "multiple IntModule dictionaries are unsupported"
         if cls.isAppOfArity `Lean.Grind.Field 1 && cls.appArg! == mkBVar 0 then
           let t := mkFVar ⟨`bridgeField⟩
           let body := rest.instantiateRev #[t,mkFVar ⟨`bridgeFieldDict⟩]
