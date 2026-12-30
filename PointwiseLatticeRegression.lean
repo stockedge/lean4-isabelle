@@ -12,10 +12,42 @@ noncomputable def regressionISup (P : Nat → Nat → Nat → Prop) (s t : Nat) 
 
 noncomputable def regressionBot (s t : Nat) : Prop := (⊥ : Nat → Nat → Prop) s t
 
+def expectedMeet (P Q : Nat → Prop) (s : Nat) : Prop := P s ∧ Q s
+
+def expectedJoin (P Q : Nat → Nat → Prop) (s t : Nat) : Prop := P s t ∨ Q s t
+
+def expectedISup (P : Nat → Nat → Nat → Prop) (s t : Nat) : Prop := ∃ i, P i s t
+
+def expectedBot (_s _t : Nat) : Prop := False
+
+theorem regressionMeet_correct : regressionMeet = expectedMeet := by
+  funext P Q s
+  apply propext
+  simp [regressionMeet, expectedMeet]
+
+theorem regressionJoin_correct : regressionJoin = expectedJoin := by
+  funext P Q s t
+  apply propext
+  simp [regressionJoin, expectedJoin]
+
+theorem regressionISup_correct : regressionISup = expectedISup := by
+  funext P s t
+  apply propext
+  simp [regressionISup, expectedISup]
+
+theorem regressionBot_correct : regressionBot = expectedBot := by
+  funext s t
+  apply propext
+  simp [regressionBot, expectedBot]
+
 open Lean Elab Command Meta in
-elab "#assert_lattice_rewrite " target:ident op:ident arity:num : command => do
+elab "#assert_lattice_rewrite " target:ident expected:ident op:ident arity:num : command => do
   let constant ← getConstInfo target.getId
   let value ← match constant with
+    | .defnInfo info => pure info.value
+    | _ => throwError "expected a definition"
+  let expectedConstant ← getConstInfo expected.getId
+  let expectedValue ← match expectedConstant with
     | .defnInfo info => pure info.value
     | _ => throwError "expected a definition"
   let some application := value.find? fun expression =>
@@ -25,17 +57,19 @@ elab "#assert_lattice_rewrite " target:ident op:ident arity:num : command => do
     | throwError "lattice helper did not lower the overapplied operator"
   let rewritten := value.replace fun expression => Bridge.PointwiseLattice.lower? expression
   if rewritten == value then throwError "lattice helper did not rewrite `{target.getId}`"
-  let (preservesType, equivalent, rewrittenType) ← liftTermElabM do
+  let (preservesType, matchesExpected, rewrittenType) ← liftTermElabM do
     let originalType ← inferType value
     let rewrittenType ← inferType rewritten
+    let expectedType ← inferType expectedValue
     let preservesType ← isDefEq originalType rewrittenType
-    let equivalent ← isDefEq value rewritten
-    pure (preservesType, equivalent, rewrittenType)
+    let expectedHasType ← isDefEq rewrittenType expectedType
+    let matchesExpected ← isDefEq rewritten expectedValue
+    pure (preservesType && expectedHasType, matchesExpected, rewrittenType)
   unless preservesType do throwError "rewritten definition changed type"
-  unless equivalent do throwError "rewritten definition is not definitionally equivalent"
+  unless matchesExpected do throwError "lowered definition does not match the expected pointwise meaning"
   logInfo m!"rewrote `{target.getId}` with type {rewrittenType}"
 
-#assert_lattice_rewrite regressionMeet Lean.Order.meet 5
-#assert_lattice_rewrite regressionJoin Lean.Order.join 6
-#assert_lattice_rewrite regressionISup Lean.Order.iSup 6
-#assert_lattice_rewrite regressionBot Lean.Order.bot 4
+#assert_lattice_rewrite regressionMeet expectedMeet Lean.Order.meet 5
+#assert_lattice_rewrite regressionJoin expectedJoin Lean.Order.join 6
+#assert_lattice_rewrite regressionISup expectedISup Lean.Order.iSup 6
+#assert_lattice_rewrite regressionBot expectedBot Lean.Order.bot 4
