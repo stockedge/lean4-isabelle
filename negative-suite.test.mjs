@@ -1,31 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyRun, codeOnly, hasGuardMsgs, safeFixturePath } from './negative-suite.mjs'
+import { compareFixtureSets, expectedCtestNames, parseCtestListing, safeFixturePath } from './negative-suite.mjs'
 
-test('detects Lean guard directives in code, not comments or strings', () => {
-  assert.equal(hasGuardMsgs('-- #guard_msgs in a comment\n#check Nat'), false)
-  assert.equal(hasGuardMsgs('def s := "#guard_msgs"'), false)
-  assert.equal(hasGuardMsgs('/- outer /- #guard_msgs -/ comment -/\n#guard_msgs in\n#check Nat'), true)
+test('selects registered elab_fail Lean files and respects upstream .no_test exclusions', () => {
+  const files = [
+    'tests/elab_fail/alpha.lean', 'tests/elab_fail/alpha.lean.no_test',
+    'tests/elab_fail/beta.lean', 'tests/elab_fail/beta.lean.out.expected',
+    'tests/elab/positive.lean', 'tests/elab_fail/readme.txt'
+  ]
+  assert.deepEqual(expectedCtestNames(files), ['tests/elab_fail/beta.lean'])
 })
 
-test('strips nested comments without losing newlines or code', () => {
-  const code = codeOnly('a /- x\n/- y -/ z -/ b')
-  assert.match(code, /^a\s+\n\s+b$/)
-})
-
-test('accepts only repository-relative elab_fail Lean fixture paths', () => {
-  assert.equal(safeFixturePath('tests/elab_fail/reject.lean'), true)
+test('rejects unsafe or out-of-suite fixture paths', () => {
+  assert.equal(safeFixturePath('tests/elab_fail/ok.lean'), true)
   for (const path of ['tests/elab/ok.lean', 'tests/elab_fail/../ok.lean',
-    'tests/elab_fail\\reject.lean', '/tests/elab_fail/reject.lean', 'tests/elab_fail/no.txt'])
+    'tests/elab_fail\\ok.lean', '/tests/elab_fail/ok.lean', 'tests/elab_fail/no.txt'])
     assert.equal(safeFixturePath(path), false, path)
 })
 
-test('only successful Lean runs with guarded expectations are checked', () => {
-  assert.deepEqual(classifyRun({ guarded: false, status: 0 }),
-    { status: 'unsupported', reason: 'no-code-guard_msgs' })
-  assert.deepEqual(classifyRun({ guarded: true, status: 0 }),
-    { status: 'checked', reason: 'guarded-diagnostics-matched' })
-  assert.equal(classifyRun({ guarded: true, status: 1 }).status, 'failed')
-  assert.equal(classifyRun({ guarded: true, status: null, error: { code: 'ETIMEDOUT' } }).status, 'timeout')
-  assert.equal(classifyRun({ guarded: true, status: null, error: { code: 'ENOENT' } }).status, 'runner-error')
+test('parses only exact official elab_fail CTest names', () => {
+  const listing = `Test project C:/lean/build/stage1\n  Test #1: tests/elab_fail/1007.lean\n  Test #2: tests/elab_fail/other case\n  Test #3: tests/elab/positive.lean\n`
+  assert.deepEqual(parseCtestListing(listing), ['tests/elab_fail/1007.lean'])
+})
+
+test('detects missing and unexpected CTest registrations', () => {
+  assert.deepEqual(compareFixtureSets(['a.lean', 'b.lean'], ['a.lean', 'extra.lean']), {
+    missing: ['b.lean'], unexpected: ['extra.lean']
+  })
 })
