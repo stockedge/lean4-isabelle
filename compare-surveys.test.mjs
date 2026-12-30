@@ -143,6 +143,73 @@ test('checked theorem without its oracle guard is an error', t => {
   assert.match(result.left.issues.find(issue => issue.includes('a.lean')), /missing its oracle guard/)
 })
 
+test('post-#exit declarations are excluded only when pinned inventory records the exact exit', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-exit-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run)
+  for (let shard = 0; shard < 4; shard++) {
+    const path = join(run, `survey-${shard}`, 'inventory.json')
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    value.rows[0].candidates = [[4, 'theorem'], [5, 'theorem']]
+    value.rows[0].exitLine = 4
+    writeFileSync(path, JSON.stringify(value))
+  }
+  const resultPath = join(run, 'survey-0', 'survey', 'results.jsonl')
+  const records = readFileSync(resultPath, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const record = records.find(item => item.file === 'a.lean')
+  record.status = 'unreachable-batch-checked'
+  record.possibleDeclarations = 2
+  record.unreachable = [{ line: 5, kind: 'theorem', reason: 'after-#exit', exitLine: 4, name: 'hidden' }]
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(run, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'unreachable-batch-checked': 1 }))
+  const valid = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(valid.left.counts.error || 0, 0, JSON.stringify(valid.left.issues))
+  assert.equal(valid.left.verifiedDeclarations, 4)
+  record.unreachable[0].exitLine = 3
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  const forged = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(forged.left.counts.error, 1)
+  assert.match(forged.left.issues.find(issue => issue.includes('a.lean')), /pinned inventory/)
+})
+
+test('all-post-#exit files remain explicit and receive no proof credit', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-all-exit-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run)
+  for (let shard = 0; shard < 4; shard++) {
+    const path = join(run, `survey-${shard}`, 'inventory.json')
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    value.rows[0].candidates = [[4, 'theorem'], [5, 'theorem']]
+    value.rows[0].exitLine = 3
+    writeFileSync(path, JSON.stringify(value))
+  }
+  const resultPath = join(run, 'survey-0', 'survey', 'results.jsonl')
+  const records = readFileSync(resultPath, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const record = records.find(item => item.file === 'a.lean')
+  record.status = 'unreachable-after-exit'
+  record.possibleDeclarations = 2
+  record.sources = []
+  record.mapping = []
+  record.unreachable = [
+    { line: 4, kind: 'theorem', reason: 'after-#exit', exitLine: 3, name: 'hiddenA' },
+    { line: 5, kind: 'theorem', reason: 'after-#exit', exitLine: 3, name: 'hiddenB' }
+  ]
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(run, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'unreachable-after-exit': 1 }))
+  const valid = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(valid.left.counts.error || 0, 0, JSON.stringify(valid.left.issues))
+  assert.equal(valid.left.counts['not-proved'], 1)
+  assert.equal(valid.left.verifiedDeclarations, 3)
+  record.unreachable.pop()
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  const forged = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(forged.left.counts.error, 1)
+})
+
 test('four, eight, and sixteen shard runs compare with identical inventories', t => {
   const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

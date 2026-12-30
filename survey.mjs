@@ -62,12 +62,21 @@ for (const [i,r] of candidates.entries()){
   const raw=readFixture(root,r.file)
   const exit=exitPosition(raw)
   r.unreachable=exit?r.candidates.filter(([line])=>line>exit.line)
-    .map(([line,kind])=>({line,kind,reason:'after-#exit',exitLine:exit.line})):[]
+    .map(([line,kind])=>({line,kind,name:raw.split(/\r?\n/)[line-1]
+      ?.match(/^\s*(?:(?:public|private|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+([^\s({:]+)/)?.[1],
+      reason:'after-#exit',exitLine:exit.line})):[]
+  const unreachableKeys=new Set(r.unreachable.map(({line,kind})=>`${line}:${kind}`))
+  const reachableCandidates=r.candidates.filter(([line,kind])=>!unreachableKeys.has(`${line}:${kind}`))
+  const lines=reachableCandidates.map(([line])=>line)
   if (r.file.startsWith('tests/elab_fail/')) {report(r,'negative-suite');continue}
+  if (lines.length===0 && r.unreachable.length) {
+    report(r,'unreachable-after-exit')
+    continue
+  }
   r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
   if (usesVerifLakeProject(r.file) && verifBuildFailure) {
     r.rejected=[]; r.programs=[]; r.sources=[]; r.unmapped=[]
-    r.missing=r.candidates.map(([line])=>line)
+    r.missing=lines
     report(r,'lake-build-error',{detail:verifBuildFailure});continue
   }
   const input=base+'/Input.lean'
@@ -75,9 +84,8 @@ for (const [i,r] of candidates.entries()){
   rmSync(output,{force:true})
   // Conservative naming pass. If a fixture cannot be elaborated in isolation
   // with these names, no theorem from it gets credit.
-  writeFileSync(input,rewriteSurveyExamples(raw,r.candidates))
+  writeFileSync(input,rewriteSurveyExamples(raw,reachableCandidates))
   const manifest=base+'/lines'
-  const lines=r.candidates.map(([line])=>line)
   writeFileSync(manifest,lines.join(','))
   const useLake=usesVerifLakeProject(r.file)
   const invocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
@@ -99,6 +107,13 @@ for (const [i,r] of candidates.entries()){
   r.programs=rawPrograms.filter(line=>!generatedNames.has(declarationName(line)))
   r.unmapped=log.split(/\r?\n/).filter(s=>s.startsWith('UNMAPPED '))
   const rawMap=log.split(/\r?\n/).filter(s=>/^l\d+ .* (true|false)$/.test(s))
+  const logLines=log.split(/\r?\n/)
+  const leakedUnreachable=r.unreachable.filter(row=>row.name).filter(({name})=>{
+    const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+    return logLines.some(line=>new RegExp(`^(?:SOURCE \\d+|UNMAPPED|PROGRAM) ${escaped}(?:$| )`).test(line) ||
+      new RegExp(`^REJECT \\S+ ${escaped}(?:$| )`).test(line) ||
+      new RegExp(`^l\\d+ ${escaped} #\\[`).test(line))
+  })
   const mapName=surveyMapDeclarationName
   const sourceCounts=new Map()
   for(const [line] of r.sources)sourceCounts.set(line,(sourceCounts.get(line)||0)+1)
@@ -108,10 +123,15 @@ for (const [i,r] of candidates.entries()){
     if(count){remaining.set(line,count-1);return false}
     return true
   })
+  if(leakedUnreachable.length){
+    report(r,'exit-not-honored',{detail:leakedUnreachable.map(row=>row.name)})
+    continue
+  }
   if(p.status!==0 || !existsSync(output)){
     const status=surveyFailureStatus({candidateCount:lines.length,programs:r.programs,missing:r.missing,
       sources:r.sources,log,error:p.error})
-    report(r,status,{detail:log.slice(-350)})
+    report(r,status,{detail:log.slice(-350),exitStatus:p.status,signal:p.signal,
+      spawnError:p.error?{code:p.error.code,message:p.error.message}:undefined})
     continue
   }
   const thy=readFileSync(output,'utf8')
@@ -163,9 +183,14 @@ function record(s,status){
   if(s.parts.some(p=>!p.status))return
   const checked=s.parts.filter(p=>p.status==='batch-checked')
   const mapping=checked.flatMap(p=>p.map)
-  const final=s.parts.length===1 && !checked.length?status:
+  let final=s.parts.length===1 && !checked.length?status:
     !checked.length?'batch-unconfirmed':
     checked.length!==s.parts.length || s.r.rejected.length?'partial-checked':'batch-checked'
+  if(s.r.unreachable?.length){
+    if(final==='batch-checked')final='unreachable-batch-checked'
+    else if(final==='partial-checked')final='unreachable-partial-checked'
+    else final=`unreachable-${final}`
+  }
   report(s.r,final,{theory:s.original,mapping,parts:s.parts.map(({name,status,map})=>({name,status,map}))})
 }
 // Keep the original source order and partition even a single failed theory.

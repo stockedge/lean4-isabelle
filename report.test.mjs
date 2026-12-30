@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -65,4 +65,49 @@ test('report rejects a missing shard and a mismatched shard summary', t => {
   writeFileSync(join(summaryRoot, 'survey-0', 'survey', 'summary.json'), '{}')
   const summary = runReport(summaryRoot, summaryCwd)
   assert.notEqual(summary.status, 0)
+})
+
+test('report credits only reachable declarations and checks the pinned exit line', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'survey-report-exit-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const root = join(dir, 'run'), cwd = join(dir, 'out')
+  mkdirSync(root); mkdirSync(cwd)
+  setup(root, 16)
+  for (let shard = 0; shard < 16; shard++) {
+    const path = join(root, `survey-${shard}`, 'inventory.json')
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    value.rows[0].candidates = [[4, 'theorem'], [5, 'theorem'], [7, 'theorem']]
+    value.rows[0].exitLine = 6
+    writeFileSync(path, JSON.stringify(value))
+  }
+  const resultPath = join(root, 'survey-0', 'survey', 'results.jsonl')
+  const records = readFileSync(resultPath, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const record = records.find(item => item.file === 'a.lean')
+  record.status = 'unreachable-batch-checked'
+  record.theory = 'Survey0'
+  record.possibleDeclarations = 3
+  record.sources = [[4, 'sample'], [5, 'other']]
+  record.mapping = ['l0 sample #[] true', 'l2 other #[] true']
+  record.unreachable = [{ line: 7, kind: 'theorem', reason: 'after-#exit', exitLine: 6, name: 'hidden' }]
+  const surveyDir = join(root, 'survey-0', 'survey')
+  const block0 = `lemma l0: True by simp\nML \\<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\\<close>\n`
+  const block2 = `lemma l2: True by simp\nML \\<open>if null (Thm_Deps.all_oracles @{thms l2}) then () else error "oracle dependency: l2"\\<close>\n`
+  const header = 'theory Survey0 imports Main\n\n'
+  writeFileSync(join(surveyDir, 'Survey0.thy'), header + block0 + block2 + 'end\n')
+  writeFileSync(join(surveyDir, 'Survey0P0.thy'), 'theory Survey0P0 imports Main\n\n' + block0 + block2 + 'end\n')
+  record.parts = [{ name: 'Survey0P0', status: 'batch-checked', map: record.mapping }]
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(root, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'unreachable-batch-checked': 1 }))
+  const valid = runReport(root, cwd)
+  assert.equal(valid.status, 0, valid.stderr || valid.stdout)
+  const coverage = JSON.parse(readFileSync(join(cwd, 'coverage.json'), 'utf8'))
+  assert.equal(coverage.files.find(item => item.file === 'a.lean').unreachableCount, 1)
+  assert.equal(coverage.files.find(item => item.file === 'a.lean').proofGuided, 2)
+
+  record.unreachable[0].exitLine = 5
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  const forgedOut = join(dir, 'forged-out')
+  mkdirSync(forgedOut)
+  const forged = runReport(root, forgedOut)
+  assert.notEqual(forged.status, 0)
 })
