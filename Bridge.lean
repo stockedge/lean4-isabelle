@@ -3839,9 +3839,15 @@ next
   have midpoint: "2^(Suc k - 1) mod ?m = ?h" using hlt by simp
   have abs_mod: "nat (abs (bridge_signed_nat x ?m)) mod ?m = (if 2*x < ?m then x else ?m-x)"
     using abs_bound abs_nat by (simp add: mod_less)
+  have middle: "(if 2*(if 2*x < ?m then x else ?m-x) < ?m
+      then int (if 2*x < ?m then x else ?m-x)
+      else int (if 2*x < ?m then x else ?m-x) - int ?m) =
+    (if x = ?h then (if 2*?h < ?m then int ?h else int ?h - int ?m)
+      else int (if 2*x < ?m then x else ?m-x))"
+    using bridge_signed_abs_midpoint[of ?m ?h x] m_eq hpos bounded by blast
   show ?thesis
-    using bridge_signed_abs_midpoint[of ?m ?h x] Suc bounded m_eq hpos hlt abs_bound abs_nat abs_mod midpoint
-    by (simp add: bridge_signed_nat_def bridge_signed_abs_nat)
+    using middle Suc midpoint abs_mod abs_nat
+    by (simp only: Suc midpoint abs_mod abs_nat bridge_signed_nat_def; exact middle)
 qed
 lemma bridge_bit_at:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
