@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, rmSync, copyFileSync, renameSync, existsSync, mkdtempSync, readdirSync, statSync } from 'node:fs'
-import { resolve, join, dirname, relative } from 'node:path'
+import { resolve, join, dirname, relative, basename } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { verifyRecoveryEvidence } from './survey-recovery-report.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
@@ -54,7 +55,9 @@ export function verifyFocusedResult(text, selected, artifactDir) {
   if (record.file !== selected.path) return fail(`result path mismatch: ${record.file}`)
   if (record.status === 'expected-hol-rejection' && allowedNegativeFixtures.has(record.file))
     return { ok: true, status: record.status, verified: 0 }
-  if (record.status !== 'batch-checked') return fail(`focused fixture did not fully check: ${record.status}`)
+  const recoveredComplete = record.status === 'manifest-recovery-checked'
+  if (record.status !== 'batch-checked' && !recoveredComplete)
+    return fail(`focused fixture did not fully check: ${record.status}`)
   if (record.theory !== `Survey${selected.index}`) return fail('theory name does not preserve the inventory index')
   if (record.possibleDeclarations !== selected.row.candidates.length) return fail('declaration count differs from inventory')
   if (!Array.isArray(record.sources) || record.sources.some(source => !Array.isArray(source) || typeof source[0] !== 'number' || typeof source[1] !== 'string') ||
@@ -64,6 +67,22 @@ export function verifyFocusedResult(text, selected, artifactDir) {
   const candidateLines = selected.row.candidates.map(candidate => candidate[0])
   if (JSON.stringify(sourceLines) !== JSON.stringify(candidateLines)) return fail('source lines differ from inventory')
   if (record.rejected.length) return fail('fully checked result contains rejected declarations')
+  if (recoveredComplete) {
+    try {
+      const evidence = verifyRecoveryEvidence({theory:record.theory,status:record.status,recovery:record.recovery,
+        parts:record.parts||[],mapping:record.mapping||[],sources:record.sources,missing:record.missing,
+        unresolvedDiagnostics:record.unresolvedDiagnostics||[],rejected:record.rejected,programs:record.programs||[],
+        expectedLines:selected.row.candidates.map(candidate=>candidate[0]),
+        readTheory:name=>{if(basename(name)!==name)throw Error('invalid recovery theory path');return readFileSync(join(artifactDir,'survey',`${name}.thy`),'utf8')},
+        readArtifact:name=>{if(basename(name)!==name)throw Error('invalid recovery snapshot path');return readFileSync(join(artifactDir,'survey',name),'utf8')},requireOracles:true})
+      const remaining = new Set(record.sources.map(source=>source[1]))
+      const names = evidence.mapRows.map(item=>item.match(/^l\d+ (.+) #\[/)?.[1]).filter(Boolean)
+      for (const program of record.programs||[]) names.push(program.slice('PROGRAM '.length))
+      for (const name of names) if (!remaining.delete(name)) return fail(`recovered mapping contains unknown source: ${name}`)
+      if (remaining.size) return fail('some recovered source names are not mapped')
+      return {ok:true,status:record.status,verified:evidence.checkedRows.length}
+    } catch (error) { return fail(error instanceof Error ? error.message : String(error)) }
+  }
   if (!Array.isArray(record.parts) || !record.parts.length || !Array.isArray(record.mapping) || !record.mapping.length)
     return fail('checked theory parts or mapping are missing')
 
@@ -113,7 +132,7 @@ function writeFailure(root, message) {
 
 function makeWorkspace(inventory, upstream) {
   const workspace = mkdtempSync(join(tmpdir(), 'focused-survey-'))
-  for (const name of ['survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'survey-provenance.mjs', 'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs', 'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'])
+  for (const name of ['survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'survey-provenance.mjs', 'survey-manifest-recovery.mjs', 'survey-recovery-report.mjs', 'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs', 'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'])
     copyFileSync(join(here, name), join(workspace, name))
   mkdirSync(join(workspace, 'build'), { recursive: true })
   writeFileSync(join(workspace, 'build', 'inventory.json'), JSON.stringify(inventory))

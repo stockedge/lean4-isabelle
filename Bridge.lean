@@ -1,8 +1,48 @@
 import Lean.Elab.Frontend
 import Lean.Util.CollectAxioms
+import Lean.Meta.Tactic.Simp
 import Std.WP
 import Lean.AutoDecl
 open Lean
+
+def abstractCompleteTypeIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteType"⟩ => some i
+  | _ => none
+
+def abstractCompleteDictIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteDict"⟩ => some i
+  | _ => none
+
+def abstractCompletePairIndex? (type dictionary : Expr) : Option Nat := do
+  let i ← abstractCompleteTypeIndex? type
+  let j ← abstractCompleteDictIndex? dictionary
+  guard (i == j)
+  return i
+
+def abstractCompleteCCPOIndex? (type dictionary : Expr) : Option Nat := do
+  guard (dictionary.isAppOfArity ``Lean.Order.instCCPOOfCompleteLattice 2)
+  let args := dictionary.getAppArgs
+  let i ← abstractCompleteTypeIndex? type
+  guard (abstractCompleteTypeIndex? args[0]! == some i)
+  guard (abstractCompleteDictIndex? args[1]! == some i)
+  return i
+
+private def pointwiseMarker (name : String) : Expr :=
+  mkFVar ⟨.str .anonymous name⟩
+
+namespace Bridge
+def logicalImplicationKey : Name := `Bridge.logicalImplication
+end Bridge
+
+def abstractCompleteOrderIndex? (type dictionary : Expr) : Option Nat := do
+  guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
+  let args := dictionary.getAppArgs
+  let i ← abstractCompleteTypeIndex? type
+  guard (abstractCompleteTypeIndex? args[0]! == some i)
+  guard (abstractCompleteDictIndex? args[1]! == some i)
+  return i
 
 namespace Bridge.PointwiseLattice
 
@@ -94,6 +134,9 @@ partial def lowerBinary (op : Binary) (type dictionary left right : Expr) : Opti
     let lowerA ← lowerBinary op α leftDictionary leftA rightA
     let lowerB ← lowerBinary op β rightDictionary leftB rightB
     return ← productMk? type lowerA lowerB
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    let name := if op == .join then "abstractCompleteJoin" else "abstractCompleteMeet"
+    return mkAppN (pointwiseMarker name) #[type, dictionary, left, right]
   none
 
 partial def lowerIndexed (op : Indexed) (type dictionary indexType fn : Expr) (indexLevel : Level) : Option Expr := do
@@ -133,6 +176,9 @@ partial def lowerExtreme (op : Extreme) (type dictionary : Expr) : Option Expr :
     let left ← lowerExtreme op α leftDictionary
     let right ← lowerExtreme op β rightDictionary
     return ← productMk? type left right
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    let name := if op == .top then "abstractCompleteTop" else "abstractCompleteBot"
+    return mkAppN (pointwiseMarker name) #[type, dictionary]
   none
 
 partial def lowerEmbedding (type dictionary proposition : Expr) : Option Expr := do
@@ -148,12 +194,15 @@ partial def lowerEmbedding (type dictionary proposition : Expr) : Option Expr :=
     let left ← lowerEmbedding α leftDictionary proposition
     let right ← lowerEmbedding β rightDictionary proposition
     return ← productMk? type left right
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    return mkAppN (pointwiseMarker "abstractCompleteOfProp") #[type, dictionary, proposition]
   none
 
 partial def lowerImplication (type dictionary left right : Expr) : Option Expr := do
   let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
-    return .forallE `h left (right.liftLooseBVars 0 1) .default
+    return mkMData (KVMap.empty.setBool logicalImplicationKey true)
+      (.forallE `h left (right.liftLooseBVars 0 1) .default)
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
     let x := mkBVar 0
     let childDictionary := (mkApp (pointwise.liftLooseBVars 0 1) x).headBeta
@@ -169,6 +218,8 @@ partial def lowerImplication (type dictionary left right : Expr) : Option Expr :
     let lowerA ← lowerImplication α leftDictionary leftA rightA
     let lowerB ← lowerImplication β rightDictionary leftB rightB
     return ← productMk? type lowerA lowerB
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    return mkAppN (pointwiseMarker "abstractCompleteHimp") #[type, dictionary, left, right]
   none
 
 partial def lowerBottom (type dictionary : Expr) : Option Expr := do
@@ -197,6 +248,22 @@ def applyTrailing (lowered : Expr) (args : Array Expr) (operatorArity : Nat) : E
 def lower? (expression : Expr) : Option Expr := do
   let args := expression.getAppArgs
   let fn := expression.getAppFn
+  if args.size >= 2 && args[0]!.isConstOf ``Unit then
+    let op := fn.constName?.getD .anonymous
+    if args.size == 4 &&
+        [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
+          ``Lean.Order.himp].contains op &&
+        args[1]!.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+      return mkConst ``Unit.unit
+    if op == ``Lean.Order.top && args.size == 2 &&
+        args[1]!.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+      return mkConst ``Unit.unit
+    if op == ``Lean.Order.CompleteLattice.ofProp && args.size == 3 &&
+        args[1]!.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+      return mkConst ``Unit.unit
+    if op == ``Lean.Order.bot && args.size == 2 &&
+        args[1]!.isConstOf ``Lean.Order.instCCPOUnit then
+      return mkConst ``Unit.unit
   if fn.isConstOf ``Lean.Order.join && args.size >= 4 then
     return applyTrailing (← lowerBinary .join args[0]! args[1]! args[2]! args[3]!) args 4
   if fn.isConstOf ``Lean.Order.meet && args.size >= 4 then
@@ -222,6 +289,194 @@ def lower? (expression : Expr) : Option Expr := do
 end Bridge.PointwiseLattice
 
 namespace Bridge
+
+-- Apply only the pinned WP/monad apply equations to expose predicate-transformer
+-- semantics. In particular, do not use the ambient simp set: source declarations
+-- may add rules that change the proposition being translated.
+def reducePredTrans (e : Expr) : MetaM Expr := do
+  let mut theorems : Meta.SimpTheoremsArray := #[{}]
+  for name in [``Std.WP.WP.trans_apply_eq, ``Std.WP.Id.wp_apply_eq,
+      ``Std.WP.StateT.wp_apply_eq] do
+    let proof ← Meta.mkConstWithFreshMVarLevels name
+    theorems ← theorems.addTheorem (.decl name) proof
+  let ctx ← Meta.Simp.mkContext (simpTheorems := theorems)
+  let (result, _) ← Meta.simp e ctx
+  return result.expr
+
+def hasPredicateTransformer (e : Expr) : Bool :=
+  (e.find? fun node =>
+    (node.isApp && node.getAppFn.isConstOf ``Lean.Order.PredTrans.apply) ||
+    (node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp)).isSome
+
+-- Convert a forall-wrapped Hoare triple to its exact weakest-precondition
+-- entailment using the pinned `Triple.iff` theorem. The equivalence proof is
+-- retained as evidence, and the left side is checked against the source type.
+def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  Meta.forallTelescope e fun xs body => do
+    unless body.isAppOf ``Std.WP.Triple do return none
+    let args := body.getAppArgs
+    let sourceDecl ← getConstInfo ``Std.WP.Triple
+    let theoremDecl ← getConstInfo ``Std.WP.Triple.iff
+    let sourceNames ← Meta.forallTelescopeReducing sourceDecl.type fun sourceParams _ => do
+      sourceParams.mapM fun param => return (← param.fvarId!.getDecl).userName
+    let theoremNames ← Meta.forallTelescopeReducing theoremDecl.type fun theoremParams _ => do
+      theoremParams.mapM fun param => return (← param.fvarId!.getDecl).userName
+    unless sourceNames.size == args.size do
+      throwError "could not align Triple application arguments"
+    let mut theoremArgs := #[]
+    for theoremName in theoremNames do
+      let sourceIndex? := (List.range sourceNames.size).find? fun i => sourceNames[i]! == theoremName
+      theoremArgs := theoremArgs.push (sourceIndex?.map fun i => args[i]!)
+    let iffProof ← Meta.mkAppOptM ``Std.WP.Triple.iff theoremArgs
+    let iffType ← Meta.inferType iffProof
+    let iffArgs := iffType.getAppArgs
+    unless iffType.isAppOf ``Iff && iffArgs.size == 2 do
+      throwError "pinned Triple.iff did not produce an equivalence"
+    unless (← Meta.isDefEq iffArgs[0]! body) do
+      throwError "pinned Triple.iff does not match the source Triple instance"
+    let lower := iffArgs[1]!
+    let result ← Meta.mkForallFVars xs lower
+    let forward ← Meta.withLocalDeclD `source e fun source => do
+      let sourceAt := mkAppN source xs
+      let lowerAt ← Meta.mkAppM ``Iff.mp #[iffProof, sourceAt]
+      let lowerLambda ← Meta.mkLambdaFVars xs lowerAt
+      Meta.mkLambdaFVars #[source] lowerLambda
+    let backward ← Meta.withLocalDeclD `lowered result fun lowered => do
+      let loweredAt := mkAppN lowered xs
+      let sourceAt ← Meta.mkAppM ``Iff.mpr #[iffProof, loweredAt]
+      let sourceLambda ← Meta.mkLambdaFVars xs sourceAt
+      Meta.mkLambdaFVars #[lowered] sourceLambda
+    let evidence ← Meta.mkAppM ``Iff.intro #[forward, backward]
+    let expected ← Meta.mkAppM ``Iff #[e, result]
+    unless (← Meta.isDefEq (← Meta.inferType evidence) expected) do
+      throwError "constructed Triple equivalence evidence has the wrong type"
+    return some (← instantiateMVars result, ← instantiateMVars evidence)
+
+private def isCompleteLatticeOperator (e : Expr) : Bool :=
+  let fn := e.getAppFn
+  [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
+    ``Lean.Order.top, ``Lean.Order.bot, ``Lean.Order.CompleteLattice.ofProp,
+    ``Lean.Order.CompleteLattice.sup, ``Lean.Order.inf, ``Lean.Order.himp].any
+      (fun n => fn.isConstOf n)
+
+-- Bounded definitional reduction is a secondary candidate for WP forms not
+-- covered by the pinned equations. It never changes the accepted statement:
+-- callers retain this result only after a kernel defeq check.
+private partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 || isCompleteLatticeOperator e then return e
+  let e ← Meta.whnf e
+  if isCompleteLatticeOperator e then return e
+  let fuel := fuel - 1
+  match e with
+  | .app .. =>
+    let f ← reducePredTransWhnf fuel e.getAppFn
+    let mut args := e.getAppArgs
+    for i in [:args.size] do
+      let arg := args[i]!
+      unless (← Meta.isProof arg) do
+        args := args.set! i (← reducePredTransWhnf fuel arg)
+    return mkAppN f args
+  | .lam .. => Meta.lambdaTelescope e fun xs body => do
+    Meta.mkLambdaFVars xs (← reducePredTransWhnf fuel body)
+  | .forallE .. => Meta.forallTelescope e fun xs body => do
+    Meta.mkForallFVars xs (← reducePredTransWhnf fuel body)
+  | .mdata md b => return .mdata md (← reducePredTransWhnf fuel b)
+  | .proj n i b => return .proj n i (← reducePredTransWhnf fuel b)
+  | _ => return e
+
+-- Remove source-provided markers before the emitter can interpret them. Most
+-- expressions have no such marker, so keep the common path allocation-free.
+private partial def stripLogicalImplicationMarkersCore (e : Expr) : Expr :=
+  match e with
+  | .forallE name domain body binderInfo =>
+    .forallE name (stripLogicalImplicationMarkersCore domain)
+      (stripLogicalImplicationMarkersCore body) binderInfo
+  | .lam name domain body binderInfo =>
+    .lam name (stripLogicalImplicationMarkersCore domain)
+      (stripLogicalImplicationMarkersCore body) binderInfo
+  | .app fn arg => mkApp (stripLogicalImplicationMarkersCore fn) (stripLogicalImplicationMarkersCore arg)
+  | .letE name type value body nondep =>
+    .letE name (stripLogicalImplicationMarkersCore type) (stripLogicalImplicationMarkersCore value)
+      (stripLogicalImplicationMarkersCore body) nondep
+  | .mdata data body =>
+    let body := stripLogicalImplicationMarkersCore body
+    if data.getBool logicalImplicationKey then body else .mdata data body
+  | .proj name index body => .proj name index (stripLogicalImplicationMarkersCore body)
+  | _ => e
+
+private def stripLogicalImplicationMarkers (e : Expr) : Expr :=
+  if (e.find? fun
+    | .mdata data _ => data.getBool logicalImplicationKey
+    | _ => false).isNone then e
+  else stripLogicalImplicationMarkersCore e
+
+private partial def markLogicalImplicationsCore (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 then return e
+  match e with
+  | .forallE name domain body binderInfo =>
+    let domain ← markLogicalImplicationsCore (fuel - 1) domain
+    Meta.withLocalDecl name binderInfo domain fun x => do
+      let originalBody := body.instantiate1 x
+      let domainType ← Meta.whnf (← Meta.inferType domain)
+      let bodyType ← Meta.whnf (← Meta.inferType originalBody)
+      let isImplication := domainType == mkSort .zero && bodyType == mkSort .zero &&
+        !body.hasLooseBVar 0
+      let body ← markLogicalImplicationsCore (fuel - 1) originalBody
+      let result ← Meta.mkForallFVars #[x] body
+      if isImplication then
+        return mkMData (KVMap.empty.setBool logicalImplicationKey true) result
+      return result
+  | .letE name type value body nondep =>
+    let type ← markLogicalImplicationsCore (fuel - 1) type
+    let value ← markLogicalImplicationsCore (fuel - 1) value
+    Meta.withLetDecl name type value (nondep := nondep) fun x => do
+      let body ← markLogicalImplicationsCore (fuel - 1) (body.instantiate1 x)
+      Meta.mkLetFVars #[x] body (usedLetOnly := false) (generalizeNondepLet := false)
+  | .app .. => do
+    let type ← Meta.whnf (← Meta.inferType e)
+    if type != mkSort .zero then return e
+    let some directArg := e.getAppArgs.back? | return e
+    let directArg := directArg.consumeMData
+    unless directArg.isForall do return e
+    let reduced ← Meta.whnf e
+    if reduced != directArg then return e
+    match reduced with
+    | .forallE .. => markLogicalImplicationsCore (fuel - 1) reduced
+    | _ => return e
+  | .mdata data body => return .mdata data (← markLogicalImplicationsCore (fuel - 1) body)
+  | _ => return e
+
+-- Mark nondependent proposition-valued Pi binders. For a proposition-valued
+-- application, expose only a Pi revealed by WHNF and otherwise keep its syntax,
+-- so dictionary internals retain the forms expected by specialized translators.
+def markLogicalImplications (e : Expr) : MetaM Expr :=
+  markLogicalImplicationsCore 512 (stripLogicalImplicationMarkers e)
+
+private def remainingHeartbeats : CoreM Nat := do
+  let context ← readThe Core.Context
+  if context.maxHeartbeats == 0 then return 1
+  let start ← IO.getNumHeartbeats
+  let spent := start - context.initHeartbeats
+  return context.maxHeartbeats - min context.maxHeartbeats spent
+
+private def runMetaBounded (userHeartbeats : Nat) (action : MetaM α) : CoreM α := do
+  let context ← readThe Core.Context
+  let start ← IO.getNumHeartbeats
+  let spent := start - context.initHeartbeats
+  let remaining := if context.maxHeartbeats == 0 then userHeartbeats * 1000
+    else context.maxHeartbeats - min context.maxHeartbeats spent
+  let budget := min (userHeartbeats * 1000) remaining
+  if budget == 0 then throwError "translation heartbeat budget exhausted"
+  withTheReader Core.Context (fun c => { c with initHeartbeats := start, maxHeartbeats := budget }) do
+    Meta.MetaM.run' action
+
+private def attemptBounded (action : CoreM α) : CoreM (Option α) :=
+  tryCatchRuntimeEx action fun ex =>
+    if ex.isMaxHeartbeat then pure none else throw ex
+
+private def attemptMetaBounded (userHeartbeats : Nat) (action : MetaM α) : CoreM (Option α) := do
+  if (← remainingHeartbeats) == 0 then return none
+  attemptBounded (runMetaBounded userHeartbeats action)
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
 def timeScales : List (Name × Nat) :=
@@ -276,9 +531,56 @@ def ringKind? (t : Expr) : Option (RingKind × Bool) := do
 
 namespace PointwiseLattice
 
+private def canonicalAssertionOrder? (type dictionary : Expr) : Option Unit := do
+  guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
+  let orderArgs := dictionary.getAppArgs
+  guard (orderArgs[0]!.consumeMData == type.consumeMData)
+  let assertionLattice := orderArgs[1]!.consumeMData
+  guard (assertionLattice.isAppOfArity ``Std.WP.Assertion.toCompleteLattice 2)
+  let assertionArgs := assertionLattice.getAppArgs
+  guard (assertionArgs[0]!.consumeMData == type.consumeMData)
+  let assertion := assertionArgs[1]!.consumeMData
+  guard (assertion.isAppOfArity ``Std.WP.Assertion.mk 2)
+  let assertionFields := assertion.getAppArgs
+  guard (assertionFields[0]!.consumeMData == type.consumeMData)
+  let complete := assertionFields[1]!.consumeMData
+  if type.consumeMData == mkSort .zero then
+    guard (complete.isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
+    return ()
+  let .forallE _ domain codomain _ := type.consumeMData | none
+  guard (codomain.consumeMData == mkSort .zero)
+  guard (complete.isAppOfArity ``Lean.Order.instCompleteLatticePi 3)
+  let completeArgs := complete.getAppArgs
+  guard (completeArgs[0]!.consumeMData == domain.consumeMData)
+  let family := completeArgs[1]!.consumeMData
+  guard (family.isLambda && family.bindingDomain!.consumeMData == domain.consumeMData &&
+    family.bindingBody!.consumeMData == mkSort .zero)
+  let instances := completeArgs[2]!.consumeMData
+  guard (instances.isLambda && instances.bindingDomain!.consumeMData == domain.consumeMData &&
+    instances.bindingBody!.isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
+  return ()
+
+private def lowerCanonicalAssertionRelation? (type dictionary left right : Expr)
+    (_levels : List Level) : Option Expr := do
+  canonicalAssertionOrder? type dictionary
+  let relation (left right : Expr) :=
+    mkAppN (mkConst ``Lean.Order.PartialOrder.rel [Level.succ .zero])
+      #[mkSort .zero, mkConst ``Std.Internal.Order.instPartialOrderProp, left, right]
+  if type.consumeMData == mkSort .zero then
+    return relation left right
+  let .forallE name domain _ binderInfo := type.consumeMData | none
+  let index := mkBVar 0
+  let left := (left.liftLooseBVars 0 1).app index |>.headBeta
+  let right := (right.liftLooseBVars 0 1).app index |>.headBeta
+  return .forallE name domain (relation left right) binderInfo
+
 partial def lowerRelation? (type dictionary left right : Expr) (levels : List Level) : Option Expr := do
   let type := type.consumeMData
   let dictionary := dictionary.consumeMData
+  if let some lowered := lowerCanonicalAssertionRelation? type dictionary left right levels then
+    return lowered
+  if (abstractCompleteOrderIndex? type dictionary).isSome then
+    return mkAppN (mkConst ``Lean.Order.PartialOrder.rel levels) #[type, dictionary, left, right]
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instPartialOrderProp then
     return mkAppN (mkConst ``Lean.Order.PartialOrder.rel levels) #[type, dictionary, left, right]
   if let .forallE name domain codomain binderInfo := type.consumeMData then
@@ -307,7 +609,41 @@ def lowerRelationApp? (e : Expr) : Option Expr := do
   let e := e.consumeMData
   unless e.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do none
   let args := e.getAppArgs
-  lowerRelation? args[0]! args[1]! args[2]! args[3]! e.appFn!.appFn!.appFn!.constLevels!
+  lowerRelation? args[0]! args[1]! args[2]! args[3]! e.getAppFn.constLevels!
+
+-- Expose predicate aliases only when their order dictionary reduces to Lean's built-in
+-- pointwise Pi order. The rebuilt relation must remain definitionally equal to the source.
+def normalizePointwiseRelations (e : Expr) : MetaM Expr :=
+  Meta.transform e (post := fun node => do
+    unless node.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do
+      return .done node
+    let args := node.getAppArgs
+    if let some pointwise := lowerCanonicalAssertionRelation?
+        args[0]! args[1]! args[2]! args[3]! node.getAppFn.constLevels! then
+      if ← Meta.isDefEq node pointwise then
+        return .done pointwise
+    try
+      let carrier ← Meta.whnf args[0]!
+      let dictionary ← Meta.whnf args[1]!
+      unless carrier.isForall && dictionary.isAppOfArity ``Lean.Order.instOrderPi 3 do
+        return .done node
+      unless carrier.bindingBody!.consumeMData == mkSort .zero do
+        return .done node
+      let orderArgs := dictionary.getAppArgs
+      unless (← Meta.isDefEq orderArgs[0]! carrier.bindingDomain!) do
+        return .done node
+      let pointwiseOrder := orderArgs[2]!
+      unless pointwiseOrder.isLambda &&
+          pointwiseOrder.bindingDomain!.consumeMData == carrier.bindingDomain!.consumeMData &&
+          pointwiseOrder.bindingBody!.consumeMData.isConstOf ``Std.Internal.Order.instPartialOrderProp do
+        return .done node
+      let candidate := mkAppN node.getAppFn #[carrier, dictionary, args[2]!, args[3]!]
+      if ← Meta.isDefEq node candidate then
+        return .done candidate
+      else
+        return .done node
+    catch _ =>
+      return .done node)
 
 end PointwiseLattice
 
@@ -364,7 +700,22 @@ def fieldZeroChar (t law : Expr) : Bool := Id.run do
         (mkApp (mkConst ``instOfNatNat) (mkRawNatLit 0))
   return false
 
+-- Proof terms have at most one inhabitant. Preserve their proposition as a
+-- guard and represent the proof value by the singleton HOL type.
+def proofDomain (t : Expr) : Bool :=
+  t.isAppOfArity ``Not 1 || t.isAppOfArity ``Membership.mem 5 ||
+  match t with
+  | .fvar ⟨.str (.num .anonymous _) "propParam"⟩ => true
+  | _ => false
+
+def propParamIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "propParam"⟩ => some i
+  | _ => none
+
 partial def ty (e : Expr) : Except String String := do
+  if let some i := abstractCompleteTypeIndex? e then
+    return s!"'a{i}::complete_lattice"
   if let some (kind,trivial) := ringKind? e then
     if trivial then return "unit"
     return match kind with
@@ -383,9 +734,10 @@ partial def ty (e : Expr) : Except String String := do
   if let .fvar ⟨.str (.num .anonymous i) "datatype"⟩ := e then return s!"bridge_data{i}"
   if let .forallE _ a b _ := e then
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
+  if (propParamIndex? e).isSome then return "unit"
   if e.isConstOf ``Unit || e.isConstOf ``PUnit then return "unit"
   if e.isAppOfArity ``Id 1 then return ← ty e.appArg!
-  if e == mkSort .zero then return "bool"
+  if e.consumeMData == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
   if (timeOffset? e).isSome then return "int"
@@ -402,6 +754,8 @@ def scalarSet := "{c::nat. c < 55296 \\<or> (57344 \\<le> c \\<and> c < 1114112)
 -- Fresh free variables replace Lean type binders during translation only.
 -- A HOL set can be empty even though the surrounding HOL type is inhabited.
 partial def carrier? (a : Expr) : Option (String × String) := do
+  if let some i := abstractCompleteTypeIndex? a then
+    return ("UNIV", s!"'a{i}::complete_lattice")
   if a.isConstOf ``Char then return (scalarSet, "nat")
   if a.isConstOf ``String then return ("(lists " ++ scalarSet ++ ")", "(nat list)")
   if a.isAppOfArity ``Option 1 then
@@ -413,7 +767,10 @@ partial def carrier? (a : Expr) : Option (String × String) := do
   if let .forallE _ src dst _ := a then
     guard (!dst.hasLooseBVars && (a.hasFVar ||
       (a.find? fun t => t.isConstOf ``String || t.isConstOf ``Char).isSome))
-    let domain := fun e => carrier? e <|> ((ty e).toOption.map fun t => ("UNIV",t))
+    let domain := fun e =>
+      match propParamIndex? e with
+      | some i => some ("(if x" ++ toString i ++ " then UNIV else {})", "unit")
+      | none => carrier? e <|> ((ty e).toOption.map fun t => ("UNIV",t))
     let (d,s) ← domain src
     let (r,t) ← domain dst
     -- Canonical extensions make HOL function equality independent of values
@@ -423,6 +780,24 @@ partial def carrier? (a : Expr) : Option (String × String) := do
     return (set, s!"({s} \\<Rightarrow> {t})")
   let .fvar ⟨.num .anonymous i⟩ := a | none
   return (s!"A{i}", s!"'a{i}")
+
+partial def hasSupportedCompleteLattice (type dictionary : Expr) : Bool := Id.run do
+  let type := type.consumeMData
+  let dictionary := dictionary.consumeMData
+  if (abstractCompletePairIndex? type dictionary).isSome then return true
+  if type == .sort .zero && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
+    return true
+  if type.isConstOf ``Unit && dictionary.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+    return true
+  if let some (α, β, leftDictionary, rightDictionary) :=
+      Bridge.PointwiseLattice.productParts? type dictionary then
+    return hasSupportedCompleteLattice α leftDictionary &&
+      hasSupportedCompleteLattice β rightDictionary
+  if let some (_, _, codomain, _, pointwise) := Bridge.PointwiseLattice.piParts? type dictionary then
+    let .lam _ _ childDictionary _ := pointwise.consumeMData | return false
+    if codomain.hasLooseBVars || childDictionary.hasLooseBVars then return false
+    return hasSupportedCompleteLattice codomain childDictionary
+  return false
 
 -- A Vector is represented by its elements, with both its length index and
 -- any abstract element carrier enforced at the quantifier.
@@ -665,14 +1040,6 @@ partial def standardBEq (t p : Expr) : Bool := Id.run do
            (``USize,``instLinearOrderPackageUSize), (``Int, ``Int.instLinearOrderPackage), (``String, ``String.instLinearOrderPackage),
            (``Char, ``Char.instLinearOrderPackage)].any (fun (kind,base) =>
              t.isConstOf kind && p.appArg!.appArg!.appArg!.isConstOf base))
-
--- These domains have at most one proof. Other dependent domains remain
--- unsupported unless represented by an explicit carrier or refinement.
-def proofDomain (t : Expr) : Bool :=
-  t.isAppOfArity ``Not 1 || t.isAppOfArity ``Membership.mem 5 ||
-  match t with
-  | .fvar ⟨.str (.num .anonymous _) "propParam"⟩ => true
-  | _ => false
 
 -- Closed-start polymorphic ranges. Check the computational dictionaries
 -- before using ordinal positions. Lawfulness and finiteness are proofs.
@@ -1172,15 +1539,40 @@ private def emitArrayLowering (op : ArrayLowering) (ctx : List (Option String))
     let input := s!"(drop {← emitExpr start ctx} (take {← emitExpr stop ctx} {← emitExpr xs ctx}))"
     return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {← emitExpr f ctx} {input})))"
 
+set_option maxHeartbeats 1000000 in
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   let e := (Bridge.PointwiseLattice.lowerRelationApp? e).getD e
   let e := (Bridge.PointwiseLattice.lower? e).getD e
   match e with
-  | .mdata _ a => emit a ctx
+  | .mdata metadata a =>
+    if metadata.getBool logicalImplicationKey then
+      let .forallE _ antecedent consequent _ := a | throw "invalid logical implication marker"
+      return s!"({← emit antecedent ctx} \\<longrightarrow> {← emit consequent (none :: ctx)})"
+    emit a ctx
   | .bvar i =>
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    if carrierBinder a then
+      if let .forallE _ classType _ _ := b then
+        if classType.isAppOfArity ``Lean.Order.CompleteLattice 1 &&
+            classType.appArg! == mkBVar 0 then
+          let i := ctx.length
+          let typeTag := mkFVar ⟨.str (.num .anonymous i) "abstractCompleteType"⟩
+          let dictTag := mkFVar ⟨.str (.num .anonymous i) "abstractCompleteDict"⟩
+          let .forallE _ _ rest _ := b.instantiate1 typeTag | throw "missing complete-lattice dictionary"
+          let inner := (rest.instantiate1 dictTag).liftLooseBVars 0 2
+          -- A CompleteLattice instance makes its carrier nonempty, so use
+          -- the full Isabelle type with the matching class constraint.
+          return ← emit inner (none :: none :: ctx)
+    if a.isAppOfArity ``Lean.Order.Heyting 2 then
+      let heytingArgs := a.getAppArgs
+      if let some i := abstractCompletePairIndex? heytingArgs[0]! heytingArgs[1]! then
+        let evidence := mkFVar ⟨.str (.num .anonymous (ctx.length)) "abstractHeytingEvidence"⟩
+        let inner := (b.instantiate1 evidence).liftLooseBVars 0 1
+        let kind := s!"'a{i}::complete_lattice"
+        let preserves := s!"(\\<forall>a::{kind}. (\\<forall>S::{kind} set. inf a (Sup S) = Sup (image (inf a) S)))"
+        return s!"({preserves} \\<longrightarrow> {← emit inner (none :: ctx)})"
     -- Keep the two ring hypotheses used by grind in the translated theorem.
     -- IsCharP α 0 says natural casts are injective at zero; NoNatZeroDivisors
     -- says multiplication by a nonzero natural is injective. Both remain
@@ -1245,11 +1637,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
             some (mkFVar ⟨.str (.num .anonymous 0) "finFiber"⟩)
           else none
         return ← emit erased (none :: ctx)
-    if a == mkSort .zero && (b.find? (·.isAppOf ``dite)).isSome then
+    if a.consumeMData == mkSort .zero then
       let i := ctx.length
       let tag := mkFVar ⟨.str (.num .anonymous i) "propParam"⟩
       let inner ← emit ((b.instantiate1 tag).liftLooseBVars 0 1) (none :: ctx)
       return s!"(\\<forall>x{i}::bool. {inner})"
+    if proofDomain a then
+      let premise ← emit a ctx
+      let body ← emit (b.instantiate1 (mkConst ``Unit.unit)) ctx
+      return s!"({premise} \\<longrightarrow> {body})"
     if let .forallE _ premise dst _ := a then
       if proofDomain premise && (dst.isAppOfArity ``List 1 || dst.isAppOfArity ``Fin 1) && !dst.hasLooseBVar 0 then
         -- A function from a proof has one value when the premise
@@ -1387,6 +1783,82 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return "([" ++ String.intercalate "," codes ++ "]::nat list)"
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
+    let args := e.getAppArgs
+    let fn := e.getAppFn.constName?.getD .anonymous
+    if e.getAppFn == pointwiseMarker "abstractCompleteJoin" then
+      unless args.size == 4 do throw "invalid pointwise join marker"
+      return s!"(sup {← emit args[2]! ctx} {← emit args[3]! ctx})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteMeet" then
+      unless args.size == 4 do throw "invalid pointwise meet marker"
+      return s!"(inf {← emit args[2]! ctx} {← emit args[3]! ctx})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteTop" then
+      unless args.size == 2 do throw "invalid pointwise top marker"
+      return s!"(top::{← ty args[0]!})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteBot" then
+      unless args.size == 2 do throw "invalid pointwise bottom marker"
+      return s!"(bot::{← ty args[0]!})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteOfProp" then
+      unless args.size == 3 do throw "invalid pointwise ofProp marker"
+      let kind ← ty args[0]!
+      return s!"(if {← emit args[2]! ctx} then (top::{kind}) else (bot::{kind}))"
+    if e.getAppFn == pointwiseMarker "abstractCompleteHimp" then
+      unless args.size == 4 do throw "invalid pointwise implication marker"
+      let kind ← ty args[0]!
+      let left ← emit args[2]! ctx
+      let right ← emit args[3]! ctx
+      let value := s!"latticeValue{ctx.length}"
+      return "(Sup {" ++ value ++ "::" ++ kind ++ ". inf " ++ left ++ " " ++ value ++
+        " \\<le> " ++ right ++ "})"
+    if fn == ``Lean.Order.bot && args.size == 2 then
+      if let some i := abstractCompleteCCPOIndex? args[0]! args[1]! then
+        return s!"(bot::'a{i}::complete_lattice)"
+    if (fn == ``Lean.Order.CompleteLattice.sup || fn == ``Lean.Order.inf) && args.size == 3 then
+      unless hasSupportedCompleteLattice args[0]! args[1]! do
+        throw "unsupported complete lattice predicate dictionary"
+      let kind ← ty args[0]!
+      let carrier := match carrier? args[0]! with
+        | some (domain, _) => domain
+        | none => "UNIV"
+      let predicate ← emit args[2]! ctx
+      let value := s!"latticeValue{ctx.length}"
+      let operation := if fn == ``Lean.Order.CompleteLattice.sup then "Sup" else "Inf"
+      return "(" ++ operation ++ " {" ++ value ++ "::" ++ kind ++ ". " ++ value ++
+        " \\<in> " ++ carrier ++ " \\<and> (" ++ predicate ++ " " ++ value ++ ")})"
+    if args.size >= 2 && (abstractCompletePairIndex? args[0]! args[1]!).isSome then
+      let kind ← ty args[0]!
+      if fn == ``Lean.Order.join && args.size == 4 then
+        return s!"(sup {← emit args[2]! ctx} {← emit args[3]! ctx})"
+      if fn == ``Lean.Order.meet && args.size == 4 then
+        return s!"(inf {← emit args[2]! ctx} {← emit args[3]! ctx})"
+      if fn == ``Lean.Order.top && args.size == 2 then return s!"(top::{kind})"
+      if fn == ``Lean.Order.CompleteLattice.ofProp && args.size == 3 then
+        return s!"(if {← emit args[2]! ctx} then (top::{kind}) else (bot::{kind}))"
+      if fn == ``Lean.Order.iSup && args.size == 4 then
+        let index := s!"latticeIndex{ctx.length}"
+        let value := s!"latticeValue{ctx.length}"
+        let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
+        let f ← emit args[3]! ctx
+        let set := match guard? with
+          | none => s!"(range ({f}))"
+          | some guard => "{" ++ value ++ "::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
+              ". " ++ guard ++ " \\<and> " ++ value ++ " = (" ++ f ++ " " ++ index ++ ") }"
+        return s!"(Sup {set})"
+      if fn == ``Lean.Order.iInf && args.size == 4 then
+        let index := s!"latticeIndex{ctx.length}"
+        let value := s!"latticeValue{ctx.length}"
+        let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
+        let f ← emit args[3]! ctx
+        let set := match guard? with
+          | none => s!"(range ({f}))"
+          | some guard => "{" ++ value ++ "::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
+              ". " ++ guard ++ " \\<and> " ++ value ++ " = (" ++ f ++ " " ++ index ++ ") }"
+        return s!"(Inf {set})"
+      if fn == ``Lean.Order.himp && args.size == 4 then
+        let left ← emit args[2]! ctx
+        let right ← emit args[3]! ctx
+        let value := s!"latticeValue{ctx.length}"
+        return "(Sup {" ++ value ++ "::" ++ kind ++ ". inf " ++ left ++ " " ++ value ++
+          " \\<le> " ++ right ++ "})"
     if let .fvar ⟨.str (.num .anonymous i) "propParam"⟩ := e then return s!"x{i}"
     if let .app (.fvar ⟨.str (.num .anonymous i) "proofValue"⟩) _ := e then
       return s!"choice{i}"
@@ -1472,7 +1944,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let b := e.appArg!.liftLooseBVars 0 1
       let body := (mkApp b (mkBVar 0)).headBeta
       if proofDomain a then
-        return s!"({← emit a ctx} \\<and> {← emit body (none :: ctx)})"
+        return s!"({← emit a ctx} \\<and> {← emit body (some "()" :: ctx)})"
       let (t,g) ← domainGuard (fun v c => emit v c) a x ctx
       let out ← emit body (some x :: ctx)
       if let some test := g then return s!"(\\<exists>{x}::{t}. {test} \\<and> {out})"
@@ -1726,6 +2198,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 && e.getAppArgs[0]! == mkSort .zero &&
         e.getAppArgs[1]!.isConstOf `Std.Internal.Order.instPartialOrderProp then
       return s!"({← emit e.appFn!.appArg! ctx} \\<longrightarrow> {← emit e.appArg! ctx})"
+    if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 &&
+        e.getAppArgs[0]!.isConstOf ``Unit &&
+        e.getAppArgs[1]!.isConstOf ``Lean.Order.instPartialOrderUnit then
+      return "True"
+    if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 &&
+        (abstractCompleteOrderIndex? e.getAppArgs[0]! e.getAppArgs[1]!).isSome then
+      return s!"({← emit e.getAppArgs[2]! ctx} \\<le> {← emit e.getAppArgs[3]! ctx})"
     if e.isAppOfArity ``PLift.down 2 || e.isAppOfArity ``PLift.up 2 then
       return ← emit e.appArg! ctx
     if e.isAppOfArity ``String.map 2 then
@@ -3782,6 +4261,10 @@ def focusedArith? (prop : String) : Option String := do
       return s!"  apply (rule allI | rule impI)+\n  subgoal premises p using p({i}) by {tac}\n  done"
   none
 
+def natGcdRedProof? (prop oldBody : String) : Option String := do
+  guard (prop.contains "::nat" && prop.contains "(gcd " && prop.contains " mod ")
+  pure <| "  by ((intro allI impI; rule gcd_red_nat[symmetric]) | (" ++ oldBody ++ "))"
+
 partial def containsDvd (e : Expr) : Bool := Id.run do
   if e.isAppOfArity ``Dvd.dvd 4 then return true
   match e with
@@ -4619,6 +5102,184 @@ proof -
 qed
 "#
 
+private def completeLatticeRangeBoundLemma : String := r#"lemma bridge_complete_lattice_range_bound:
+  fixes x y :: "'a::complete_lattice" and f g :: "'i \<Rightarrow> 'a" and i j
+  assumes h: "sup x (Sup (range f)) \<le> inf y (Inf (range g))"
+  shows "f i \<le> g j \<and> x \<le> y"
+proof
+  have ranges: "Sup (range f) \<le> Inf (range g)"
+  proof -
+    have "Sup (range f) \<le> sup x (Sup (range f))" by (rule sup_ge2)
+    also have "... \<le> inf y (Inf (range g))" by (rule h)
+    also have "... \<le> Inf (range g)" by (rule inf_le2)
+    finally show ?thesis .
+  qed
+  show "f i \<le> g j"
+  proof -
+    have "f i \<le> Sup (range f)" by (rule Sup_upper) (rule rangeI)
+    also have "... \<le> Inf (range g)" by (rule ranges)
+    also have "... \<le> g j" by (rule Inf_lower) (rule rangeI)
+    finally show ?thesis .
+  qed
+  show "x \<le> y"
+  proof -
+    have "x \<le> sup x (Sup (range f))" by simp
+    also have "... \<le> inf y (Inf (range g))" by (rule h)
+    also have "... \<le> y" by simp
+    finally show ?thesis .
+  qed
+qed
+"#
+
+private def completeLatticeHeytingBoundLemma : String := r#"lemma bridge_himp_top:
+  fixes a b :: "'a::complete_lattice"
+  assumes distribution: "\<forall>a::'a::complete_lattice. \<forall>S::'a::complete_lattice set. inf a (Sup S) = Sup (image (inf a) S)"
+    and top_le: "top \<le> Sup {x. inf a x \<le> b}"
+  shows "a \<le> b"
+proof -
+  let ?S = "{x::'a. inf a x \<le> b}"
+  have sup_top: "Sup ?S = top"
+  proof (rule order.antisym)
+    show "top \<le> Sup ?S" using top_le .
+    show "Sup ?S \<le> top" by simp
+  qed
+  have dist: "inf a (Sup ?S) = Sup (image (inf a) ?S)"
+    using distribution by blast
+  have "a \<le> inf a (Sup ?S)" by (simp add: sup_top)
+  also have "... = Sup (image (inf a) ?S)" by (rule dist)
+  also have "... \<le> b"
+  proof (rule Sup_least)
+    fix z
+    assume z: "z \<in> image (inf a) ?S"
+    then obtain x where x: "x \<in> ?S" "z = inf a x" by (auto simp: image_iff)
+    show "z \<le> b" using x by auto
+  qed
+  finally show ?thesis .
+qed
+"#
+
+private def completeLatticeSupImageLemmas : String := r#"lemma bridge_Sup_bool:
+  fixes p :: "'i \<Rightarrow> bool"
+  shows "Sup (range (\<lambda>i. if p i then (top::'a::complete_lattice) else (bot::'a))) =
+    (if \<exists>i. p i then (top::'a) else (bot::'a))"
+proof (cases "\<exists>i. p i")
+  case True
+  then obtain i where pi: "p i" by blast
+  have top_mem: "(top::'a::complete_lattice) \<in>
+      range (\<lambda>i. if p i then (top::'a) else (bot::'a))"
+    using pi by (auto intro: rangeI)
+  have top_le: "(top::'a) \<le> Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a)))"
+    by (rule Sup_upper[OF top_mem])
+  have "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) = (top::'a)"
+  proof (rule order.antisym)
+    show "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) \<le> (top::'a)" by simp
+    show "(top::'a) \<le> Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a)))" using top_le .
+  qed
+  then show ?thesis using True by simp
+next
+  case False
+  have sup_le: "Sup (range (\<lambda>i. if p i then (top::'a::complete_lattice) else (bot::'a))) \<le> (bot::'a)"
+    by (rule Sup_least) (use False in auto)
+  have "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) = (bot::'a)"
+  proof (rule order.antisym)
+    show "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) \<le> (bot::'a)" using sup_le .
+    show "(bot::'a) \<le> Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a)))" by simp
+  qed
+  then show ?thesis using False by simp
+qed
+
+lemma bridge_Sup_bool_split [simp]:
+  fixes p :: "'i \<Rightarrow> bool"
+  shows "Sup (((\<lambda>i. (top::'a::complete_lattice)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) =
+    (if \<exists>i. p i then (top::'a) else (bot::'a))"
+proof (cases "\<exists>i. p i")
+  case True
+  then obtain i where pi: "p i" by blast
+  have top_mem: "(top::'a::complete_lattice) \<in>
+      ((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})" using pi by blast
+  have top_le: "(top::'a) \<le> Sup
+      (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+       ((\<lambda>i. (bot::'a)) ` {i. \<not> p i}))"
+    by (rule Sup_upper[OF top_mem])
+  have "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) = (top::'a)"
+  proof (rule order.antisym)
+    show "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+        ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) \<le> (top::'a)" by simp
+    show "(top::'a) \<le> Sup
+        (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+         ((\<lambda>i. (bot::'a)) ` {i. \<not> p i}))" using top_le .
+  qed
+  then show ?thesis using True by simp
+next
+  case False
+  have bot_le: "(bot::'a::complete_lattice) \<le> Sup
+      (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+       ((\<lambda>i. (bot::'a)) ` {i. \<not> p i}))" by simp
+  have sup_le: "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) \<le> (bot::'a)"
+    by (rule Sup_least) (use False in auto)
+  have "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) = (bot::'a)"
+    by (rule order.antisym[OF sup_le bot_le])
+  then show ?thesis using False by simp
+qed
+
+lemma bridge_Sup_singleton:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i))) = f k"
+proof (rule order.antisym)
+  show "Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i))) \<le> f k"
+  proof (rule Sup_least)
+    fix z
+    assume z: "z \<in> range (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    then obtain i where "z = inf (if i = k then top else bot) (f i)" by auto
+    then show "z \<le> f k" by (cases "i = k") auto
+  qed
+  show "f k \<le> Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i)))"
+  proof -
+    have "inf (if k = k then top else bot) (f k) \<in>
+      range (\<lambda>i. inf (if i = k then top else bot) (f i))" by (rule rangeI)
+    then have "inf (if k = k then top else bot) (f k) \<le>
+      Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i)))"
+      by (rule Sup_upper)
+    then show ?thesis by simp
+  qed
+qed
+
+lemma bridge_Sup_singleton_rev:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (if k = i then top else bot) (f i))) = f k"
+proof -
+  have eq: "(\<lambda>i. inf (if k = i then top else bot) (f i)) =
+      (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    by (rule ext) (auto split: if_splits)
+  show ?thesis by (simp only: eq bridge_Sup_singleton)
+qed
+
+lemma bridge_Sup_singleton_right:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (f i) (if i = k then top else bot))) = f k"
+proof -
+  have eq: "(\<lambda>i. inf (f i) (if i = k then top else bot)) =
+      (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    by (rule ext) (simp add: inf_commute)
+  show ?thesis by (simp only: eq bridge_Sup_singleton)
+qed
+
+lemma bridge_Sup_singleton_rev_right:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (f i) (if k = i then top else bot))) = f k"
+proof -
+  have eq: "(\<lambda>i. inf (f i) (if k = i then top else bot)) =
+      (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    by (rule ext) (auto split: if_splits)
+  show ?thesis by (simp only: eq bridge_Sup_singleton)
+qed
+"#
+
 -- Reconstruct a closed value of an indexed derivation family as a proof
 -- of inhabitation. Every use of a constructor is replayed separately.
 private partial def derivationSteps (ds : DataEnv) (env : Environment) (owner : Name)
@@ -4803,14 +5464,116 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
-    let original := match deriv with
-      | some (stmt,_) => .ok (stmt, #[])
-      | none => translateType env ds info.type
-    let ordinary := if original.isOk then original else translateType env ds info.type true
-    let translated := if ordinary.isOk then ordinary else
-      match tagObligation? env info.type with
-      | some obligation => translateType env ds obligation true
-      | none => ordinary
+    -- Triple.iff is an explicit equivalence conversion. Predicate-transformer
+    -- normalization remains defeq-only and tries the pinned simp rules first.
+    let tripleLowering? ← if (info.type.find? fun e => e.isAppOf ``Std.WP.Triple).isSome then
+        try
+          match ← attemptMetaBounded 5000 (lowerTripleType? info.type) with
+          | some result => pure result
+          | none => pure none
+        catch _ => pure none
+      else pure none
+    let tripleMappingVerified ← match tripleLowering? with
+      | some (lowered, evidence) => do
+          let expected := mkApp2 (mkConst ``Iff) info.type lowered
+          match Kernel.check env {} evidence with
+          | .ok evidenceType => pure ((Kernel.isDefEq env {} evidenceType expected).toOption == some true)
+          | .error _ => pure false
+      | none => pure false
+    let rawBaseType := if tripleMappingVerified then
+        match tripleLowering? with
+        | some (lowered, _) => lowered
+        | none => info.type
+      else info.type
+    let sanitizedBaseType := stripLogicalImplicationMarkers rawBaseType
+    let baseType ← try
+        match ← attemptMetaBounded 5000
+            (markLogicalImplicationsCore 512 sanitizedBaseType) with
+        | some marked => pure marked
+        | none => pure sanitizedBaseType
+      catch _ => pure sanitizedBaseType
+    let hasPointwiseOrder := (baseType.find? fun e =>
+      e.isAppOfArity ``Lean.Order.PartialOrder.rel 4).isSome
+    let baseType ← if hasPointwiseOrder then
+        try
+          match ← attemptMetaBounded 5000 (PointwiseLattice.normalizePointwiseRelations baseType) with
+          | some normalized => pure normalized
+          | none => pure baseType
+        catch _ => pure baseType
+      else pure baseType
+    let hasPredTrans := hasPredicateTransformer baseType
+    let needsWpReduction := tripleMappingVerified || hasPredTrans
+    let mut candidates := #[baseType]
+    if baseType != sanitizedBaseType then
+      candidates := candidates.push sanitizedBaseType
+    if needsWpReduction then
+      let candidate? ← try
+          attemptMetaBounded 20000 do
+            let reduced ← reducePredTrans baseType
+            let cleaned := stripLogicalImplicationMarkers reduced
+            let candidate ← markLogicalImplicationsCore 512 cleaned
+            if (Kernel.isDefEq env {} baseType candidate).toOption == some true then
+              pure (some candidate)
+            else pure none
+        catch _ => pure none
+      if let some (some candidate) := candidate? then
+        candidates := #[candidate, baseType]
+        if baseType != sanitizedBaseType then
+          candidates := candidates.push sanitizedBaseType
+    let mut original : Except String (String × Array (List String × String)) :=
+      if !tripleMappingVerified then
+        match deriv with
+        | some (stmt, _) => .ok (stmt, #[])
+        | none => translateType env ds baseType
+      else translateType env ds baseType
+    let mut translationType := baseType
+    for candidate in candidates do
+      let direct := match deriv with
+        | some (stmt, _) => if tripleMappingVerified then translateType env ds candidate else .ok (stmt, #[])
+        | none => translateType env ds candidate
+      if let .ok _ := direct then
+        original := direct
+        translationType := candidate
+        break
+    let mut ordinary := match original with
+      | .ok _ => original
+      | .error _ => translateType env ds translationType true
+    if let .error _ := ordinary then
+      for candidate in candidates do
+        let relaxed := translateType env ds candidate true
+        if let .ok _ := relaxed then
+          ordinary := relaxed
+          translationType := candidate
+          break
+    if needsWpReduction then
+      if let .error _ := ordinary then
+        let fallback? ← try
+            attemptMetaBounded 20000 do
+              let reduced ← reducePredTransWhnf 512 baseType
+              let cleaned := stripLogicalImplicationMarkers reduced
+              let fallback ← markLogicalImplicationsCore 512 cleaned
+              if (Kernel.isDefEq env {} baseType fallback).toOption == some true then
+                pure (some fallback)
+              else pure none
+          catch _ => pure none
+        if let some (some fallback) := fallback? then
+          let direct := match deriv with
+            | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])
+            | none => translateType env ds fallback
+          let relaxed := match direct with
+            | .ok _ => direct
+            | .error _ => translateType env ds fallback true
+          if let .ok _ := relaxed then
+            if let .error _ := original then original := direct
+            ordinary := relaxed
+            translationType := fallback
+    let translated := match ordinary with
+      | .ok _ => ordinary
+      | .error _ =>
+        let tagInput := if needsWpReduction then translationType else sanitizedBaseType
+        match tagObligation? env tagInput with
+        | some obligation => translateType env ds obligation true
+        | none => ordinary
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
@@ -4830,7 +5593,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let (sourceProof, _) := expandProofHelpers env n value 1024
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
-    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    let rules? := if !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
@@ -4966,7 +5729,23 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else if prop.contains "else f z = undefined" && prop.contains "None" then
           "  by ((auto split: if_splits; fail) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
         else if prop.contains "else f z = undefined" then
-          if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
+          if prop.contains "::complete_lattice" && prop.contains "\\<le> (inf " &&
+              prop.contains "then (top::" && prop.contains "else (bot::" then
+            -- A pointwise premise bounds by a meet; `le_inf_iff` exposes
+            -- both projections, including the first projection used by the
+            -- conclusion, without searching for a lattice witness.
+            "  by (simp only: mem_Collect_eq if_bool_eq_conj le_inf_iff; blast)"
+          else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
+              prop.contains "then (top::" && prop.contains "else (bot::" then
+            "  by (((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
+              "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
+              "(rule order.antisym; ((rule Sup_least; auto) | (rule Sup_upper; auto)); fail)) | " ++
+              "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
+          else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
+              prop.contains "Inf (range " then
+            -- Use explicit generic complete-lattice bounds for the two image sets.
+            "  by ((rule allI | rule impI)+; erule bridge_complete_lattice_range_bound)"
+          else if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
             -- The fail combinator backtracks if simplification leaves any goal.
             let fallback := if ((prop.splitOn "\\<longrightarrow>").getLast!.splitOn "\\<or>").length > 5 then
@@ -4994,6 +5773,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             -- the existing carrier simplification; keep the old blast path.
             "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
           else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
+        else if prop.contains "::complete_lattice" && prop.contains "image (inf a) S" &&
+            prop.contains "Sup {" then
+          "  by ((rule allI | rule impI)+; auto intro: bridge_himp_top simp: ac_simps)"
+        else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
+            prop.contains "then (top::" && prop.contains "else (bot::" then
+          "  by (((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
+            "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
+            "(rule order.antisym; ((rule Sup_least; auto) | (rule Sup_upper; auto)); fail)) | " ++
+            "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
             prop.contains " + (1::nat)" && prop.contains "\\<or> False" then
@@ -5038,6 +5826,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
+    let proof := if proof.startsWith "  by " then
+        match natGcdRedProof? prop (proof.drop 5).toString with
+        | some gcdTac => gcdTac
+        | none => proof
+      else proof
     let proof := if rules?.isNone && proof.startsWith "  by " &&
         prop.contains "(map (case_prod " && prop.contains "(zip " then
         "  by ((intro allI impI; rule bridge_zip_left; auto; fail) | (" ++ (proof.drop 5).toString ++ "))"
@@ -5583,6 +6376,12 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
   if out.contains "bridge_log " || out.contains "bridge_tz " then
     out := out.replace "lemma l0:" (zeroCountLemmas ++ "lemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
+  if out.contains "bridge_complete_lattice_range_bound" then
+    out := out.replace "lemma l0:" (completeLatticeRangeBoundLemma ++ "lemma l0:")
+  if out.contains "bridge_himp_top" then
+    out := out.replace "lemma l0:" (completeLatticeHeytingBoundLemma ++ "lemma l0:")
+  if out.contains "bridge_Sup_bool" then
+    out := out.replace "lemma l0:" (completeLatticeSupImageLemmas ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   if out.contains "bridge_eq_true" || out.contains "bridge_eq_false" then
     let reflected := r#"lemma bridge_eq_true: "P \<Longrightarrow> P = True" for P

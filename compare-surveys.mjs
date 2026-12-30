@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import { readFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { resolve, join } from 'node:path'
+import { resolve, join, basename } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { surveyShardAssignments, balancedSurveyLayout, balancedSurveyShardCount } from './survey-sharding.mjs'
+import { verifyRecoveryEvidence } from './survey-recovery-report.mjs'
 
-const checkedStatuses = new Set(['batch-checked', 'partial-checked', 'unreachable-batch-checked', 'unreachable-partial-checked'])
+const checkedStatuses = new Set(['batch-checked', 'partial-checked', 'unreachable-batch-checked', 'unreachable-partial-checked',
+  'manifest-recovery-checked', 'manifest-recovery-partial'])
 const rejectedStatuses = new Set([
   'unsupported', 'frontend-or-driver-error', 'program-only', 'axiom-rejected',
   'count-mismatch', 'no-theorems', 'resource-error', 'negative-suite',
@@ -151,10 +153,33 @@ function validateCheckedRecord(record, expected, shardDir) {
   if (record.theory !== `Survey${expected.index}`) return fail('wrong theory name')
   if (!Array.isArray(record.parts) || !record.parts.length) return fail('missing theory parts')
   if (!Array.isArray(record.mapping)) return fail('missing checked mapping')
-  if (!Array.isArray(record.sources) || !Array.isArray(record.missing) || record.missing.length)
+  const recoveryStatus = record.status === 'manifest-recovery-checked' || record.status === 'manifest-recovery-partial'
+  if (!Array.isArray(record.sources) || !Array.isArray(record.missing) || (!recoveryStatus && record.missing.length))
     return fail('source lines are incomplete')
   const reachableCandidates = candidates.filter(candidate =>
     !unreachable.some(row => row.line === candidate.line && row.kind === candidate.kind))
+  if (record.status === 'manifest-recovery-checked' || record.status === 'manifest-recovery-partial') {
+    const recoveryLines = [...(record.sources||[]).map(item=>item?.[0]),...(record.missing||[]),...unresolvedDiagnostics.map(row=>row.line)].sort((a,b)=>a-b)
+    const expectedLines = reachableCandidates.map(candidate=>candidate.line).sort((a,b)=>a-b)
+    if (JSON.stringify(recoveryLines)!==JSON.stringify(expectedLines)) return fail('recovery source, missing, and guarded lines do not match inventory')
+    try {
+      const evidence=verifyRecoveryEvidence({theory:record.theory,status:record.status,recovery:record.recovery,
+        parts:record.parts||[],mapping:record.mapping||[],sources:record.sources||[],missing:record.missing||[],
+        unresolvedDiagnostics,rejected:record.rejected||[],programs:record.programs||[],expectedLines,
+        readTheory:name=>{if(basename(name)!==name)throw Error('invalid recovery theory path');return readFileSync(join(shardDir,'survey',`${name}.thy`),'utf8')},
+        readArtifact:name=>{if(basename(name)!==name)throw Error('invalid recovery snapshot path');return readFileSync(join(shardDir,'survey',name),'utf8')},
+        requireOracles:true})
+      const remaining=new Set((record.sources||[]).map(([,name])=>name))
+      const names=evidence.mapRows.map(item=>item.match(/^l\d+ (.+) #\[/)?.[1]).filter(Boolean)
+      for(const item of record.programs||[])names.push(item.slice('PROGRAM '.length))
+      for(const name of names)if(!remaining.delete(name))return fail(`recovery mapping contains unknown source ${name}`)
+      if(remaining.size!==(record.rejected||[]).length)return fail('recovery source status accounting mismatch')
+      for(const name of remaining)if(!(record.rejected||[]).some(item=>item.startsWith('REJECT unsupported '+name+' ')||item.startsWith('REJECT axiom '+name+' ')))
+        return fail(`recovery source has no rejection record: ${name}`)
+      return {ok:true,verified:evidence.checkedRows.length,
+        unconfirmed:evidence.mapRows.length-evidence.checkedRows.length+(record.missing||[]).length+unresolvedDiagnostics.length}
+    } catch(error) { return fail(error instanceof Error?error.message:String(error)) }
+  }
   const sourceLines = [...record.sources.map(item => item?.[0]), ...unresolvedDiagnostics.map(row => row.line)].sort((a, b) => a - b)
   const expectedLines = reachableCandidates.map(candidate => candidate.line).sort((a, b) => a - b)
   if (JSON.stringify(sourceLines) !== JSON.stringify(expectedLines)) return fail('source and guarded-diagnostic lines do not match inventory')

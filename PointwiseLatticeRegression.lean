@@ -89,3 +89,429 @@ elab "#assert_lattice_rewrite " target:ident expected:ident op:ident arity:num :
 #assert_lattice_rewrite regressionJoin expectedJoin Lean.Order.join 6
 #assert_lattice_rewrite regressionISup expectedISup Lean.Order.iSup 6
 #assert_lattice_rewrite regressionBot expectedBot Lean.Order.bot 4
+
+section AbstractCompleteLattice
+
+theorem propositionIndexedISupRegression (P : Prop) (f : P → Prop) (h : P) (hf : f h) :
+    (⨆ h : P, f h) := le_iSup f h hf
+
+theorem propositionEmptyFunctionRegression (P : Prop) (f g : P → Prop) (hn : ¬ P) : f = g := by
+  funext h
+  exact False.elim (hn h)
+
+variable {l : Type} [CompleteLattice l]
+
+theorem abstractCompleteLatticeRegression (x y : l) (Φ Ψ : Nat → l)
+    (h : x ⊔ (⨆ i, Φ i) ⊑ y ⊓ (⨅ j, Ψ j)) : Φ 3 ⊑ Ψ 5 ∧ x ⊑ y := by
+  grind
+
+theorem abstractPiOrderRegression (f g : Nat → l) (h : f ⊑ g) : f 0 ⊑ g 0 := by
+  exact h 0
+
+theorem abstractPiMeetRegression (P Q : Nat → l) :
+    (P ⊓ Q) = (fun i => P i ⊓ Q i) := by
+  funext i
+  exact meet_apply P Q i
+
+theorem abstractPiJoinRegression (P Q : Nat → l) :
+    (P ⊔ Q) = (fun i => P i ⊔ Q i) := by
+  funext i
+  exact join_apply P Q i
+
+theorem abstractPiOfPropRegression (p : Prop) :
+    (⌜p⌝ : Nat → l) = (fun _ => (⌜p⌝ : l)) := by
+  funext i
+  exact CompleteLattice.ofProp_apply p i
+
+theorem abstractPredicateSupRegression (c : l → Prop) :
+    Lean.Order.CompleteLattice.sup c = Lean.Order.CompleteLattice.sup c := rfl
+
+theorem abstractPredicateInfRegression (c : l → Prop) :
+    Lean.Order.inf c = Lean.Order.inf c := rfl
+
+theorem abstractOfPropRegression (p q : Prop) (r : Nat → Prop) (x y : l) :
+    (⌜True⌝ ⊓ x ⊔ (⨆ _ : Nat, ⊥) ⊔ ⌜False⌝ ⊓ y : l) = x ⊓ (⨅ _ : Nat, ⊤) ∧
+      (⌜p⌝ ⊓ ⌜q⌝ ⊔ ⨆ i, ⌜r i⌝ : l) = ⌜(p ∧ q) ∨ ∃ i, r i⌝ := by
+  grind
+
+theorem abstractHeytingRegression [Heyting l] (p q r : Prop) (x y z : l)
+    (h₁ : ⌜p⌝ ⊓ x ⊑ y ⊓ ⌜q⌝) (h₂ : (⊤ : l) ⊑ ⌜p⌝ ⇨ ⌜r⌝)
+    (h₃ : ⊤ ⊑ y ⇨ z ⊔ ⊥) (hp : p) :
+    x ⊑ y ∧ y ⊑ z ∧ ⊥ ⊑ z ∧ z ⊑ ⊤ ∧ (r ∨ (⊤ : l) ⊑ ⊥) := by
+  grind
+
+theorem singletonCompleteLatticeRegression (p : Prop) : (⌜p⌝ : Unit) = () := by
+  simp [Lean.Order.CompleteLattice.ofProp]
+
+theorem singletonCompleteLatticeOrderRegression (x y : Unit) : x ⊑ y := by
+  trivial
+
+theorem singletonCompleteLatticeOpsRegression (x y : Unit) : x ⊓ y = (⊤ : Unit) := by
+  simp
+
+theorem propositionHeytingImplicationRegression (P Q : Prop) (h : P → Q) : Lean.Order.himp P Q := by
+  rw [Lean.Order.himp_prop_eq_imp]
+  exact h
+
+noncomputable def singletonPartialJoin : Unit → Unit → Unit :=
+  @Lean.Order.join Unit Lean.Order.instCompleteLatticeUnit
+
+end AbstractCompleteLattice
+
+open Lean Elab Command in
+elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
+  let constant ← getConstInfo target.getId
+  let emitted ← match Bridge.emit constant.type with
+    | .ok text => pure text
+    | .error reason => throwError "abstract lattice emission failed: {reason}"
+  logInfo m!"abstract lattice emission {target.getId}: {emitted}"
+  unless emitted.contains expected.getString do
+    throwError "abstract lattice emission did not contain `{expected.getString}`; emitted: {emitted}"
+
+#assert_abstract_lattice_emits abstractCompleteLatticeRegression "complete_lattice"
+#assert_abstract_lattice_emits abstractCompleteLatticeRegression "Sup"
+#assert_abstract_lattice_emits abstractCompleteLatticeRegression "Inf"
+#assert_abstract_lattice_emits propositionIndexedISupRegression "(x0 \\<and> (x1 ()))"
+#assert_abstract_lattice_emits propositionIndexedISupRegression "()"
+#assert_abstract_lattice_emits propositionEmptyFunctionRegression "if x0 then UNIV else {}"
+#assert_abstract_lattice_emits abstractPiOrderRegression "\\<le>"
+#assert_abstract_lattice_emits abstractPiMeetRegression "inf"
+#assert_abstract_lattice_emits abstractPiJoinRegression "sup"
+#assert_abstract_lattice_emits abstractPiOfPropRegression "if"
+#assert_abstract_lattice_emits abstractPredicateSupRegression "Sup {"
+#assert_abstract_lattice_emits abstractPredicateInfRegression "Inf {"
+#assert_abstract_lattice_emits abstractOfPropRegression "if"
+#assert_abstract_lattice_emits abstractOfPropRegression "top::'a0::complete_lattice"
+#assert_abstract_lattice_emits abstractOfPropRegression "bot::'a0::complete_lattice"
+#assert_abstract_lattice_emits propositionHeytingImplicationRegression "x0 \\<longrightarrow> x1"
+#assert_abstract_lattice_emits abstractHeytingRegression "image (inf a) S"
+#assert_abstract_lattice_emits singletonCompleteLatticeRegression "()"
+#assert_abstract_lattice_emits singletonCompleteLatticeOrderRegression "True"
+#assert_abstract_lattice_emits singletonCompleteLatticeOpsRegression "()"
+
+open Lean Elab Command in
+elab "#assert_lattice_not_lowered " target:ident : command => do
+  let constant ← getConstInfo target.getId
+  let value ← match constant with
+    | .defnInfo info => pure info.value
+    | _ => throwError "expected a definition"
+  if (Bridge.PointwiseLattice.lower? value).isSome then
+    throwError "lattice helper lowered a partially applied operator"
+
+#assert_lattice_not_lowered singletonPartialJoin
+
+open Lean Elab Command in
+elab "#assert_noncanonical_complete_sup_rejected" : command => do
+  let fakeDictionary := mkFVar ⟨`fakeCompleteLattice⟩
+  let predicate := mkLambda `x .default (mkConst ``Nat) (mkConst ``True)
+  let application := mkAppN (mkConst ``Lean.Order.CompleteLattice.sup [Level.zero])
+    #[mkConst ``Nat, fakeDictionary, predicate]
+  match Bridge.emit application with
+  | .error _ => pure ()
+  | .ok output => throwError "accepted a noncanonical complete-lattice dictionary: {output}"
+
+#assert_noncanonical_complete_sup_rejected
+
+@[simp] theorem sourceSimpTrap (p : Prop) : (p ∨ True) = True := by
+  simp
+
+open Lean Elab Command Meta in
+elab "#assert_predtrans_ignores_source_simp" : command => do
+  let unchanged ← liftTermElabM do
+    withLocalDeclD `p (mkSort .zero) fun p => do
+      let expression := mkApp2 (mkConst ``Or) p (mkConst ``True)
+      unless (← isDefEq (← inferType expression) (mkSort .zero)) do
+        throwError "source-simp regression expression is not a proposition"
+      let reduced ← Bridge.reducePredTrans expression
+      pure (reduced == expression)
+  unless unchanged do
+    throwError "predicate-transformer reduction applied a source simp theorem"
+
+#assert_predtrans_ignores_source_simp
+
+theorem idTripleIffRegression (x : Id Nat) (post : Nat → Prop) :
+    Std.WP.Triple x (post x.run) post () := by
+  constructor
+  simpa only [Std.WP.Id.wp_apply_eq] using
+    (show post x.run ⊑ post x.run from PartialOrder.rel_refl)
+
+theorem stateTripleIffRegression (x : StateM Nat Nat) :
+    Std.WP.Triple x (fun _ => True) (fun _ _ => True) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq]
+  exact PartialOrder.rel_refl
+
+open Lean Elab Command Meta in
+elab "#assert_triple_iff_mapping " target:ident : command => do
+  let constant ← getConstInfo target.getId
+  let some (lowered, evidence) ← liftTermElabM do
+      Bridge.lowerTripleType? constant.type
+    | throwError "Triple.iff mapping was not produced"
+  let (leftMatches, evidenceChecked) ← liftTermElabM do
+    let env ← getEnv
+    let evidenceType ← match Kernel.check env {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "Triple.iff evidence failed kernel checking"
+    unless evidenceType.isAppOf ``Iff && evidenceType.getAppNumArgs == 2 do
+      throwError "Triple.iff evidence did not prove an equivalence"
+    let expected ← mkAppM ``Iff #[constant.type, lowered]
+    let left := evidenceType.getAppArgs[0]!
+    pure (← isDefEq left constant.type, ← isDefEq evidenceType expected)
+  unless leftMatches && evidenceChecked do
+    throwError "Triple.iff mapping evidence did not match the original source type"
+  logInfo m!"checked Triple.iff mapping for {target.getId}"
+
+#assert_triple_iff_mapping idTripleIffRegression
+#assert_triple_iff_mapping stateTripleIffRegression
+
+open Lean Elab Command Meta in
+elab "#assert_state_m_wp_reduction " target:ident : command => do
+  let constant ← getConstInfo target.getId
+  let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
+    | throwError "StateM Triple did not produce a checked WP mapping"
+  let (recognized, reduced, equivalent, noWpHead) ← liftTermElabM do
+    let pointwise ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
+    let recognized := Bridge.hasPredicateTransformer pointwise
+    let reduced ← Bridge.reducePredTrans pointwise
+    let sourceEquivalent ← isDefEq lowered pointwise
+    let reducedEquivalent ← isDefEq pointwise reduced
+    let noWpHead := (reduced.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
+    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, noWpHead)
+  unless recognized && equivalent && noWpHead do
+    throwError "StateM WP reduction did not preserve and expose the pinned semantics: {reduced}"
+
+#assert_state_m_wp_reduction stateTripleIffRegression
+
+def RegressionOpaqueHeapProp : Type := Nat → Prop
+
+instance : CompleteLattice RegressionOpaqueHeapProp :=
+  inferInstanceAs (CompleteLattice (Nat → Prop))
+
+def regressionOpaqueHeapLe (P Q : RegressionOpaqueHeapProp) : Prop := P ⊑ Q
+
+def regressionOpaqueHeapLeExpected (P Q : RegressionOpaqueHeapProp) : Prop :=
+  ∀ n, P n → Q n
+
+def regressionOpaqueCustomOrder : PartialOrder RegressionOpaqueHeapProp where
+  rel := Eq
+  rel_refl := by intro x; rfl
+  rel_trans := by intro x y z hxy hyz; exact hxy.trans hyz
+  rel_antisymm := by intro x y hxy _; exact hxy
+
+def regressionOpaqueCustomLe (P Q : RegressionOpaqueHeapProp) : Prop :=
+  @Lean.Order.PartialOrder.rel RegressionOpaqueHeapProp regressionOpaqueCustomOrder P Q
+
+open Lean Elab Command Meta in
+elab "#assert_canonical_pointwise_relation " target:ident expected:ident : command => do
+  let .defnInfo source ← getConstInfo target.getId | throwError "expected a relation definition"
+  let .defnInfo expected ← getConstInfo expected.getId | throwError "expected a definition"
+  let (sourceMatches, expectedMatches) ← liftTermElabM do
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations source.value
+    pure (← isDefEq source.value normalized, ← isDefEq normalized expected.value)
+  unless sourceMatches && expectedMatches do
+    throwError "canonical pointwise relation was not exposed definitionally"
+
+open Lean Elab Command Meta in
+elab "#assert_custom_pointwise_relation_rejected " target:ident expected:ident : command => do
+  let .defnInfo source ← getConstInfo target.getId | throwError "expected a relation definition"
+  let .defnInfo expected ← getConstInfo expected.getId | throwError "expected a definition"
+  let (sourceMatches, expectedMatches) ← liftTermElabM do
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations source.value
+    pure (← isDefEq source.value normalized, ← isDefEq normalized expected.value)
+  unless sourceMatches && !expectedMatches do
+    throwError "custom PartialOrder was incorrectly treated as the canonical pointwise order"
+
+#assert_canonical_pointwise_relation regressionOpaqueHeapLe regressionOpaqueHeapLeExpected
+#assert_custom_pointwise_relation_rejected regressionOpaqueCustomLe regressionOpaqueHeapLeExpected
+
+def RegressionOpaqueHeapUnit : Type := Nat → Unit
+
+instance : CompleteLattice RegressionOpaqueHeapUnit :=
+  inferInstanceAs (CompleteLattice (Nat → Unit))
+
+def regressionOpaqueHeapUnitLe (P Q : RegressionOpaqueHeapUnit) : Prop := P ⊑ Q
+
+open Lean Elab Command Meta in
+elab "#assert_data_pointwise_order_untouched " target:ident : command => do
+  let .defnInfo source ← getConstInfo target.getId | throwError "expected a relation definition"
+  let (unchanged, equivalent) ← liftTermElabM do
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations source.value
+    pure (normalized == source.value, ← isDefEq source.value normalized)
+  unless unchanged && equivalent do
+    throwError "data-valued function order was rewritten as a predicate order"
+
+#assert_data_pointwise_order_untouched regressionOpaqueHeapUnitLe
+
+inductive RegressionCustomProg (α : Type) where
+  | mk : α → RegressionCustomProg α
+
+instance : Std.WP.WP (RegressionCustomProg Nat) Nat Prop Unit where
+  trans _ := Lean.Order.PredTrans.mk
+    (fun _ _ => True)
+    (by
+      intro post post' eposts eposts' hpost heposts
+      trivial)
+theorem customWPTripleRegression :
+    Std.WP.Triple (RegressionCustomProg.mk 1) True (fun _ => True) () := by
+  constructor
+  exact PartialOrder.rel_refl
+
+#assert_triple_iff_mapping customWPTripleRegression
+
+theorem proofIndexedImplicationRegression (P Q : Prop) (hpq : P → Q) (hqp : Q → P) :
+    P ↔ Q := ⟨hpq, hqp⟩
+
+def regressionPropWrapper (p : Prop) : Prop := p
+
+theorem wrappedPlainImplicationRegression (Q R : Prop) (hq : Q) :
+    regressionPropWrapper ((Q → R) → R) := by
+  exact fun implication => implication hq
+
+theorem negatedPropImplicationRegression (P : Prop) : ¬ P → P → False := by
+  intro hn hp
+  exact hn hp
+
+open Lean Elab Command Meta in
+elab "#assert_marked_implication_emits " target:ident expected:str : command => do
+  let constant ← getConstInfo target.getId
+  let marked ← liftTermElabM (Bridge.markLogicalImplications constant.type)
+  match Bridge.emit marked with
+  | .ok text =>
+      unless text.contains expected.getString do
+        throwError "marked implication did not emit the expected Isabelle implication: {text}"
+  | .error error => throwError "marked implication failed to emit: {error}"
+
+#assert_marked_implication_emits proofIndexedImplicationRegression "x0 \\<longrightarrow> x1"
+#assert_marked_implication_emits wrappedPlainImplicationRegression "x0 \\<longrightarrow> ((x0 \\<longrightarrow> x1) \\<longrightarrow> x1)"
+
+open Lean Elab Command Meta in
+elab "#assert_negation_is_not_exposed_as_implication" : command => do
+  let info ← getConstInfo ``negatedPropImplicationRegression
+  let marked ← liftTermElabM (Bridge.markLogicalImplications info.type)
+  match Bridge.emit marked with
+  | .ok text =>
+      unless text.contains "\\<not>" do
+        throwError "negation was expanded while marking implications: {text}"
+  | .error error => throwError "negation regression failed to emit: {error}"
+
+#assert_negation_is_not_exposed_as_implication
+
+theorem regressionNatGcdStep (a b : Nat) : Nat.gcd b (a % b) = Nat.gcd a b := by
+  rw [Nat.gcd_comm b (a % b), ← Nat.gcd_rec, Nat.gcd_comm]
+
+theorem regressionNatGcdStepExtra (ignored left right : Nat) :
+    Nat.gcd right (left % right) = Nat.gcd left right := by
+  rw [Nat.gcd_comm right (left % right), ← Nat.gcd_rec, Nat.gcd_comm]
+
+def regressionCustomPredicateOrder : Lean.Order.PartialOrder (Nat → Prop) where
+  rel := fun p q => p = q
+  rel_refl := fun {p} => Eq.refl p
+  rel_trans := fun {p q r} hpq hqr => Eq.trans hpq hqr
+  rel_antisymm := fun {p q} hpq _ => hpq
+
+open Lean Elab Command in
+elab "#assert_nat_gcd_red_dispatch" : command => do
+  let info ← getConstInfo ``regressionNatGcdStep
+  let .ok sample := Bridge.emit info.type |
+    throwError "could not emit the nat gcd regression proposition"
+  let fallback := "fallback-proof"
+  let some script := Bridge.natGcdRedProof? sample fallback |
+    throwError "nat gcd modulo dispatch was not selected"
+  unless script.contains "gcd_red_nat[symmetric]" && script.contains fallback do
+    throwError "nat gcd modulo dispatch lost its theorem or fallback"
+  if (Bridge.natGcdRedProof? "(gcd x0 x1 ::nat) = gcd x1 x0" fallback).isSome then
+    throwError "nat gcd dispatch selected a goal without modulo"
+  let extraInfo ← getConstInfo ``regressionNatGcdStepExtra
+  let .ok extraProp := Bridge.emit extraInfo.type |
+    throwError "could not emit the alpha-renamed nat gcd regression proposition"
+  unless (Bridge.natGcdRedProof? extraProp fallback).isSome do
+    throwError "nat gcd dispatch rejected an extra-binder/renamed proposition"
+
+#assert_nat_gcd_red_dispatch
+
+open Lean Elab Command Meta in
+elab "#assert_canonical_predicate_relation_lowering" : command => do
+  let (predicateText, listPredicateText, propositionText, rejectedCustom) ← liftTermElabM do
+    let emitRelation (carrier dictionary : Expr) : MetaM String := do
+      withLocalDeclD `P carrier fun p => withLocalDeclD `Q carrier fun q => do
+        let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
+          #[some carrier, some dictionary, some p, some q]
+        let some lowered := Bridge.PointwiseLattice.lowerRelationApp? relation |
+          throwError "canonical predicate relation was not lowered"
+        unless (← Meta.isDefEq relation lowered) do
+          throwError "canonical predicate relation lowering changed its meaning"
+        let closed ← Meta.mkForallFVars #[p, q] lowered
+        match Bridge.emit closed with
+        | .ok text => pure text
+        | .error error => throwError "canonical predicate relation failed to emit: {error}"
+    let domain := mkConst ``Nat
+    let predicateType := mkForall .anonymous .default domain (mkSort .zero)
+    let family := mkLambda `i .default domain (mkSort .zero)
+    let propComplete := mkConst ``Std.Internal.Order.instCompleteLatticeProp
+    let instances := mkLambda `i .default domain propComplete
+    let complete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some domain, some family, some instances]
+    let assertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk #[some predicateType, some complete]
+    let assertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some predicateType, some assertion]
+    let predicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some predicateType, some assertionComplete]
+    let predicateText ← emitRelation predicateType predicateOrder
+    let listDomain ← Meta.mkAppM ``List #[domain]
+    let listPredicateType := mkForall .anonymous .default listDomain (mkSort .zero)
+    let listFamily := mkLambda `i .default listDomain (mkSort .zero)
+    let listInstances := mkLambda `i .default listDomain propComplete
+    let listComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some listDomain, some listFamily, some listInstances]
+    let listAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some listPredicateType, some listComplete]
+    let listAssertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some listPredicateType, some listAssertion]
+    let listPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some listPredicateType, some listAssertionComplete]
+    let listPredicateText ← emitRelation listPredicateType listPredicateOrder
+    let propositionType := mkSort .zero
+    let propositionAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some propositionType, some propComplete]
+    let propositionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some propositionType, some propositionAssertion]
+    let propositionOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some propositionType, some propositionComplete]
+    let propositionText ← emitRelation propositionType propositionOrder
+    let customOrder ← Meta.mkConstWithFreshMVarLevels ``regressionCustomPredicateOrder
+    let rejectedCustom ← withLocalDeclD `P predicateType fun p =>
+      withLocalDeclD `Q predicateType fun q => do
+        let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
+          #[some predicateType, some customOrder, some p, some q]
+        pure (Bridge.PointwiseLattice.lowerRelationApp? relation).isNone
+    pure (predicateText, listPredicateText, propositionText, rejectedCustom)
+  unless predicateText.contains "\\<longrightarrow>" && predicateText.contains "x2" do
+    throwError "pointwise Prop relation was not emitted as a quantified implication: {predicateText}"
+  unless listPredicateText.contains "\\<longrightarrow>" do
+    throwError "List Nat predicate relation was not emitted pointwise: {listPredicateText}"
+  unless propositionText.contains "x0 \\<longrightarrow> x1" do
+    throwError "Prop assertion relation was not emitted as implication: {propositionText}"
+  unless rejectedCustom do
+    throwError "custom predicate order was incorrectly treated as pointwise implication"
+
+#assert_canonical_predicate_relation_lowering
+
+open Lean Elab Command Meta in
+elab "#assert_source_implication_marker_is_untrusted" : command => do
+  let emitted ← liftTermElabM do
+    withLocalDeclD `P (mkSort .zero) fun p => do
+      let functionType ← mkArrow p (mkConst ``Nat)
+      withLocalDeclD `f functionType fun f => do
+        let equality ← mkEq f f
+        let sourceType ← Meta.mkForallFVars #[p, f] equality
+        let forged := mkMData (KVMap.empty.setBool Bridge.logicalImplicationKey true) sourceType
+        let cleaned ← Bridge.markLogicalImplications forged
+        match Bridge.emit cleaned with
+        | .ok text => pure text
+        | .error error => throwError "marker sanitization regression failed to emit: {error}"
+  unless emitted.contains "if x0 then UNIV else {}" do
+    throwError "source metadata removed the guard from a proof-indexed data function: {emitted}"
+
+#assert_source_implication_marker_is_untrusted
