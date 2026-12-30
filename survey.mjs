@@ -12,6 +12,7 @@ import {explicitNoTheoremCoverage,manifestRecoveryAccounting,manifestSourceAccou
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
+import {isLargeArithmeticSingleton} from './survey-large-arithmetic.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
 const root = process.argv[2]
@@ -300,11 +301,14 @@ for (const [i,r] of candidates.entries()){
   // can still build twenty together, and successful siblings are rechecked
   // whenever any theory in their session fails.
   const splitLists=map.length>30 && sourceTheory.includes('(lists ')
-  const limit=process.env.SCOPE==='division'?12:splitLists?1:48
+  const largeArithmeticBlocks=blocks.map(block=>isLargeArithmeticSingleton(block))
+  const hasLargeArithmetic=largeArithmeticBlocks.some(Boolean)
+  const limit=hasLargeArithmetic?1:process.env.SCOPE==='division'?12:splitLists?1:48
   for(let start=0;start<map.length;start+=limit){
     const part=map.length<=limit?name:name+'P'+parts.length
     if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+limit).join('')+'end\n')
-    parts.push({r,name:part,map:map.slice(start,start+limit)})
+    parts.push({r,name:part,map:map.slice(start,start+limit),
+      largeArithmetic:largeArithmeticBlocks.slice(start,start+limit).some(Boolean)})
   }
   for(const part of parts)scripts.push({...part,parts,original:name,interpretation:header.includes('fun bridge_interp '),modularPower:header.includes('definition bridge_powmod ')})
 }
@@ -347,7 +351,8 @@ function isolate(s){
     const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
     if(prefix===header)throw Error('invalid header '+s.name)
     writeFileSync(base+'/'+name+'.thy',prefix+blocks.slice(start,end).join('')+'end\n')
-    return {name,r:s.r,map:s.map.slice(start,end),...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
+    return {name,r:s.r,map:s.map.slice(start,end),largeArithmetic:blocks.slice(start,end).some(isLargeArithmeticSingleton),
+      ...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
       ...(s.manifestLines?{manifestLines:s.manifestLines}:{})}
   })
   s.parts.splice(index,1,...children)
@@ -375,7 +380,8 @@ function queueLemmas(s){
     const name=s.name+(s.name===s.original?'P'+i:path.replaceAll('0','L').replaceAll('1','R'))
     const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
     writeFileSync(base+'/'+name+'.thy',prefix+block+'end\n')
-    return {name,r:s.r,map:[s.map[i]],...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
+    return {name,r:s.r,map:[s.map[i]],largeArithmetic:isLargeArithmeticSingleton(block),
+      ...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
       ...(s.manifestLines?{manifestLines:s.manifestLines}:{})}
   })
   s.parts.splice(index,1,...children)
@@ -384,7 +390,7 @@ function queueLemmas(s){
 let attempt=0
 function check(group,adaptFile=null){
   writeFileSync(base+'/ROOT','session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n')
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation))?'timeout=180':'timeout=35','-D','build/survey'],
+  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation || s.largeArithmetic))?'timeout=180':'timeout=35','-D','build/survey'],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   if(process.env.SCOPE==='division')
@@ -443,6 +449,11 @@ for(const script of scripts){
   // Large exponents require many kernel-checked arithmetic reductions.
   // Keep this proof budget independent of unrelated theories.
   if(script.modularPower){
+    check([script])
+    continue
+  }
+  if(script.largeArithmetic){
+    if(batch.length){check(batch);batch=[]}
     check([script])
     continue
   }
