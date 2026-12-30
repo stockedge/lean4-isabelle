@@ -1,0 +1,77 @@
+name: Frontend error recovery experiment
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify-frontend-recovery]
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      FRONTEND_RECOVERY_TIMEOUT_MS: 6600000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            doc/examples
+      - name: Install pinned Lean and Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Check runner and focused safety tests
+        run: |
+          lean --version
+          isabelle version
+          node --test frontend-recovery.test.mjs
+          node --check frontend-recovery.mjs
+      - name: Run unchanged-source frontend recovery cases
+        run: |
+          mkdir -p build/frontend-recovery
+          lean --run DeclarationAudit.lean FrontendRecoveryFixture.lean > build/frontend-recovery/fixture-parser-row.json
+          node --input-type=module -e '
+            import {readFileSync,writeFileSync} from "node:fs";
+            const raw=readFileSync("build/frontend-recovery/fixture-parser-row.json","utf8").trim();
+            if(!raw.startsWith("DECL_AUDIT\t")) throw Error("missing DECL_AUDIT record prefix");
+            const row=JSON.parse(raw.slice("DECL_AUDIT\t".length));
+            row.file="tests/elab/FrontendRecoveryFixture.lean";
+            const commit="6be762c4573d467cf3159beda61a8e74cc269a36";
+            const source=readFileSync("FrontendRecoveryFixture.lean","utf8");
+            writeFileSync("build/frontend-recovery/fixture-parser-report.json",JSON.stringify({commit,source:"repository-regression-fixture",sourceOverrides:{[row.file]:source},results:[row]},null,2)+"\n");'
+          parser_status=0
+          node declaration-audit.mjs upstream tests/lean/grind/experiments/bitvec.lean tests/elab/idSuggestShort.lean tests/elab/idSuggestEvery.lean tests/elab/idSuggestPostHoc.lean > build/frontend-recovery/upstream-parser-report.json || parser_status=$?
+          test "$parser_status" -le 1
+          node frontend-recovery.mjs upstream build/frontend-recovery/fixture-parser-report.json build/frontend-recovery/fixture tests/elab/FrontendRecoveryFixture.lean
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const r=JSON.parse(readFileSync("build/frontend-recovery/fixture/recovery-report.json","utf8")).results[0];
+            if(r.status!=="frontend-error-partial-environment" || !r.frontend?.frontendHasErrors ||
+              !r.frontend?.environmentAvailable || r.verifiedDeclarations<1 || r.fullFileChecked!==false)
+              throw Error(JSON.stringify(r));'
+          node frontend-recovery.mjs upstream build/frontend-recovery/upstream-parser-report.json build/frontend-recovery/upstream \
+            tests/lean/grind/experiments/bitvec.lean tests/elab/idSuggestShort.lean tests/elab/idSuggestEvery.lean tests/elab/idSuggestPostHoc.lean
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-recovery-experiment
+          path: build/frontend-recovery/**
+          if-no-files-found: ignore
