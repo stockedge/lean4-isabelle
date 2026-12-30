@@ -4900,7 +4900,9 @@ lemma bridge_lexD:
               val SOME nnd = get_first (fn th => if nnd_prem th then SOME th else NONE) prems
               fun specialize th t =
                 Drule.infer_instantiate' c [NONE, SOME (Thm.cterm_of c t)] @{thm spec} OF [th]
-              val nndAt = specialize (specialize nnd (HOLogic.mk_number HOLogic.natT scale)) target
+              val natScale = HOLogic.mk_number HOLogic.natT scale
+              val nndAtK = Simplifier.full_simplify c (specialize nnd natScale)
+              val nndAt = specialize nndAtK target
             in Goal.prove c [] [] goalEq (fn {context,...} =>
               Method.insert_tac context [nndAt,scaledFact] 1 THEN asm_full_simp_tac context 1) end
           in Method.insert_tac c (cancel :: prems) 1 THEN
