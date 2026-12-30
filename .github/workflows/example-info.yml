@@ -36,15 +36,23 @@ jobs:
             const text=records[0];
             const r=JSON.parse(text.slice("EXAMPLE_INFO_PROBE\t".length));
             const has=(rows,line,pred=()=>true)=>rows.some(row=>row.line===line && pred(row));
+            const spanKey=span=>`${span.startLine}:${span.startColumn}-${span.endLine}:${span.endColumn}`;
             if(!r.frontendHasErrors) throw Error("intentional failed example did not leave a frontend error");
-            if(!has(r.proofDeclarations,2) || !has(r.proofDeclarations,3) || !has(r.proofDeclarations,4) || !has(r.proofDeclarations,5))
+            if(!has(r.proofDeclarations,2) || !has(r.proofDeclarations,3) || !has(r.proofDeclarations,4) ||
+              !has(r.proofDeclarations,5) || !has(r.proofDeclarations,6))
               throw Error("missing declaration info at expected example locations: "+JSON.stringify(r.proofDeclarations));
-            for(const line of [2,3,5]) if(!has(r.bodyValues,line,row=>row.hasValue))
-              throw Error("successful example lacks a saved body at line "+line);
-            if(has(r.bodyValues,4,row=>row.hasValue)) throw Error("failed example body was treated as successful");
-            for(const line of [2,3,5]) if(!has(r.termExpectedTypes,line,row=>row.hasExpectedType))
+            if(new Set(r.proofDeclarations.map(row=>row.name)).size===r.proofDeclarations.length)
+              throw Error("fixture no longer checks repeated anonymous example names");
+            const typedSpans=new Set(r.termExpectedTypes.map(row=>spanKey(row.span)));
+            for(const line of [2,3,6]) if(!has(r.bodyValues,line,row=>row.hasValue && !row.hasSorry && !row.hasMVar))
+              throw Error("successful example lacks a closed saved body at line "+line);
+            for(const line of [4,5]) if(has(r.bodyValues,line,row=>row.hasValue && !row.hasSorry && !row.hasMVar))
+              throw Error("failed or sorry example was treated as a valid proof at line "+line);
+            for(const body of r.bodyValues.filter(row=>[2,3,6].includes(row.line) && row.hasValue && !row.hasSorry && !row.hasMVar))
+              if(!typedSpans.has(spanKey(body.span))) throw Error("body lacks a matching expected-type info node at "+spanKey(body.span));
+            for(const line of [2,3,4,5,6]) if(!has(r.termExpectedTypes,line,row=>row.hasExpectedType))
               throw Error("example lacks expected-type context at line "+line);
-            console.log(JSON.stringify({frontendHasErrors:r.frontendHasErrors,proofLines:r.proofDeclarations.map(x=>x.line),savedBodyLines:r.bodyValues.filter(x=>x.hasValue).map(x=>x.line),typedLines:r.termExpectedTypes.map(x=>x.line)}));'
+            console.log(JSON.stringify({frontendHasErrors:r.frontendHasErrors,proofLines:r.proofDeclarations.map(x=>x.line),validBodyLines:r.bodyValues.filter(x=>x.hasValue && !x.hasSorry && !x.hasMVar).map(x=>x.line),typedLines:r.termExpectedTypes.map(x=>x.line)}));'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

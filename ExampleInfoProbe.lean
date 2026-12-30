@@ -2,6 +2,14 @@ import Lean
 
 open Lean
 
+private def syntaxSpanJson (fileMap : FileMap) (stx : Syntax) : Json :=
+  let start := fileMap.toPosition (stx.getPos?.getD 0)
+  let stop := fileMap.toPosition (stx.getTailPos?.getD (stx.getPos?.getD 0))
+  Json.mkObj [
+    ("startLine", toJson start.line), ("startColumn", toJson start.column),
+    ("endLine", toJson stop.line), ("endColumn", toJson stop.column)
+  ]
+
 private def commandInfoTrees (snap : Language.Lean.InitialSnapshot) : Array Elab.InfoTree :=
   (Language.Lean.foldCmdSnaps? snap (#[] : Array Elab.InfoTree) fun trees command =>
     match command.elabSnap.infoTreeSnap.get.infoTree? with
@@ -16,6 +24,7 @@ unsafe def main (_ : List String) : IO Unit := do
     "example : True := by trivial",
     "example (n : Nat) : n = n := rfl",
     "example : False := by exact True.intro",
+    "example : True := by sorry",
     "example : True := by trivial",
     "end ExampleInfoProbe",
     ""
@@ -48,7 +57,9 @@ unsafe def main (_ : List String) : IO Unit := do
         if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
           if decl.isProof then
             pure <| rows.push <| Json.mkObj [
-              ("line", toJson line), ("name", toJson decl.declName.toString), ("isProof", toJson true)
+              ("line", toJson line), ("name", toJson decl.declName.toString), ("isProof", toJson true),
+              ("headerSpan", syntaxSpanJson context.fileMap decl.headerRef),
+            ("bodySpan", syntaxSpanJson context.fileMap info.stx)
             ]
           else pure rows
         else pure rows
@@ -60,7 +71,10 @@ unsafe def main (_ : List String) : IO Unit := do
       | .ofCustomInfo custom =>
         if let some body := custom.value.get? Elab.Term.BodyInfo then
           pure <| rows.push <| Json.mkObj [
-            ("line", toJson line), ("hasValue", toJson body.value?.isSome)
+            ("line", toJson line), ("hasValue", toJson body.value?.isSome),
+            ("hasSorry", toJson (body.value?.any Expr.hasSorry)),
+            ("hasMVar", toJson (body.value?.any Expr.hasMVar)),
+            ("span", syntaxSpanJson context.fileMap info.stx)
           ]
         else pure rows
       | _ => pure rows
@@ -72,7 +86,8 @@ unsafe def main (_ : List String) : IO Unit := do
         if term.expectedType?.isSome then
           pure <| rows.push <| Json.mkObj [
             ("line", toJson line), ("hasExpectedType", toJson true),
-            ("fvarCount", toJson term.lctx.getFVarIds.size)
+            ("fvarCount", toJson term.lctx.getFVarIds.size),
+            ("span", syntaxSpanJson context.fileMap info.stx)
           ]
         else pure rows
       | _ => pure rows
