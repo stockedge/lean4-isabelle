@@ -234,7 +234,8 @@ theorem stateTripleIffRegression (x : StateM Nat Nat) :
     Std.WP.Triple x (fun _ => True) (fun _ _ => True) () := by
   constructor
   intro s
-  simp
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq]
+  exact PartialOrder.rel_refl
 
 open Lean Elab Command Meta in
 elab "#assert_triple_iff_mapping " target:ident : command => do

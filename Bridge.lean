@@ -305,12 +305,19 @@ def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
   Meta.forallTelescope e fun xs body => do
     unless body.isAppOf ``Std.WP.Triple do return none
     let args := body.getAppArgs
-    let info ← Meta.getFunInfoNArgs body.getAppFn args.size
-    let mut explicitArgs := #[]
-    for i in [:args.size] do
-      if let some param := info.paramInfo[i]? then
-        if param.isExplicit then explicitArgs := explicitArgs.push args[i]!
-    let iffProof ← Meta.mkAppM ``Std.WP.Triple.iff explicitArgs
+    let sourceDecl ← getConstInfo ``Std.WP.Triple
+    let theoremDecl ← getConstInfo ``Std.WP.Triple.iff
+    let sourceNames ← Meta.forallTelescopeReducing sourceDecl.type fun sourceParams _ => do
+      sourceParams.mapM fun param => return (← param.fvarId!.getDecl).userName
+    let theoremNames ← Meta.forallTelescopeReducing theoremDecl.type fun theoremParams _ => do
+      theoremParams.mapM fun param => return (← param.fvarId!.getDecl).userName
+    unless sourceNames.size == args.size do
+      throwError "could not align Triple application arguments"
+    let mut theoremArgs := #[]
+    for theoremName in theoremNames do
+      let sourceIndex? := (List.range sourceNames.size).find? fun i => sourceNames[i]! == theoremName
+      theoremArgs := theoremArgs.push (sourceIndex?.map fun i => args[i]!)
+    let iffProof ← Meta.mkAppOptM ``Std.WP.Triple.iff theoremArgs
     let iffType ← Meta.inferType iffProof
     let iffArgs := iffType.getAppArgs
     unless iffType.isAppOf ``Iff && iffArgs.size == 2 do
