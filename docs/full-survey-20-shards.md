@@ -1,5 +1,26 @@
 # Full survey evidence: 20 shards
 
+## Latest complete artifact set
+
+The latest downloaded 20-shard artifact set is [run 52786144099](https://github.com/stockedge/lean4-isabelle/actions/runs/52786144099), from translator commit `179017e67d1afaf2a692739847ecd55c8c9ba23a` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. It is evidence for that tested commit; it does not include changes made later on this branch or add any focused-run results. All 20 shard directories were compared against the earlier [run 52734356523](https://github.com/stockedge/lean4-isabelle/actions/runs/52734356523). The comparison reports both runs verified, with no issues: verified declarations rose from 11,326 to 11,435, while unconfirmed declarations fell from 1,515 to 1,511. Mixed files rose from 160 to 164, not-proved declarations fell from 1,304 to 1,284, unconfirmed files stayed at 72, and artifact-verified files rose from 994 to 1,010.
+
+The latest report credits 11,435 of 23,039 candidates: 1,840 proof-guided and 9,595 independently reproved. The sum is `1,840 + 9,595 = 11,435`. Compared with run 52734356523, 36 files gained 125 verified declarations and five files lost 16, for a net gain of 109. The file-level losses were `simp_arith1` (1), `grind_ctorIdx` (5), `simprocSInt` (4), `simprocUInt` (4), and `sym_simp_2` (2). Later targeted runs addressed some of these losses, including runs [52816381213](https://github.com/stockedge/lean4-isabelle/actions/runs/52816381213), [52804056668](https://github.com/stockedge/lean4-isabelle/actions/runs/52804056668), and [52805105340](https://github.com/stockedge/lean4-isabelle/actions/runs/52805105340); those separate results are not added to this full-run aggregate.
+
+This run still failed the workflow's full-coverage gate. The report validates the downloaded evidence and oracle guards; it does not turn incomplete coverage into a passing survey. As with the earlier run below, survey inventory is heuristic and the HOL check proves the translated proposition, not general semantic preservation from Lean.
+
+Reproduce the report and comparison from separate artifact directories:
+
+```sh
+gh run download 52786144099 -D survey21
+gh run download 52734356523 -D survey20
+node report.mjs survey21 --require-oracles --allow-legacy-recovery-source
+node compare-surveys.mjs survey20 survey21 --shards=20 --allow-legacy-recovery-source
+```
+
+`--allow-legacy-recovery-source` is an explicit compatibility mode for older recovery artifacts that omitted `.recovery-source` files. The reporter accepts a missing snapshot only when the recorded SHA-256 matches the named original unsplit recovery theory byte-for-byte; missing or mismatched evidence remains an error. The report generated from run 52786144099 is checked in as `coverage.json` (SHA-256 `dc2e99a5e6e9e1d243564a94aa0d350bad917db6a94fcb2db7d8dd17809d8406`).
+
+## Earlier complete artifact set
+
 The [20-shard full survey run 52734356523](https://github.com/stockedge/lean4-isabelle/actions/runs/52734356523) used workflow commit `4ee485283d09cd87eba73188c26112240dec10cf` and the pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shard artifacts were downloaded and `node report.mjs survey20 --require-oracles` completed successfully.
 
 The report covers 23,039 declaration candidates in 2,530 files from the pinned `tests/` and `doc/examples/` trees. Isabelle independently checked 11,326 translated statements: 1,840 proof-guided and 9,486 reproved. Another 11,713 candidates did not receive verified credit. The report classifies files as follows:
