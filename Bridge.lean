@@ -2743,6 +2743,10 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``Nat.le_of_lt 2 then return ["rule impI", "erule less_imp_le"]
     if e.isAppOfArity ``Nat.le_of_lt 3 then return "rule less_imp_le" :: (← steps e.appArg!)
     if e.isAppOfArity ``Nat.succ_ne_zero 1 then return ["rule Suc_not_Zero"]
+    -- Boolean proof reflection carries propositions through equalities with
+    -- true/false; replay the corresponding source premise explicitly.
+    if e.isAppOfArity ``eq_true 2 then return "rule bridge_eq_true" :: (← steps e.appArg!)
+    if e.isAppOfArity ``eq_false 2 then return "rule bridge_eq_false" :: (← steps e.appArg!)
     -- Both propositional equality and iff are equality on HOL bool.
     -- Eq.mp at higher universes transports data, not a proof of a proposition.
     if e.isAppOfArity ``propext 3 then return ← steps e.appArg!
@@ -2798,6 +2802,66 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``And.right 3 then return ["erule conjunct2"]
     if e.isAppOfArity ``id 2 then return ← steps e.appArg!
     none
+
+def isProofDeclaration (env : Environment) (type : Expr) : Bool :=
+  match Kernel.check env {} type with
+  | .ok sort => (Kernel.isDefEq env {} sort (mkSort .zero)).toOption == some true
+  | .error _ => false
+
+partial def ownedProofHelperName (owner candidate : Name) : Bool :=
+  match candidate with
+  | .str parent component =>
+    owner.isPrefixOf parent && component.startsWith "_proof_" &&
+      (parent == owner || ownedProofHelperName owner parent)
+  | _ => false
+
+def sourceProofBody? (env : Environment) (name : Name) (levels : List Level) : Option Expr := do
+  let some info := env.constants.map₂.find? name | none
+  guard (isProofDeclaration env info.type)
+  let (body, levelParams) ← match info with
+    | .defnInfo defn => if defn.safety == .safe then some (defn.value, defn.levelParams) else none
+    | .thmInfo thm => some (thm.value, thm.levelParams)
+    | _ => none
+  return body.instantiateLevelParams levelParams levels
+
+-- Inline only safe definitions and theorem values nested under the current source owner.
+-- This exposes Lean-generated `_proof_*` helpers without unfolding imported
+-- library declarations or unrelated user definitions. The fuel bounds every
+-- path; Isabelle still checks the resulting tactic against the original goal.
+partial def expandProofHelpers (env : Environment) (owner : Name) (e : Expr) (fuel : Nat) : Expr × Nat := Id.run do
+  if fuel == 0 then return (e, 0)
+  let fuel := fuel - 1
+  let fn := e.getAppFn
+  if let some name := fn.constName? then
+    if ownedProofHelperName owner name then
+      if let some body := sourceProofBody? env name fn.constLevels! then
+        let expanded := (mkAppN body e.getAppArgs).headBeta
+        if expanded != e then return expandProofHelpers env owner expanded fuel
+  match e with
+  | .app f a =>
+    let (f, fuel) := expandProofHelpers env owner f fuel
+    let (a, fuel) := expandProofHelpers env owner a fuel
+    return (mkApp f a, fuel)
+  | .forallE n t b bi =>
+    let (t, fuel) := expandProofHelpers env owner t fuel
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.forallE n t b bi, fuel)
+  | .lam n t b bi =>
+    let (t, fuel) := expandProofHelpers env owner t fuel
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.lam n t b bi, fuel)
+  | .letE n t v b nondep =>
+    let (t, fuel) := expandProofHelpers env owner t fuel
+    let (v, fuel) := expandProofHelpers env owner v fuel
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.letE n t v b nondep, fuel)
+  | .mdata md b =>
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.mdata md b, fuel)
+  | .proj n i b =>
+    let (b, fuel) := expandProofHelpers env owner b fuel
+    return (.proj n i b, fuel)
+  | _ => return (e, fuel)
 
 -- An unparameterized data type with nullary constructors is in bijection
 -- with the initial segment of the naturals indexed by constructor order.
@@ -3277,6 +3341,28 @@ partial def stripAutoParams (e : Expr) : Expr :=
     if sub.isAppOfArity ``autoParam 2 then some sub.getAppArgs[0]!
     else none
 
+-- `emit` represents a top-level abstract Grind ring declaration in both its
+-- ordinary ring model and the singleton model. Recognize that exact source
+-- shape so a source proof can be replayed on the ordinary conjunct while the
+-- generated singleton conjunct is discharged separately.
+def singletonRingSplit (input : Expr) : Bool := Id.run do
+  let input := stripAutoParams input
+  let .forallE _ carrier body _ := input | return false
+  return carrierBinder carrier && (ringBodies? body).isSome
+
+-- The source theorem abstracts over the carrier and its Grind ring instance,
+-- but the two-case HOL translation has already fixed both interpretations.
+-- Drop exactly those two proof lambdas after checking them against the source
+-- theorem's binder types.
+def stripSingletonRingProofBinders (input proof : Expr) : Expr := Id.run do
+  let input := stripAutoParams input
+  let .forallE _ carrier rest _ := input | return proof
+  let .forallE _ ringInstance _ _ := rest | return proof
+  let .lam _ proofCarrier (.lam _ proofRingInstance body _) _ := proof | return proof
+  if carrierBinder carrier && proofCarrier == carrier && proofRingInstance == ringInstance then
+    return body
+  return proof
+
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
   let input := stripAutoParams input
   if let some prop := typeEquation? env input then return (prop, #[])
@@ -3715,6 +3801,22 @@ partial def hasOnlyNumeralDivisors (e : Expr) : Bool := Id.run do
   | .forallE _ t b _ | .lam _ t b _ => return hasOnlyNumeralDivisors t && hasOnlyNumeralDivisors b
   | .letE _ t v b _ => return hasOnlyNumeralDivisors t && hasOnlyNumeralDivisors v && hasOnlyNumeralDivisors b
   | .mdata _ b | .proj _ _ b => return hasOnlyNumeralDivisors b
+  | _ => return true
+
+partial def hasOnlyPositiveRatDivisors (e : Expr) : Bool := Id.run do
+  if e.isAppOfArity ``HDiv.hDiv 6 then
+    let args := e.getAppArgs
+    let divisor := args[5]!
+    unless args[0]!.isConstOf ``Rat && args[1]!.isConstOf ``Rat && args[2]!.isConstOf ``Rat &&
+        args[3]!.isAppOfArity ``instHDiv 2 && args[3]!.appArg!.isConstOf ``Rat.instDiv &&
+        divisor.isAppOfArity ``OfNat.ofNat 3 && divisor.getAppArgs[0]!.isConstOf ``Rat &&
+        (divisor.appFn!.appArg!.rawNatLit?.getD 0) > 0 do
+      return false
+  match e with
+  | .app f a => return hasOnlyPositiveRatDivisors f && hasOnlyPositiveRatDivisors a
+  | .forallE _ t b _ | .lam _ t b _ => return hasOnlyPositiveRatDivisors t && hasOnlyPositiveRatDivisors b
+  | .letE _ t v b _ => return hasOnlyPositiveRatDivisors t && hasOnlyPositiveRatDivisors v && hasOnlyPositiveRatDivisors b
+  | .mdata _ b | .proj _ _ b => return hasOnlyPositiveRatDivisors b
   | _ => return true
 
 partial def numeralLiteral (e : Expr) : Bool := Id.run do
@@ -4715,13 +4817,18 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps value
+    let (sourceProof, _) := expandProofHelpers env n value 1024
+    let translatedWithUnitCase := singletonRingSplit info.type
+    let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
+    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
             rules.map (fun r => if r == "rule refl | simp" then "rule refl | simp add: gcd_non_0_nat" else r)
           else rules
-        String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
+        let proofPrefix := if translatedWithUnitCase then "  apply (rule conjI)\n" else ""
+        let proofSuffix := if translatedWithUnitCase then "  apply (simp)\n" else ""
+        proofPrefix ++ String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ proofSuffix ++ "  done"
       | none =>
         if let some script := relProof then script
         else if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
@@ -4878,7 +4985,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains "(min " && prop.contains "(max " && prop.contains "::nat" &&
+          if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
+              prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
           else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
@@ -4887,6 +4995,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               !prop.contains "::semiring_1" && !prop.contains "::comm_semiring_1" &&
               !prop.contains "::field" && !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
+          else if prop.contains "::rat" && prop.contains " / (" && prop.contains " * " &&
+              !prop.contains "inverse " && hasOnlyPositiveRatDivisors info.type then
+            "  by ((" ++ standard ++ "; fail) | (intro allI; simp add: field_simps; algebra))"
           else if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
             "  by ((simp only: mod_mult_left_eq mod_mult_right_eq mult.assoc; simp; fail) | (" ++ standard ++ "))"
           else if prop.contains " of None " && prop.contains "\\<longrightarrow>" then
@@ -5373,6 +5484,13 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
     out := out.replace "lemma l0:" (zeroCountLemmas ++ "lemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
+  if out.contains "bridge_eq_true" || out.contains "bridge_eq_false" then
+    let reflected := r#"lemma bridge_eq_true: "P \<Longrightarrow> P = True" for P
+  by blast
+lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
+  by blast
+"#
+    out := out.replace "lemma l0:" (reflected ++ "lemma l0:")
   return out ++ "end\n"
 end Bridge
 

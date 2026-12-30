@@ -488,6 +488,7 @@ lemma l104: "(\<forall>x0::rat. ((x0 = ((3::rat) * (2::rat))) \<longrightarrow> 
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l104}) then () else error "oracle dependency: l104"\<close>
 lemma l105: "((let u = (((128::nat) mod (2 ^ (8::nat)))::nat); m = (2 ^ (8::nat)::nat) in if 2 * u < m then int u else int u - int m) = (- (128::int)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l105}) then () else error "oracle dependency: l105"\<close>
@@ -504,6 +505,7 @@ lemma l108: "(((3::nat) < (3::nat) \<and> ((((5::nat) mod (2 ^ (3::nat))) div (2
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l108}) then () else error "oracle dependency: l108"\<close>
 lemma l109: "((nat ((let u = (((15::nat) mod (2 ^ (4::nat)))::nat); m = (2 ^ (4::nat)::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ (8::nat)::int))) = ((255::nat) mod (2 ^ (8::nat))))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l109}) then () else error "oracle dependency: l109"\<close>
@@ -715,6 +717,7 @@ lemma l164: "(((((0::nat) mod (2 ^ 16::nat)) + (2 ^ 16::nat) - ((1::nat) mod (2 
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l164}) then () else error "oracle dependency: l164"\<close>
 lemma l165: "((nat ((let u = ((((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l165}) then () else error "oracle dependency: l165"\<close>
@@ -729,18 +732,22 @@ lemma l168: "((((((300::nat) mod (2 ^ 32::nat)) * ((2::nat) mod (2 ^ 32::nat))) 
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l168}) then () else error "oracle dependency: l168"\<close>
 lemma l169: "((nat (abs (let u = ((2 ^ 7::nat)::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 8::nat)) = (2 ^ 7::nat))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l169}) then () else error "oracle dependency: l169"\<close>
 lemma l170: "((nat (abs (let u = ((2 ^ 15::nat)::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 16::nat)) = (2 ^ 15::nat))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l170}) then () else error "oracle dependency: l170"\<close>
 lemma l171: "((nat (abs (let u = ((2 ^ 31::nat)::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 32::nat)) = (2 ^ 31::nat))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l171}) then () else error "oracle dependency: l171"\<close>
 lemma l172: "((nat (abs (let u = ((2 ^ 63::nat)::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m)) mod (2 ^ 64::nat)) = (2 ^ 63::nat))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l172}) then () else error "oracle dependency: l172"\<close>
@@ -748,6 +755,7 @@ lemma l173: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::na
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l173}) then () else error "oracle dependency: l173"\<close>
 lemma l174: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l174}) then () else error "oracle dependency: l174"\<close>
@@ -755,6 +763,7 @@ lemma l175: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::na
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l175}) then () else error "oracle dependency: l175"\<close>
 lemma l176: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l176}) then () else error "oracle dependency: l176"\<close>
@@ -762,6 +771,7 @@ lemma l177: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::na
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l177}) then () else error "oracle dependency: l177"\<close>
 lemma l178: "((nat ((let u = ((((2 ^ 8::nat) - ((2147483649::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat))::nat); m = (2 ^ 8::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l178}) then () else error "oracle dependency: l178"\<close>
@@ -772,6 +782,7 @@ lemma l180: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l180}) then () else error "oracle dependency: l180"\<close>
 lemma l181: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l181}) then () else error "oracle dependency: l181"\<close>
@@ -779,6 +790,7 @@ lemma l182: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l182}) then () else error "oracle dependency: l182"\<close>
 lemma l183: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = (((2 ^ 32::nat) - ((1::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l183}) then () else error "oracle dependency: l183"\<close>
@@ -786,6 +798,7 @@ lemma l184: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l184}) then () else error "oracle dependency: l184"\<close>
 lemma l185: "((nat ((let u = ((((2 ^ 16::nat) - ((2147483649::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat))::nat); m = (2 ^ 16::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = (((2 ^ 64::nat) - ((1::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l185}) then () else error "oracle dependency: l185"\<close>
@@ -796,6 +809,7 @@ lemma l187: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l187}) then () else error "oracle dependency: l187"\<close>
 lemma l188: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l188}) then () else error "oracle dependency: l188"\<close>
@@ -803,6 +817,7 @@ lemma l189: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l189}) then () else error "oracle dependency: l189"\<close>
 lemma l190: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l190}) then () else error "oracle dependency: l190"\<close>
@@ -810,6 +825,7 @@ lemma l191: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l191}) then () else error "oracle dependency: l191"\<close>
 lemma l192: "((nat ((let u = ((((2 ^ 32::nat) - ((2147483649::nat) mod (2 ^ 32::nat))) mod (2 ^ 32::nat))::nat); m = (2 ^ 32::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 64::int))) = ((2147483647::nat) mod (2 ^ 64::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l192}) then () else error "oracle dependency: l192"\<close>
@@ -823,6 +839,7 @@ lemma l195: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l195}) then () else error "oracle dependency: l195"\<close>
 lemma l196: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 8::int))) = (((2 ^ 8::nat) - ((1::nat) mod (2 ^ 8::nat))) mod (2 ^ 8::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l196}) then () else error "oracle dependency: l196"\<close>
@@ -830,6 +847,7 @@ lemma l197: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l197}) then () else error "oracle dependency: l197"\<close>
 lemma l198: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 16::int))) = (((2 ^ 16::nat) - ((1::nat) mod (2 ^ 16::nat))) mod (2 ^ 16::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l198}) then () else error "oracle dependency: l198"\<close>
@@ -837,6 +855,7 @@ lemma l199: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::
   by ((simp; fail) | auto)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l199}) then () else error "oracle dependency: l199"\<close>
 lemma l200: "((nat ((let u = ((((2 ^ 64::nat) - ((2147483649::nat) mod (2 ^ 64::nat))) mod (2 ^ 64::nat))::nat); m = (2 ^ 64::nat) in if 2 * u < m then int u else int u - int m) mod (2 ^ 32::int))) = ((2147483647::nat) mod (2 ^ 32::nat)))"
+  unfolding Let_def
   apply (rule refl | simp)
   done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l200}) then () else error "oracle dependency: l200"\<close>
