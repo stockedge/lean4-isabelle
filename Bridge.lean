@@ -2715,6 +2715,14 @@ partial def steps (e : Expr) : Option (List String) := do
       return "rule exI" :: (← steps e.appArg!)
     if e.isAppOfArity ``False.elim 2 then
       return "rule FalseE" :: (← steps e.appArg!)
+    if e.isAppOfArity ``Classical.byContradiction 2 then
+      match e.appArg! with
+      | .lam _ _ body _ =>
+        if body.isApp then
+          if let .bvar 0 := body.appFn! then
+            return ["rule ccontr", "rule notE", "assumption"] ++ (← steps body.appArg!)
+        return "rule ccontr" :: (← steps body)
+      | _ => none
     if e.isAppOfArity ``Or.symm 2 then
       return ["rule impI", "erule disjE", "rule disjI2", "assumption", "rule disjI1", "assumption"]
     -- The valuation rules are reflexivity after lowering to residues.
@@ -4874,7 +4882,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
           else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
-              (prop.contains "::nat" || prop.contains "::int") && !hasUnsupportedPresburgerOp info.type then
+              prop.contains "::int" && !prop.contains "::nat" &&
+              !prop.contains "::ring_1" && !prop.contains "::comm_ring_1" &&
+              !prop.contains "::semiring_1" && !prop.contains "::comm_semiring_1" &&
+              !prop.contains "::field" && !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
           else if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
             "  by ((simp only: mod_mult_left_eq mod_mult_right_eq mult.assoc; simp; fail) | (" ++ standard ++ "))"
