@@ -1172,7 +1172,73 @@ private def emitArrayLowering (op : ArrayLowering) (ctx : List (Option String))
     let input := s!"(drop {← emitExpr start ctx} (take {← emitExpr stop ctx} {← emitExpr xs ctx}))"
     return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {← emitExpr f ctx} {input})))"
 
+def literalStringCharAtByteOffset? (value : String) (byteOffset : Nat) : Option Nat :=
+  let utf8ByteSize (char : Char) :=
+    let code := char.toNat
+    if code ≤ 0x7f then 1 else if code ≤ 0x7ff then 2 else if code ≤ 0xffff then 3 else 4
+  let rec go (chars : List Char) (offset : Nat) : Option Nat :=
+    match chars with
+    | [] => none
+    | char :: rest =>
+      if offset == byteOffset then some char.toNat
+      else go rest (offset + utf8ByteSize char)
+  go value.toList 0
+
+private def literalNatValue? (e : Expr) : Option Nat :=
+  if let some value := e.rawNatLit? then some value
+  else if e.isAppOfArity ``OfNat.ofNat 3 then e.getAppArgs[1]!.rawNatLit?
+  else none
+
+private def literalStringPosGet? (e : Expr) : Option (String × Nat × Nat) := do
+  unless e.isAppOfArity ``String.Pos.get 3 do none
+  let args := e.getAppArgs
+  let .lit (.strVal value) := args[0]! | none
+  let pos := args[1]!
+  unless pos.isAppOfArity ``String.pos 3 do none
+  let posArgs := pos.getAppArgs
+  unless posArgs[0]!.consumeMData == args[0]!.consumeMData do none
+  let raw := posArgs[1]!
+  unless raw.isAppOfArity ``String.Pos.Raw.mk 1 do none
+  let some byteOffset := literalNatValue? raw.getAppArgs[0]! | none
+  let some code := literalStringCharAtByteOffset? value byteOffset | none
+  pure (value, byteOffset, code)
+
+private partial def collectStringPosGets (e : Expr) (found : Array Expr := #[]) : Array Expr :=
+  if e.isAppOfArity ``String.Pos.get 3 then
+    found.push e
+  else
+    match e with
+    | .app f x => collectStringPosGets x (collectStringPosGets f found)
+    | .forallE _ t b _ | .lam _ t b _ => collectStringPosGets b (collectStringPosGets t found)
+    | .letE _ t v b _ => collectStringPosGets b (collectStringPosGets v (collectStringPosGets t found))
+    | .mdata _ x | .proj _ _ x => collectStringPosGets x found
+    | _ => found
+
+private partial def lowerLiteralStringPosGets (e : Expr) : Except String Expr := do
+  if e.isAppOfArity ``String.Pos.get 3 then
+    let some (_, byteOffset, _) := literalStringPosGet? e
+      | throw "unsupported String.Pos.get literal or UTF-8 byte offset"
+    let marker := mkFVar ⟨.str .anonymous "stringPosGet"⟩
+    return mkApp2 marker e.getAppArgs[0]! (mkNatLit byteOffset)
+  match e with
+  | .app f x => return mkApp (← lowerLiteralStringPosGets f) (← lowerLiteralStringPosGets x)
+  | .forallE name type body binderInfo =>
+    return .forallE name (← lowerLiteralStringPosGets type) (← lowerLiteralStringPosGets body) binderInfo
+  | .lam name type body binderInfo =>
+    return .lam name (← lowerLiteralStringPosGets type) (← lowerLiteralStringPosGets body) binderInfo
+  | .letE name type value body nondep =>
+    return .letE name (← lowerLiteralStringPosGets type) (← lowerLiteralStringPosGets value)
+      (← lowerLiteralStringPosGets body) nondep
+  | .mdata data value => return .mdata data (← lowerLiteralStringPosGets value)
+  | .proj type index value => return .proj type index (← lowerLiteralStringPosGets value)
+  | _ => return e
+
+set_option maxHeartbeats 400000 in
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
+  if e.getAppFn == mkFVar ⟨.str .anonymous "stringPosGet"⟩ then
+    let args := e.getAppArgs
+    unless args.size == 2 do throw "invalid literal String.Pos.get marker"
+    return s!"(the (bridge_string_pos_get {← emit args[0]! ctx} {← emit args[1]! ctx}))"
   let e := (Bridge.PointwiseLattice.lowerRelationApp? e).getD e
   let e := (Bridge.PointwiseLattice.lower? e).getD e
   match e with
@@ -3369,9 +3435,11 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
   if let some prop := keyFormula? input then return (prop, #[])
   -- Abstract after each unfolding step. A local alias can hide a second
   -- occurrence of the same constant, so never unfold an abstracted term.
-  let attempt := fun (e : Expr) =>
+  let attempt := fun (e : Expr) => do
     let t := if generalize then abstractOpaqueValues env e else e
-    renderTerm (ds.lower (lowerEnums env t))
+    let t := ds.lower (lowerEnums env t)
+    let t ← if t.getUsedConstants.contains ``String.Pos.get then lowerLiteralStringPosGets t else pure t
+    renderTerm t
   let mut term := input
   for _ in [:12] do
     if let .ok result := attempt term then return result
@@ -4695,6 +4763,7 @@ partial def hasRingIdealClass (e : Expr) : Bool := Id.run do
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[]) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
+  let mut stringPosGetDefined := false
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
   let mut ds : DataEnv := {}
@@ -4811,6 +4880,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       match tagObligation? env info.type with
       | some obligation => translateType env ds obligation true
       | none => ordinary
+    let stringPosGetChecks :=
+      if info.type.getUsedConstants.contains ``String.Pos.get then
+        (collectStringPosGets info.type).all fun get =>
+          match literalStringPosGet? get with
+          | none => false
+          | some (_, _, code) =>
+            let expected := mkApp (mkConst ``Char.ofNat) (mkNatLit code)
+            (Kernel.isDefEq env {} get expected).toOption == some true
+      else true
+    if !stringPosGetChecks then
+      unless survey do throwError "{n}: String.Pos.get literal mapping failed the Lean kernel check"
+      IO.println s!"REJECT unsupported {n} String.Pos.get literal mapping failed the Lean kernel check"
+      continue
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
@@ -5084,6 +5166,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         "  unfolding Let_def\n" ++ proof
       else proof
     IO.println s!"l{count} {n} {axs} {rules?.isSome || deriv.isSome}"
+    if prop.contains "bridge_string_pos_get" && !stringPosGetDefined then
+      out := out ++ "fun bridge_utf8_size :: \"nat \\<Rightarrow> nat\" where\n  \"bridge_utf8_size c = (if c < 128 then 1 else if c < 2048 then 2 else if c < 65536 then 3 else 4)\"\nfun bridge_string_pos_get :: \"nat list \\<Rightarrow> nat \\<Rightarrow> nat option\" where\n  \"bridge_string_pos_get [] p = None\"\n| \"bridge_string_pos_get (c # cs) p = (if p = 0 then Some c else if p < bridge_utf8_size c then None else bridge_string_pos_get cs (p - bridge_utf8_size c))\"\n"
+      stringPosGetDefined := true
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     for h : j in [:bounds.size] do
       let (params,bound) := bounds[j]

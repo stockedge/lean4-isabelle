@@ -1,0 +1,9 @@
+# Literal `String.Pos.get` translation
+
+The translator handles `String.Pos.get` when both the string and byte offset are literals. It emits the codepoint list and original byte offset into an Isabelle function that walks codepoints using their UTF-8 byte widths. The offset must begin a character and must not be at or beyond the end of the string. Mid-codepoint and out-of-range offsets are rejected.
+
+Before translation, the bridge checks in Lean's kernel that each supported `String.Pos.get` expression is definitionally equal to the corresponding character code. Isabelle then evaluates the explicit recursive byte-offset lookup over the emitted codepoint list and independently checks the translated theorem. This leaves a visible trust boundary: the only compile-time calculation is decoding the literal's Unicode scalar sequence and identifying its UTF-8 byte widths; the generated HOL still contains the lookup and offset.
+
+`StringPosGetTest.lean` checks ASCII and multi-byte UTF-8 boundaries, including an interior byte, end position and out-of-range position. Its `rfl` checks compare the character-list result with Lean's own `String.Pos.get` reduction. `StringPosGetReplay.lean` is translated to HOL and replayed with Isabelle for ASCII, two-byte and four-byte characters, including offsets after a multi-byte character. The pinned workflow also surveys upstream `tests/elab/12457.lean` and requires the generated HOL theorem to use codepoint list `[97,98,99]` at byte offset 1, yielding character code 98 for `'b'`, with Isabelle reporting a checked result.
+
+Run the targeted check with `node audit.mjs upstream` and `PRECOMPILE_BRIDGE=1 node survey.mjs upstream /12457.lean` after installing the pinned Lean 4.37.1 and Isabelle toolchains. The standalone Lean mapping checks are `lean -o build/driver/Bridge.olean Bridge.lean` followed by `LEAN_PATH=build/driver lean StringPosGetTest.lean`.
