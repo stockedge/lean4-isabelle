@@ -191,29 +191,32 @@ partial def lowerBottom (type dictionary : Expr) : Option Expr := do
       return ← productMk? type left right
   none
 
+def applyTrailing (lowered : Expr) (args : Array Expr) (operatorArity : Nat) : Expr :=
+  (args.extract operatorArity args.size).foldl (fun fn arg => (mkApp fn arg).headBeta) lowered
+
 def lower? (expression : Expr) : Option Expr := do
   let args := expression.getAppArgs
   let fn := expression.getAppFn
-  if fn.isConstOf ``Lean.Order.join && args.size == 4 then
-    return ← lowerBinary .join args[0]! args[1]! args[2]! args[3]!
-  if fn.isConstOf ``Lean.Order.meet && args.size == 4 then
-    return ← lowerBinary .meet args[0]! args[1]! args[2]! args[3]!
-  if fn.isConstOf ``Lean.Order.iSup && args.size == 4 then
+  if fn.isConstOf ``Lean.Order.join && args.size >= 4 then
+    return applyTrailing (← lowerBinary .join args[0]! args[1]! args[2]! args[3]!) args 4
+  if fn.isConstOf ``Lean.Order.meet && args.size >= 4 then
+    return applyTrailing (← lowerBinary .meet args[0]! args[1]! args[2]! args[3]!) args 4
+  if fn.isConstOf ``Lean.Order.iSup && args.size >= 4 then
     let .const _ levels := fn | none
     let some indexLevel := levels[1]? | none
-    return ← lowerIndexed .sup args[0]! args[1]! args[2]! args[3]! indexLevel
-  if fn.isConstOf ``Lean.Order.iInf && args.size == 4 then
+    return applyTrailing (← lowerIndexed .sup args[0]! args[1]! args[2]! args[3]! indexLevel) args 4
+  if fn.isConstOf ``Lean.Order.iInf && args.size >= 4 then
     let .const _ levels := fn | none
     let some indexLevel := levels[1]? | none
-    return ← lowerIndexed .inf args[0]! args[1]! args[2]! args[3]! indexLevel
-  if fn.isConstOf ``Lean.Order.top && args.size == 2 then
-    return ← lowerExtreme .top args[0]! args[1]!
-  if fn.isConstOf ``Lean.Order.bot && args.size == 2 then
-    return ← lowerBottom args[0]! args[1]!
-  if fn.isConstOf ``Lean.Order.CompleteLattice.ofProp && args.size == 3 then
-    return ← lowerEmbedding args[0]! args[1]! args[2]!
-  if fn.isConstOf ``Lean.Order.himp && args.size == 4 then
-    return ← lowerImplication args[0]! args[1]! args[2]! args[3]!
+    return applyTrailing (← lowerIndexed .inf args[0]! args[1]! args[2]! args[3]! indexLevel) args 4
+  if fn.isConstOf ``Lean.Order.top && args.size >= 2 then
+    return applyTrailing (← lowerExtreme .top args[0]! args[1]!) args 2
+  if fn.isConstOf ``Lean.Order.bot && args.size >= 2 then
+    return applyTrailing (← lowerBottom args[0]! args[1]!) args 2
+  if fn.isConstOf ``Lean.Order.CompleteLattice.ofProp && args.size >= 3 then
+    return applyTrailing (← lowerEmbedding args[0]! args[1]! args[2]!) args 3
+  if fn.isConstOf ``Lean.Order.himp && args.size >= 4 then
+    return applyTrailing (← lowerImplication args[0]! args[1]! args[2]! args[3]!) args 4
   none
 
 end Bridge.PointwiseLattice
