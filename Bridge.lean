@@ -430,8 +430,11 @@ private partial def markLogicalImplicationsCore (fuel : Nat) (e : Expr) : MetaM 
   | .app .. => do
     let type ← Meta.whnf (← Meta.inferType e)
     if type != mkSort .zero then return e
+    let some directArg := e.getAppArgs.back? | return e
+    let directArg := directArg.consumeMData
+    unless directArg.isForall do return e
     let reduced ← Meta.whnf e
-    if reduced == e then return e
+    if reduced != directArg then return e
     match reduced with
     | .forallE .. => markLogicalImplicationsCore (fuel - 1) reduced
     | _ => return e
@@ -5651,19 +5654,16 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
                 "(rule arg_cong; linarith; fail) | " ++ fallback
               else fallback
             let oldBody := "((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))"
-            match natGcdRedProof? prop oldBody with
-            | some gcdTac => gcdTac
+            match focusedArith? prop with
+            | some focusedTac => focusedTac
             | none =>
-              match focusedArith? prop with
-              | some focusedTac => focusedTac
-              | none =>
-                if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
-                    prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
-                    prop.contains "\\<longrightarrow>" then
-                  -- Simplify guarded memberships, then try the pointwise witness
-                  -- argument before the existing arithmetic proof.
-                  "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldBody ++ "))"
-                else "  by " ++ oldBody
+              if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
+                  prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
+                  prop.contains "\\<longrightarrow>" then
+                -- Simplify guarded memberships, then try the pointwise witness
+                -- argument before the existing arithmetic proof.
+                "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldBody ++ "))"
+              else "  by " ++ oldBody
           else if prop.contains "\\<times>" then
             -- Product-carrier pointwise operations need witness search after
             -- the existing carrier simplification; keep the old blast path.
@@ -5722,6 +5722,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             -- Normalize nested shifts before attempting arithmetic search.
             "  by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (" ++ standard ++ "))"
           else "  by (" ++ standard ++ ")"
+    let proof := if proof.startsWith "  by " then
+        match natGcdRedProof? prop (proof.drop 5).toString with
+        | some gcdTac => gcdTac
+        | none => proof
+      else proof
     let proof := if rules?.isNone && proof.startsWith "  by " &&
         prop.contains "(map (case_prod " && prop.contains "(zip " then
         "  by ((intro allI impI; rule bridge_zip_left; auto; fail) | (" ++ (proof.drop 5).toString ++ "))"

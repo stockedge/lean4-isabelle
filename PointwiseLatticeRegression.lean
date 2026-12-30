@@ -290,6 +290,10 @@ theorem wrappedPlainImplicationRegression (Q R : Prop) (hq : Q) :
     regressionPropWrapper ((Q → R) → R) := by
   exact fun implication => implication hq
 
+theorem negatedPropImplicationRegression (P : Prop) : ¬ P → P → False := by
+  intro hn hp
+  exact hn hp
+
 open Lean Elab Command Meta in
 elab "#assert_marked_implication_emits " target:ident expected:str : command => do
   let constant ← getConstInfo target.getId
@@ -303,9 +307,30 @@ elab "#assert_marked_implication_emits " target:ident expected:str : command => 
 #assert_marked_implication_emits proofIndexedImplicationRegression "x0 \\<longrightarrow> x1"
 #assert_marked_implication_emits wrappedPlainImplicationRegression "x0 \\<longrightarrow> ((x0 \\<longrightarrow> x1) \\<longrightarrow> x1)"
 
+open Lean Elab Command Meta in
+elab "#assert_negation_is_not_exposed_as_implication" : command => do
+  let info ← getConstInfo ``negatedPropImplicationRegression
+  let marked ← liftTermElabM (Bridge.markLogicalImplications info.type)
+  match Bridge.emit marked with
+  | .ok text =>
+      unless text.contains "\\<not>" do
+        throwError "negation was expanded while marking implications: {text}"
+  | .error error => throwError "negation regression failed to emit: {error}"
+
+#assert_negation_is_not_exposed_as_implication
+
+theorem regressionNatGcdStep (a b : Nat) : Nat.gcd b (a % b) = Nat.gcd a b := by
+  rw [Nat.gcd_comm b (a % b), ← Nat.gcd_rec, Nat.gcd_comm]
+
+theorem regressionNatGcdStepExtra (ignored left right : Nat) :
+    Nat.gcd right (left % right) = Nat.gcd left right := by
+  rw [Nat.gcd_comm right (left % right), ← Nat.gcd_rec, Nat.gcd_comm]
+
 open Lean Elab Command in
 elab "#assert_nat_gcd_red_dispatch" : command => do
-  let sample := "(gcd x0 (x1 mod x2) ::nat) = gcd x1 x2"
+  let info ← getConstInfo ``regressionNatGcdStep
+  let .ok sample := Bridge.emit info.type |
+    throwError "could not emit the nat gcd regression proposition"
   let fallback := "fallback-proof"
   let some script := Bridge.natGcdRedProof? sample fallback |
     throwError "nat gcd modulo dispatch was not selected"
@@ -313,6 +338,11 @@ elab "#assert_nat_gcd_red_dispatch" : command => do
     throwError "nat gcd modulo dispatch lost its theorem or fallback"
   if (Bridge.natGcdRedProof? "(gcd x0 x1 ::nat) = gcd x1 x0" fallback).isSome then
     throwError "nat gcd dispatch selected a goal without modulo"
+  let extraInfo ← getConstInfo ``regressionNatGcdStepExtra
+  let .ok extraProp := Bridge.emit extraInfo.type |
+    throwError "could not emit the alpha-renamed nat gcd regression proposition"
+  unless (Bridge.natGcdRedProof? extraProp fallback).isSome do
+    throwError "nat gcd dispatch rejected an extra-binder/renamed proposition"
 
 #assert_nat_gcd_red_dispatch
 
