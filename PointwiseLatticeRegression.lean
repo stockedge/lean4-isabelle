@@ -264,8 +264,11 @@ inductive RegressionCustomProg (α : Type) where
   | mk : α → RegressionCustomProg α
 
 instance : Std.WP.WP (RegressionCustomProg Nat) Nat Prop Unit where
-  trans _ := Std.WP.PredTrans.const True
-
+  trans _ := Lean.Order.PredTrans.mk
+    (fun _ _ => True)
+    (by
+      intro post post' eposts eposts' hpost heposts
+      trivial)
 theorem customWPTripleRegression :
     Std.WP.Triple (RegressionCustomProg.mk 1) True (fun _ => True) () := by
   constructor
