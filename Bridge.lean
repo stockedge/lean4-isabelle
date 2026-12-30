@@ -1245,8 +1245,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           -- A CompleteLattice instance makes its carrier nonempty, so use
           -- the full Isabelle type with the matching class constraint.
           return ← emit inner (none :: none :: ctx)
-    if a.isAppOfArity ``Lean.Order.Heyting 1 then
-      if let some i := abstractCompleteTypeIndex? a.appArg! then
+    if a.isAppOfArity ``Lean.Order.Heyting 2 then
+      let heytingArgs := a.getAppArgs
+      if let some i := abstractCompletePairIndex? heytingArgs[0]! heytingArgs[1]! then
         let evidence := mkFVar ⟨.str (.num .anonymous (ctx.length)) "abstractHeytingEvidence"⟩
         let inner := (b.instantiate1 evidence).liftLooseBVars 0 1
         let kind := s!"'a{i}::complete_lattice"
