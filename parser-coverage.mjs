@@ -172,7 +172,7 @@ export function buildParserCoverage({ legacyInventory, additionsInventory, basel
   const total = baseline.total + partial.total
   const verified = baseline.verified + partial.verified
   return { source: 'same-run-additive-parser-coverage', commit: PINNED_COMMIT,
-    legacyInventorySha256, additionsSha256,
+    runId: additionsInventory.runId, legacyInventorySha256, parserAuditSha256, additionsSha256,
     legacyInventoryDeclarations: additionsInventory.legacyDeclarations,
     // Legacy declarations are context only. They are not added to these totals.
     parseErrors: additionsInventory.unresolved || [],

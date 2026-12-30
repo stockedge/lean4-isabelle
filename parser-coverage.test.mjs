@@ -41,6 +41,8 @@ test('coverage binds both additive cohorts to one inventory and counts each sour
   assert.equal(coverage.additive.total,2)
   assert.equal(coverage.additive.verified,2)
   assert.equal(coverage.gate.ok,true)
+  assert.equal(coverage.runId,runId)
+  assert.equal(coverage.parserAuditSha256,parserHash)
   assert.deepEqual(coverage.candidates.map(row=>row.id),['ParserAdd0','ParserPartialAdd0'])
   assert.equal(Object.hasOwn(coverage,'totalLegacyPlusAdditive'),false)
 })
