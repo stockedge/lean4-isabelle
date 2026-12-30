@@ -437,8 +437,7 @@ partial def ty (e : Expr) : Except String String := do
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
   if e.isConstOf ``Unit || e.isConstOf ``PUnit then return "unit"
   if e.isAppOfArity ``Id 1 then return ← ty e.appArg!
-  if e.isConstOf ``Prop then return "bool"
-  if e == mkSort .zero then return "bool"
+  if e.consumeMData == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
   if (timeOffset? e).isSome then return "int"
@@ -4819,7 +4818,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     -- state/exception transformer definitions expose their exact predicates.
     let translationType ← if (info.type.find? fun e =>
         e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome then
-      Meta.MetaM.run' (Meta.reduce info.type false false true)
+      try
+        let candidate ← Meta.MetaM.run' (Meta.reduce info.type false false true)
+        if (Kernel.isDefEq env {} info.type candidate).toOption == some true then
+          pure candidate
+        else pure info.type
+      catch _ => pure info.type
     else pure info.type
     let original := match deriv with
       | some (stmt,_) => .ok (stmt, #[])
