@@ -118,14 +118,16 @@ test('guarded diagnostics and ambiguous same-line declarations receive no recove
   assert.equal(plan.candidates.find(row => row.line === 3).reason, 'ambiguous-same-line-declarations')
 })
 
-test('recovery credit requires failed original frontend, exact mapping, oracle guard and Isabelle pass', () => {
+test('recovery credit requires a saved environment, exact mapping, oracle guard and Isabelle pass', () => {
   const plan = { status: 'eligible-for-partial-frontend', lines: [12], candidates: [{ line: 12, count: 1 }] }
   const base = { plan, frontend: { frontendHasErrors: true, environmentAvailable: true },
     sourceAccounting: [{ line: 12, expected: 1, actual: 1, accounted: true }],
     sources: [{ line: 12, name: 'Demo.ok' }], mapRows: [{ id: 'l0', name: 'Demo.ok' }],
     oracle: { ok: true, guarded: ['l0'] }, isabelle: { passed: true } }
   assert.equal(verifiedRecoveryCount(base), 1)
-  assert.equal(verifiedRecoveryCount({ ...base, frontend: { frontendHasErrors: false, environmentAvailable: true } }), 0)
+  assert.equal(verifiedRecoveryCount({ ...base, frontend: { frontendHasErrors: false, environmentAvailable: true } }), 1)
+  assert.equal(verifiedRecoveryCount({ ...base, frontend: { frontendHasErrors: false, environmentAvailable: false } }), 0)
+  assert.equal(verifiedRecoveryCount({ ...base, frontend: { environmentAvailable: true } }), 0)
   assert.equal(verifiedRecoveryCount({ ...base, rejected: ['Demo.ok'] }), 0)
   assert.equal(verifiedRecoveryCount({ ...base, oracle: { ok: false } }), 0)
   assert.equal(verifiedRecoveryCount({ ...base, isabelle: { passed: false } }), 0)

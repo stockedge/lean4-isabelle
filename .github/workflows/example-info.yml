@@ -152,6 +152,34 @@ jobs:
             const theory=readFileSync("build/example-info/e2e/named-underscore.thy","utf8");
             if(!theory.includes("lemma l0: \"True\"") || theory.includes("SurveyRecoveredExample"))
               throw Error("normal mode dropped or reclassified the legitimate theorem ending in `_example`");'
+      - name: Check fresh support for repeated internal proof names
+        run: |
+          printf '1,13' > build/example-info/e2e/support-lines
+          lean --run Bridge.lean --survey-recovery upstream/tests/elab/grind_11124.lean \
+            build/example-info/e2e/support.thy build/example-info/e2e/support-lines \
+            build/example-info/e2e/support-status.json > build/example-info/e2e/support.log 2>&1
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const root="build/example-info/e2e/support";
+            const log=readFileSync(root+".log","utf8");
+            const status=JSON.parse(readFileSync(root+"-status.json","utf8"));
+            const theory=readFileSync(root+".thy","utf8");
+            if(status.frontendHasErrors || !status.environmentAvailable || JSON.stringify(status.recoveredExamples)!==JSON.stringify([1,13]))
+              throw Error("clean pinned examples did not retain both command snapshots: "+JSON.stringify(status));
+            const support=status.recoverySupport;
+            if(JSON.stringify(support.map(row=>row.line))!==JSON.stringify([1,13]) ||
+              support.some(row=>JSON.stringify(row.sourceNames)!==JSON.stringify(["_example._proof_1"]) || row.renamedNames.length!==1))
+              throw Error("fixture no longer exercises a repeated internal helper name: "+JSON.stringify(support));
+            const renamed=support.map(row=>row.renamedNames[0]);
+            if(new Set(renamed).size!==2 || renamed[0]===renamed[1])
+              throw Error("same-named helpers were not hygienically renamed: "+JSON.stringify(support));
+            const sources=[...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(row=>({line:Number(row[1]),name:row[2]}));
+            if(JSON.stringify(sources.map(row=>row.line).sort((a,b)=>a-b))!==JSON.stringify([1,13]) ||
+              !sources.some(row=>row.line===13 && row.name==="SurveyRecoveredExample.«13»"))
+              throw Error("support declarations leaked into source accounting: "+JSON.stringify(sources));
+            if(!log.includes("REJECT unsupported SurveyRecoveredExample.«1»") ||
+              !/^lemma l0:/m.test(theory) || /^lemma l1:/m.test(theory) || theory.includes("SurveyRecoverySupport"))
+              throw Error("unsupported first statement or support declaration received theorem credit: "+log.slice(-1500));'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

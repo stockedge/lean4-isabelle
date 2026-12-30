@@ -4693,7 +4693,7 @@ partial def hasRingIdealClass (e : Expr) : Bool := Id.run do
   | _ => return false
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
-    (recoveredExamples : Array (Name × Nat) := #[]) : CoreM String := do
+    (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[]) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
@@ -4742,6 +4742,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       ds := {ds with symbols := ds.symbols.insert n (mkFVar ⟨.str .anonymous "rtc"⟩)}
   out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
+    if recoverySupport.contains n then continue
     let some info := env.find? n | continue
     let recoveredExampleLine? := (recoveredExamples.find? (·.1 == n)).map (·.2)
     let namedExample := wanted.isSome && info.isDefinition &&
@@ -5598,6 +5599,8 @@ private structure RecoveredExample where
   type : Expr
   value : Expr
   levelParams : List Name
+  supportSourceNames : Array Name
+  support : Array (Name × Declaration)
 
 private structure RecoverySourceSpan where
   startLine : Nat
@@ -5618,6 +5621,11 @@ private structure RecoveryBody where
 private structure RecoveryCommandSnapshot where
   decls : Array RecoveryDeclaration
   bodies : Array RecoveryBody
+
+private structure RecoveryDependencyState where
+  active : Std.HashSet Name := {}
+  done : Std.HashSet Name := {}
+  declarations : Array (Name × Declaration) := #[]
 
 private def recoverySpan? (fileMap : FileMap) (stx : Syntax) : Option RecoverySourceSpan := do
   match stx.getPos?, stx.getTailPos? with
@@ -5659,6 +5667,60 @@ private partial def dependsOnSorryFrom (env : Environment) (seen : Std.HashSet N
 private def dependsOnSorry (env : Environment) (exprs : Array Expr) : Bool :=
   exprs.any Expr.hasSorry || dependsOnSorryFrom env {} (exprs.toList.flatMap fun expr => expr.getUsedConstants.toList)
 
+private def recoveryDeclaration? (info : ConstantInfo) : Option Declaration :=
+  match info with
+  | .defnInfo value => some (.defnDecl value)
+  | .thmInfo value => some (.thmDecl value)
+  | .opaqueInfo value => some (.opaqueDecl value)
+  | _ => none
+
+private partial def collectRecoveryDependency (source target : Environment) (name : Name)
+    (state : RecoveryDependencyState) : Option RecoveryDependencyState := do
+  if target.contains name || state.done.contains name then
+    pure state
+  else if state.active.contains name || !name.isInternal then
+    none
+  else
+    let info ← source.find? name
+    let declaration ← recoveryDeclaration? info
+    let deps := info.type.getUsedConstants.toList ++
+      (info.value? true).toList.flatMap fun value => value.getUsedConstants.toList
+    let mut state := { state with active := state.active.insert name }
+    for dep in deps do
+      state ← collectRecoveryDependency source target dep state
+    pure { state with
+      active := state.active.erase name
+      done := state.done.insert name
+      declarations := state.declarations.push (name, declaration)
+    }
+
+private def recoveryDependencies? (source target : Environment) (exprs : Array Expr) : Option (Array (Name × Declaration)) := do
+  let mut state : RecoveryDependencyState := {}
+  for name in exprs.toList.flatMap fun expr => expr.getUsedConstants.toList do
+    state ← collectRecoveryDependency source target name state
+  pure state.declarations
+
+private def renameRecoveryExpr (renames : Std.HashMap Name Name) (expr : Expr) : Expr :=
+  expr.replace fun node => do
+    let .const name levels := node | none
+    let newName ← renames.get? name
+    some (mkConst newName levels)
+
+private partial def freshRecoverySupportName (env : Environment) (line index attempt : Nat) : Name :=
+  let linePrefix := Name.str `SurveyRecoverySupport (toString line)
+  let candidate := Name.str linePrefix (toString index ++ "_" ++ toString attempt)
+  if env.contains candidate then freshRecoverySupportName env line index (attempt + 1) else candidate
+
+private def renameRecoveryDeclaration (renames : Std.HashMap Name Name) (declaration : Declaration) : Option Declaration :=
+  match declaration with
+  | .defnDecl value => do
+    let name ← renames.get? value.name
+    pure <| .defnDecl { value with name := name, type := renameRecoveryExpr renames value.type, value := renameRecoveryExpr renames value.value }
+  | .thmDecl value => do
+    let name ← renames.get? value.name
+    pure <| .thmDecl { value with name := name, type := renameRecoveryExpr renames value.type, value := renameRecoveryExpr renames value.value }
+  | _ => none
+
 private def checkedExampleValue? (env : Environment) (name : Name) : Option (Expr × Expr × List Name) := do
   let some (.defnInfo exampleDef) := env.find? name | none
   guard (!exampleDef.value.hasSorry && !exampleDef.value.hasMVar && !exampleDef.value.hasFVar)
@@ -5669,7 +5731,8 @@ private def checkedExampleValue? (env : Environment) (name : Name) : Option (Exp
   guard ((Kernel.isDefEq env {} inferred exampleDef.type).toOption == some true)
   pure (exampleDef.type, exampleDef.value, exampleDef.levelParams)
 
-private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Array Nat) : IO (Array RecoveredExample) := do
+private def recoverExamples (snap : Language.Lean.InitialSnapshot) (targetEnv : Environment)
+    (wanted : Array Nat) : IO (Array RecoveredExample) := do
   let commandSnapshots? := Language.Lean.foldCmdSnaps? snap (#[] : Array RecoveryCommandSnapshot) fun snapshots command =>
     match command.elabSnap.infoTreeSnap.get.infoTree? with
     | none => snapshots
@@ -5708,7 +5771,25 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Arr
       continue
     match checkedExampleValue? decl.env decl.info.declName with
     | some (type, value, levelParams) =>
-      recovered := recovered.push { line, type, value, levelParams }
+      match recoveryDependencies? decl.env targetEnv #[type, value] with
+      | some support =>
+        let mut renames : Std.HashMap Name Name := {}
+        for index in [:support.size] do
+          let some (oldName, _) := support[index]? | continue
+          renames := renames.insert oldName (freshRecoverySupportName targetEnv line index 0)
+        let mut renamedSupport := #[]
+        let mut renameOk := true
+        for (oldName, declaration) in support do
+          match renames.get? oldName with
+          | none => renameOk := false
+          | some newName =>
+            match renameRecoveryDeclaration renames declaration with
+            | some renamed => renamedSupport := renamedSupport.push (newName, renamed)
+            | none => renameOk := false
+        if renameOk then
+          recovered := recovered.push { line, type := renameRecoveryExpr renames type, value := renameRecoveryExpr renames value, levelParams, supportSourceNames := support.map Prod.fst, support := renamedSupport }
+        else IO.println s!"EXAMPLE-REJECT {line} unsupported-proof-dependency"
+      | none => IO.println s!"EXAMPLE-REJECT {line} unavailable-proof-dependency"
     | none => IO.println s!"EXAMPLE-REJECT {line} declaration-kernel-check-failed-or-not-proposition"
   pure recovered
 
@@ -5731,7 +5812,7 @@ private def runFrontendForRecovery (input : String) (opts : Options) (fileName :
   let hasErrors ← snaps.runAndReport opts false {}
   let some cmdState := Language.Lean.waitForFinalCmdState? snap
     | return (none, true, #[])
-  let examples ← recoverExamples snap wanted
+  let examples ← recoverExamples snap cmdState.env wanted
   return (some cmdState.env, hasErrors, examples)
 
 unsafe def main (args : List String) : IO Unit := do
@@ -5765,7 +5846,12 @@ unsafe def main (args : List String) : IO Unit := do
       ("frontendHasErrors", toJson hasErrors),
       ("environmentAvailable", toJson env?.isSome),
       ("sourceBytes", toJson source.utf8ByteSize),
-      ("recoveredExamples", toJson (examples.map (·.line)))
+      ("recoveredExamples", toJson (examples.map (·.line))),
+      ("recoverySupport", toJson (examples.map fun recovered => Json.mkObj [
+        ("line", toJson recovered.line),
+        ("sourceNames", toJson (recovered.supportSourceNames.map Name.toString)),
+        ("renamedNames", toJson (recovered.support.map fun row => row.1.toString))
+      ]))
     ]
     IO.FS.writeFile statusFile (status.compress ++ "\n")
     pure (env?, examples)
@@ -5784,6 +5870,9 @@ unsafe def main (args : List String) : IO Unit := do
   let core : CoreM String := do
     let mut recoveredMappings : Array (Name × Nat) := #[]
     for recovered in addExamples do
+      for (supportName, declaration) in recovered.support do
+        let env ← getEnv
+        unless env.contains supportName do addDecl declaration
       let name := Name.str `SurveyRecoveredExample (toString recovered.line)
       let theoremVal : TheoremVal := {
         name, levelParams := recovered.levelParams, type := recovered.type, value := recovered.value
@@ -5791,6 +5880,7 @@ unsafe def main (args : List String) : IO Unit := do
       addDecl (.thmDecl theoremVal)
       recoveredMappings := recoveredMappings.push (name, recovered.line)
     let env ← getEnv
-    Bridge.render env survey wanted recoveredMappings
+    let recoverySupport := addExamples.foldl (fun names recovered => names ++ recovered.support.map Prod.fst) #[]
+    Bridge.render env survey wanted recoveredMappings recoverySupport
   let (result,_) ← core.toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result

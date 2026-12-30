@@ -87,7 +87,7 @@ function parserDiagnosticOverlaps(error, candidate) {
 
 export function verifiedRecoveryCount({ plan, frontend, sourceAccounting, sources, rejected = [],
   programs = [], unmapped = [], mapRows = [], oracle, isabelle }) {
-  if (!plan || !frontend?.frontendHasErrors || !frontend.environmentAvailable || !oracle?.ok ||
+  if (!plan || typeof frontend?.frontendHasErrors !== 'boolean' || !frontend.environmentAvailable || !oracle?.ok ||
       !(isabelle?.passed || (isabelle?.checkedLemmaIds?.length ?? 0) > 0))
     return 0
   if (!['eligible-for-partial-frontend', 'parser-errors-present'].includes(plan.status)) return 0
@@ -296,11 +296,7 @@ export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
     catch (error) { results.push({ ...plan, status: 'generated-proof-accounting-error', frontend, detail: error.message }); continue }
     const oracle = auditOracleGuards(theory)
     let isabelleResult = { passed: false, status: 'not-run', checkedLemmaIds: [], failedLemmaIds: [], unconfirmedLemmaIds: [] }
-    if (proc.status === 0 && existsSync(output) && frontend.environmentAvailable && !frontend.frontendHasErrors) {
-      // Never treat a clean recovery path as recovery: only a true original
-      // frontend error reaches this condition, and it is deliberately false.
-      isabelleResult = { passed: false, status: 'file-frontend-error-retained' }
-    } else if (proc.status === 0 && existsSync(output) && frontend.environmentAvailable && oracle.ok) {
+    if (proc.status === 0 && existsSync(output) && frontend.environmentAvailable && oracle.ok) {
       if (theory !== readFileSync(output, 'utf8')) writeFileSync(output, theory)
       isabelleResult = replayRecoveryTheory({ dir, theory, isabelle, timeoutMs,
         onProgress: progress => writeFileSync(resolve(dir, 'replay-progress.json'), JSON.stringify({
