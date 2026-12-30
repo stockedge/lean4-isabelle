@@ -36,7 +36,7 @@ writeFileSync(resultPath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
-  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
+  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
 }
 const shardCount=Number(process.env.SHARD_COUNT ?? 4)
 const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
@@ -62,6 +62,7 @@ for (const [i,r] of candidates.entries()){
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)
   const exit=exitPosition(raw)
+  r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
   r.unreachable=exit?r.candidates.filter(([line])=>line>exit.line)
     .map(([line,kind])=>({line,kind,name:raw.split(/\r?\n/)[line-1]
       ?.match(/^\s*(?:(?:public|private|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+([^\s({:]+)/)?.[1],
@@ -74,7 +75,6 @@ for (const [i,r] of candidates.entries()){
     report(r,'unreachable-after-exit')
     continue
   }
-  r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
   if (usesVerifLakeProject(r.file) && verifBuildFailure) {
     r.rejected=[]; r.programs=[]; r.sources=[]; r.unmapped=[]
     r.missing=lines
@@ -124,6 +124,9 @@ for (const [i,r] of candidates.entries()){
     if(count){remaining.set(line,count-1);return false}
     return true
   })
+  const guardedByLine=new Map(r.diagnosticCases.map(row=>[row.line,row]))
+  r.unresolvedDiagnostics=r.missing.filter(line=>guardedByLine.has(line)).map(line=>guardedByLine.get(line))
+  r.missing=r.missing.filter(line=>!guardedByLine.has(line))
   if(leakedUnreachable.length){
     report(r,'exit-not-honored',{detail:leakedUnreachable.map(row=>row.name)})
     continue
@@ -143,7 +146,7 @@ for (const [i,r] of candidates.entries()){
   const sourceTheory=separatedTheory.theory
   const statements=sourceTheory.match(/^lemma l\d+:/gm)||[]
   const map=separatedTheory.mapLines
-  if(r.sources.length!==lines.length || r.missing.length ||
+  if(r.sources.length+r.unresolvedDiagnostics.length!==lines.length || r.missing.length ||
      rawStatements.length+rawRejected.length+rawPrograms.length!==parsedSources.length || rawStatements.length!==rawMap.length ||
      statements.length+r.rejected.length+r.programs.length!==r.sources.length || statements.length!==map.length ||
      r.generated.some(row=>!rawRejected.concat(rawPrograms).some(line=>declarationName(line)===row.name) &&
@@ -186,7 +189,7 @@ function record(s,status){
   const mapping=checked.flatMap(p=>p.map)
   let final=s.parts.length===1 && !checked.length?status:
     !checked.length?'batch-unconfirmed':
-    checked.length!==s.parts.length || s.r.rejected.length?'partial-checked':'batch-checked'
+    checked.length!==s.parts.length || s.r.rejected.length || s.r.unresolvedDiagnostics?.length?'partial-checked':'batch-checked'
   if(s.r.unreachable?.length){
     if(final==='batch-checked')final='unreachable-batch-checked'
     else if(final==='partial-checked')final='unreachable-partial-checked'

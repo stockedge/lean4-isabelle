@@ -22,7 +22,7 @@ for(let i=0;i<shardCount;i++){
  const totals={}
  const shardFiles=[]
  for(const line of src.split(/\r?\n/).filter(line=>line.trim())){
-   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts,unreachable=[],unmapped=[]}=JSON.parse(line)
+   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts,unreachable=[],unmapped=[],guardedDiagnostics=[],unresolvedDiagnostics=[]}=JSON.parse(line)
    const id=index.get(file)
    assert.notEqual(id,undefined,'unexpected input '+file)
    assert.equal(id%shardCount,i,file)
@@ -38,6 +38,9 @@ for(let i=0;i<shardCount;i++){
      : []
    const unreachableKey=row=>`${row.line}:${row.kind}:${row.reason}:${row.exitLine}`
    assert.deepEqual(unreachable.map(unreachableKey).sort(),expectedUnreachable.map(unreachableKey).sort(),file+' unreachable inventory')
+   if(expectedRow.guardedDiagnostics)assert.deepEqual(guardedDiagnostics,expectedRow.guardedDiagnostics,file+' guarded diagnostics')
+   assert.ok(unresolvedDiagnostics.every(row=>(expectedRow.guardedDiagnostics||[]).some(expected=>JSON.stringify(row)===JSON.stringify(expected))),file+' unresolved diagnostic provenance')
+   assert.equal(new Set(unresolvedDiagnostics.map(row=>`${row.line}:${row.kind}`)).size,unresolvedDiagnostics.length,file+' duplicate unresolved diagnostic')
    if(status.startsWith('unreachable-'))assert.ok(unreachable.length>0,file)
    for(const row of unreachable){
      assert.equal(row.reason,'after-#exit',file)
@@ -53,7 +56,9 @@ for(let i=0;i<shardCount;i++){
    if(passed){
      assert.equal(theory,'Survey'+id,file)
      const reachableRows=candidateRows.filter(candidate=>!unreachable.some(row=>row.line===candidate.line&&row.kind===candidate.kind))
-     assert.deepEqual(sources.map(([n])=>n).sort((a,b)=>a-b),reachableRows.map(({line})=>line).sort((a,b)=>a-b),file)
+     assert.deepEqual([...sources.map(([n])=>n),...unresolvedDiagnostics.map(row=>row.line)].sort((a,b)=>a-b),
+       reachableRows.map(({line})=>line).sort((a,b)=>a-b),file)
+     if(['batch-checked','unreachable-batch-checked'].includes(status))assert.equal(unresolvedDiagnostics.length,0,file)
      assert.equal(missing.length,0,file)
      assert.ok(mapping.length>0,file)
      const original=readFileSync(base+'survey/'+theory+'.thy','utf8')
@@ -87,7 +92,7 @@ for(let i=0;i<shardCount;i++){
      }
      assert.equal(all.length,blocks.length,file)
      assert.deepEqual(mapping,checked,file)
-     const complete=all.length===checked.length&&rejected.length===0
+     const complete=all.length===checked.length&&rejected.length===0&&unresolvedDiagnostics.length===0
      assert.equal(status==='batch-checked'||status==='unreachable-batch-checked',complete,file)
      if(status==='unreachable-partial-checked')assert.ok(checked.length>0,file)
      const names=all.map((x,j)=>{
@@ -104,7 +109,10 @@ for(let i=0;i<shardCount;i++){
      for(const name of remaining)assert.ok(rejected.some(x=>x.startsWith('REJECT unsupported '+name+' ')||x.startsWith('REJECT axiom '+name+' ')),file)
    }
    const directed=mapping.filter(x=>x.endsWith(' true')).length
-   list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,unreachableCount:unreachable.length,rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
+   list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,unreachableCount:unreachable.length,
+     expectedDiagnosticFailureCount:unresolvedDiagnostics.filter(row=>row.outcome==='expected-error').length,
+     unverifiedDiagnosticCount:unresolvedDiagnostics.filter(row=>row.outcome!=='expected-error').length,
+     rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
  }
  assert.deepEqual(shardFiles.sort(),expected.filter((_,id)=>id%shardCount===i).map(x=>x.file).sort(),'incomplete shard '+i)
  assert.deepEqual(totals,JSON.parse(readFileSync(base+'survey/summary.json','utf8')))
