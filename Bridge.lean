@@ -293,10 +293,46 @@ namespace Bridge
 -- Apply only the pinned WP/monad apply equations to expose predicate-transformer
 -- semantics. In particular, do not use the ambient simp set: source declarations
 -- may add rules that change the proposition being translated.
+partial def exposeStateTRunComputations (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 then return e
+  let fuel := fuel - 1
+  match e with
+  | .app .. =>
+      let fn ← exposeStateTRunComputations fuel e.getAppFn
+      let mut args := e.getAppArgs
+      for i in [:args.size] do
+        args := args.set! i (← exposeStateTRunComputations fuel args[i]!)
+      if fn.isConstOf ``StateT.run then
+        for i in [:args.size] do
+          let arg := args[i]!
+          let argType? ← try
+              let argType ← Meta.inferType arg
+              some <$> Meta.whnf argType
+            catch _ => pure none
+          if let some argType := argType? then
+            if argType.isAppOf ``StateT then
+              args := args.set! i (← Meta.whnf arg)
+      return mkAppN fn args
+  | .lam .. => Meta.lambdaTelescope e fun xs body => do
+      Meta.mkLambdaFVars xs (← exposeStateTRunComputations fuel body)
+  | .forallE .. => Meta.forallTelescope e fun xs body => do
+      Meta.mkForallFVars xs (← exposeStateTRunComputations fuel body)
+  | .mdata md body => return .mdata md (← exposeStateTRunComputations fuel body)
+  | .proj n i body => do
+      let mut body ← exposeStateTRunComputations fuel body
+      if n == ``StateT && i == 0 then
+        let bodyType ← Meta.whnf (← Meta.inferType body)
+        if bodyType.isAppOf ``StateT then
+          body ← Meta.whnf body
+      return .proj n i body
+  | _ => return e
+
 def reducePredTransWithProof (e : Expr) : MetaM (Expr × Expr) := do
+  let e ← exposeStateTRunComputations 512 e
   let mut theorems : Meta.SimpTheoremsArray := #[{}]
   for name in [``Std.WP.WP.trans_apply_eq, ``Std.WP.Id.wp_apply_eq,
-      ``Std.WP.StateT.wp_apply_eq, ``StateT.run_pure, ``Id.run_pure] do
+      ``Std.WP.StateT.wp_apply_eq, ``StateT.run_pure, ``StateT.run_bind,
+      ``StateT.run_get, ``StateT.run_set, ``Id.run_pure, ``Id.run_bind] do
     let proof ← Meta.mkConstWithFreshMVarLevels name
     theorems ← theorems.addTheorem (.decl name) proof
   let ctx ← Meta.Simp.mkContext (simpTheorems := theorems)
@@ -6003,20 +6039,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       if let some (some (candidate, eqProof)) := pinned? then
         reducedCandidates := reducedCandidates.push candidate
         candidateEqProofs := candidateEqProofs.push (candidate, eqProof)
-        let whnf? ← try
-            attemptMetaBounded 20000 do
-              let reduced ← reducePredTransWhnf 512 candidate
-              let cleaned := stripLogicalImplicationMarkers reduced
-              let expanded ← markLogicalImplicationsCore 512 cleaned
-              if tripleMappingVerified ||
-                  (Kernel.isDefEq env {} baseType expanded).toOption == some true then
-                pure (some (expanded, eqProof))
-              else pure none
-          catch _ => pure none
-        if let some (some (expanded, expandedProof)) := whnf? then
-          if expanded != candidate then
-            reducedCandidates := reducedCandidates.push expanded
-            candidateEqProofs := candidateEqProofs.push (expanded, expandedProof)
       candidates := reducedCandidates ++ candidates
     let baseMappingVerified ← if tripleMappingVerified then
         match tripleLowering? with

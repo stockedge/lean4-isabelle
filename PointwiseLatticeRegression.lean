@@ -249,6 +249,35 @@ theorem statePureTripleRegression :
   simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq]
   exact PartialOrder.rel_refl
 
+theorem stateGetTripleRegression :
+    Std.WP.Triple (get : StateM Nat Nat) (fun _ => True) (fun n s => n = s) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    StateT.run_get, Id.run_pure]
+  exact PartialOrder.rel_refl
+
+theorem stateSetTripleRegression :
+    Std.WP.Triple (set 42 : StateM Nat PUnit) (fun _ => True) (fun _ s => s = 42) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    StateT.run_set, Id.run_pure]
+  exact PartialOrder.rel_refl
+
+def stateBindProgram : StateM Nat Nat := do
+  let previous ← get
+  set (previous + 1)
+  pure previous
+
+theorem stateBindTripleRegression :
+    Std.WP.Triple stateBindProgram (fun _ => True) (fun n s => s = n + 1) () := by
+  constructor
+  intro s
+  simp only [stateBindProgram, Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, Id.run_pure, Id.run_bind]
+  exact PartialOrder.rel_refl
+
 open Lean Elab Command Meta in
 elab "#assert_triple_iff_mapping " target:ident : command => do
   let constant ← getConstInfo target.getId
@@ -272,6 +301,9 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 #assert_triple_iff_mapping idTripleIffRegression
 #assert_triple_iff_mapping stateTripleIffRegression
 #assert_triple_iff_mapping statePureTripleRegression
+#assert_triple_iff_mapping stateGetTripleRegression
+#assert_triple_iff_mapping stateSetTripleRegression
+#assert_triple_iff_mapping stateBindTripleRegression
 
 open Lean Elab Command Meta in
 elab "#assert_unverified_triple_retry_blocked" : command => do
@@ -293,19 +325,27 @@ elab "#assert_state_m_wp_reduction " target:ident : command => do
   let constant ← getConstInfo target.getId
   let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
     | throwError "StateM Triple did not produce a checked WP mapping"
-  let (recognized, reduced, equivalent, noWpHead) ← liftTermElabM do
+  let (recognized, reduced, equivalent, proofChecked, noWpHead) ← liftTermElabM do
     let pointwise ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
     let recognized := Bridge.hasPredicateTransformer pointwise
-    let reduced ← Bridge.reducePredTrans pointwise
+    let (reduced, reductionProof) ← Bridge.reducePredTransWithProof pointwise
     let sourceEquivalent ← isDefEq lowered pointwise
     let reducedEquivalent ← isDefEq pointwise reduced
+    let proofType ← match Kernel.check (← getEnv) {} reductionProof with
+      | .ok type => pure type
+      | .error _ => throwError "StateM WP reduction evidence failed kernel checking"
+    let expected ← mkAppM ``Eq #[pointwise, reduced]
+    let proofChecked ← isDefEq proofType expected
     let noWpHead := (reduced.find? fun node =>
       node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
-    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, noWpHead)
-  unless recognized && equivalent && noWpHead do
+    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, proofChecked, noWpHead)
+  unless recognized && equivalent && proofChecked && noWpHead do
     throwError "StateM WP reduction did not preserve and expose the pinned semantics: {reduced}"
 
 #assert_state_m_wp_reduction stateTripleIffRegression
+#assert_state_m_wp_reduction stateGetTripleRegression
+#assert_state_m_wp_reduction stateSetTripleRegression
+#assert_state_m_wp_reduction stateBindTripleRegression
 
 def regressionStrictNatComparison (n : Nat) : Prop := n > 0
 
@@ -324,7 +364,7 @@ elab "#assert_bounded_whnf_preserves_nat_comparison" : command => do
 #assert_bounded_whnf_preserves_nat_comparison
 
 open Lean Elab Command Meta in
-elab "#assert_state_m_pure_reduced " target:ident : command => do
+elab "#assert_state_m_run_reduced " target:ident : command => do
   let constant ← getConstInfo target.getId
   let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
     | throwError "StateM pure Triple did not produce a checked WP mapping"
@@ -335,13 +375,17 @@ elab "#assert_state_m_pure_reduced " target:ident : command => do
     let equivalent ← isDefEq lowered reduced
     let noWpHead := (reduced.find? fun node =>
       node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
-    let noStateRun := (reduced.find? fun node =>
-      node.isApp && node.getAppFn.isConstOf ``StateT.run).isNone
+    let noStateRun := (reduced.find? fun
+      | .proj n i _ => n == ``StateT && i == 0
+      | _ => false).isNone
     pure (reduced, equivalent, noWpHead, noStateRun)
   unless equivalent && noWpHead && noStateRun do
-    throwError "StateM pure WP did not expose its pinned run equation: {reduced}"
+    throwError "StateM WP did not expose its pinned run equations: {reduced}"
 
-#assert_state_m_pure_reduced statePureTripleRegression
+#assert_state_m_run_reduced statePureTripleRegression
+#assert_state_m_run_reduced stateGetTripleRegression
+#assert_state_m_run_reduced stateSetTripleRegression
+#assert_state_m_run_reduced stateBindTripleRegression
 
 def RegressionOpaqueHeapProp : Type := Nat → Prop
 
