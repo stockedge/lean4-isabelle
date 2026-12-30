@@ -14,11 +14,17 @@ for (const route of [
 
 const goals = readFileSync('SignedBitsGoals.thy', 'utf8')
 const common = 'auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?'
+const routeTactic = (route, fallback = common) => {
+  const line = bridge.split(/\r?\n/).find(value => value.includes(route) && value.includes('++ standard ++'))
+  const pieces = line?.match(/"([^"]*)"\s*\+\+\s*standard\s*\+\+\s*"([^"]*)"\s*$/)
+  if (!pieces) throw new Error(`could not extract Bridge tactic for ${route}`)
+  return `${pieces[1].trim()}${fallback}${pieces[2]}`
+}
 const expectedTactics = new Map([
-  ['l140', `by (((rule allI | rule impI)+; simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit; fail) | (${common}))`],
-  ['l256', `by (((rule allI | rule impI)+; simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit; fail) | (${common}))`],
-  ['l133', `by (((rule allI | rule impI)+; (simp only: One_nat_def)?; (rule bridge_bit_reverse_index, assumption)) | (${common}))`],
-  ['l583', `by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_abs_nat bridge_signed_abs_nat_mod; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?))`]
+  ['l140', routeTactic('bridge_bit_at bridge_pow_bit_top')],
+  ['l256', routeTactic('bridge_bit_at bridge_msb_bit')],
+  ['l133', routeTactic('bridge_bit_reverse_index')],
+  ['l583', routeTactic('bridge_signed_abs_nat_mod', 'auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where \'a=int], simp))?')]
 ])
 for (const [name, expected] of expectedTactics) {
   const match = goals.match(new RegExp(`^lemma ${name}:.*\\r?\\n  (.*)$`, 'm'))

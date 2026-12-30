@@ -3799,8 +3799,14 @@ proof -
   show ?thesis using threshold high bit by blast
 qed
 lemma bridge_pow_bit_top:
-  "2^(w - Suc 0) \<le> x \<longleftrightarrow> bit x (w - Suc 0)" if "x < 2^w" for x w :: nat
-  using that by (cases w) (simp_all add: bridge_bit_top)
+  "2^(w - 1) \<le> x \<longleftrightarrow> bit x (w - 1)" if "x < 2^w" for x w :: nat
+proof (cases w)
+  case 0
+  then show ?thesis using that by simp
+next
+  case (Suc k)
+  then show ?thesis using that by (simp add: bridge_bit_top)
+qed
 lemma bridge_msb_bit:
   "2*x \<ge> 2^w \<longleftrightarrow> bit x (w - Suc 0)" if "x < 2^w" for x w :: nat
 proof (cases w)
@@ -5065,7 +5071,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               (prop.splitOn "mod 2 = (1::nat)").length >= 3 then
             "  by (((rule allI | rule impI)+; (simp only: One_nat_def)?; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" && prop.contains "2 ^" then
-            "  by (((rule allI | rule impI)+; simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit; fail) | (" ++ standard ++ "))"
+            if prop.contains "2 *" then
+              "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (" ++ standard ++ "))"
+            else
+              "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_pow_bit_top; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
