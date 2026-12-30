@@ -303,6 +303,11 @@ def reducePredTrans (e : Expr) : MetaM Expr := do
   let (result, _) ← Meta.simp e ctx
   return result.expr
 
+def hasPredicateTransformer (e : Expr) : Bool :=
+  (e.find? fun node =>
+    (node.isApp && node.getAppFn.isConstOf ``Lean.Order.PredTrans.apply) ||
+    (node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp)).isSome
+
 -- Convert a forall-wrapped Hoare triple to its exact weakest-precondition
 -- entailment using the pinned `Triple.iff` theorem. The equivalence proof is
 -- retained as evidence, and the left side is checked against the source type.
@@ -605,6 +610,29 @@ def lowerRelationApp? (e : Expr) : Option Expr := do
   unless e.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do none
   let args := e.getAppArgs
   lowerRelation? args[0]! args[1]! args[2]! args[3]! e.getAppFn.constLevels!
+
+-- Expose predicate aliases only when their order dictionary reduces to Lean's built-in
+-- pointwise Pi order. The rebuilt relation must remain definitionally equal to the source.
+def normalizePointwiseRelations (e : Expr) : MetaM Expr :=
+  Meta.transform e (post := fun node => do
+    unless node.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do
+      return .done node
+    let args := node.getAppArgs
+    try
+      let carrier ← Meta.whnf args[0]!
+      let dictionary ← Meta.whnf args[1]!
+      unless carrier.isForall && dictionary.isAppOfArity ``Lean.Order.instOrderPi 3 do
+        return .done node
+      let orderArgs := dictionary.getAppArgs
+      unless (← Meta.isDefEq orderArgs[0]! carrier.bindingDomain!) do
+        return .done node
+      let candidate := mkAppN node.getAppFn #[carrier, dictionary, args[2]!, args[3]!]
+      if ← Meta.isDefEq node candidate then
+        return .done candidate
+      else
+        return .done node
+    catch _ =>
+      return .done node)
 
 end PointwiseLattice
 
@@ -5443,8 +5471,16 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         | some marked => pure marked
         | none => pure sanitizedBaseType
       catch _ => pure sanitizedBaseType
-    let hasPredTrans := (baseType.find? fun e =>
-      e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome
+    let hasPointwiseOrder := (baseType.find? fun e =>
+      e.isAppOfArity ``Lean.Order.PartialOrder.rel 4).isSome
+    let baseType ← if hasPointwiseOrder then
+        try
+          match ← attemptMetaBounded 5000 (PointwiseLattice.normalizePointwiseRelations baseType) with
+          | some normalized => pure normalized
+          | none => pure baseType
+        catch _ => pure baseType
+      else pure baseType
+    let hasPredTrans := hasPredicateTransformer baseType
     let needsWpReduction := tripleMappingVerified || hasPredTrans
     let mut candidates := #[baseType]
     if baseType != sanitizedBaseType then

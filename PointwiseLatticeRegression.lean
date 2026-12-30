@@ -265,6 +265,65 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 #assert_triple_iff_mapping idTripleIffRegression
 #assert_triple_iff_mapping stateTripleIffRegression
 
+open Lean Elab Command Meta in
+elab "#assert_state_m_wp_reduction " target:ident : command => do
+  let constant ← getConstInfo target.getId
+  let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
+    | throwError "StateM Triple did not produce a checked WP mapping"
+  let (recognized, reduced, equivalent, noWpHead) ← liftTermElabM do
+    let recognized := Bridge.hasPredicateTransformer lowered
+    let reduced ← Bridge.reducePredTrans lowered
+    let equivalent ← isDefEq lowered reduced
+    let noWpHead := (reduced.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
+    pure (recognized, reduced, equivalent, noWpHead)
+  unless recognized && equivalent && noWpHead do
+    throwError "StateM WP reduction did not preserve and expose the pinned semantics: {reduced}"
+
+#assert_state_m_wp_reduction stateTripleIffRegression
+
+def RegressionOpaqueHeapProp : Type := Nat → Prop
+
+instance : CompleteLattice RegressionOpaqueHeapProp :=
+  inferInstanceAs (CompleteLattice (Nat → Prop))
+
+def regressionOpaqueHeapLe (P Q : RegressionOpaqueHeapProp) : Prop := P ⊑ Q
+
+def regressionOpaqueHeapLeExpected (P Q : RegressionOpaqueHeapProp) : Prop :=
+  ∀ n, P n → Q n
+
+def regressionOpaqueCustomOrder : PartialOrder RegressionOpaqueHeapProp where
+  rel := Eq
+  rel_refl := by intro x; rfl
+  rel_trans := by intro x y z hxy hyz; exact hxy.trans hyz
+  rel_antisymm := by intro x y hxy _; exact hxy
+
+def regressionOpaqueCustomLe (P Q : RegressionOpaqueHeapProp) : Prop :=
+  @Lean.Order.PartialOrder.rel RegressionOpaqueHeapProp regressionOpaqueCustomOrder P Q
+
+open Lean Elab Command Meta in
+elab "#assert_canonical_pointwise_relation " target:ident expected:ident : command => do
+  let .defnInfo source ← getConstInfo target.getId | throwError "expected a relation definition"
+  let .defnInfo expected ← getConstInfo expected.getId | throwError "expected a definition"
+  let (sourceMatches, expectedMatches) ← liftTermElabM do
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations source.value
+    pure (← isDefEq source.value normalized, ← isDefEq normalized expected.value)
+  unless sourceMatches && expectedMatches do
+    throwError "canonical pointwise relation was not exposed definitionally"
+
+open Lean Elab Command Meta in
+elab "#assert_custom_pointwise_relation_rejected " target:ident expected:ident : command => do
+  let .defnInfo source ← getConstInfo target.getId | throwError "expected a relation definition"
+  let .defnInfo expected ← getConstInfo expected.getId | throwError "expected a definition"
+  let (sourceMatches, expectedMatches) ← liftTermElabM do
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations source.value
+    pure (← isDefEq source.value normalized, ← isDefEq normalized expected.value)
+  unless sourceMatches && !expectedMatches do
+    throwError "custom PartialOrder was incorrectly treated as the canonical pointwise order"
+
+#assert_canonical_pointwise_relation regressionOpaqueHeapLe regressionOpaqueHeapLeExpected
+#assert_custom_pointwise_relation_rejected regressionOpaqueCustomLe regressionOpaqueHeapLeExpected
+
 inductive RegressionCustomProg (α : Type) where
   | mk : α → RegressionCustomProg α
 
