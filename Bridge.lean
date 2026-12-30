@@ -318,7 +318,6 @@ partial def exposeStateTRunComputations (fuel : Nat) (e : Expr) : MetaM Expr := 
   | _ => return e
 
 def reducePredTransWithProof (e : Expr) : MetaM (Expr × Expr) := do
-  let e ← exposeStateTRunComputations 512 e
   let mut theorems : Meta.SimpTheoremsArray := #[{}]
   for name in [``Std.WP.WP.trans_apply_eq, ``Std.WP.Id.wp_apply_eq,
       ``Std.WP.StateT.wp_apply_eq, ``StateT.run_pure, ``StateT.run_bind,
@@ -326,11 +325,29 @@ def reducePredTransWithProof (e : Expr) : MetaM (Expr × Expr) := do
     let proof ← Meta.mkConstWithFreshMVarLevels name
     theorems ← theorems.addTheorem (.decl name) proof
   let ctx ← Meta.Simp.mkContext (simpTheorems := theorems)
-  let (result, _) ← Meta.simp e ctx
-  let proof ← match result.proof? with
+  let prepared ← exposeStateTRunComputations 512 e
+  unless (← Meta.isDefEq e prepared) do
+    throwError "StateT run exposure changed the WP expression"
+  let (first, _) ← Meta.simp prepared ctx
+  let exposed ← exposeStateTRunComputations 512 first.expr
+  unless (← Meta.isDefEq first.expr exposed) do
+    throwError "StateT run exposure changed the rewritten WP expression"
+  let (second, _) ← Meta.simp exposed ctx
+  let firstProof ← match first.proof? with
     | some proof => pure proof
-    | none => Meta.mkEqRefl e
-  return (result.expr, proof)
+    | none => Meta.mkEqRefl prepared
+  let initialBridge ← Meta.mkEqRefl e
+  let preparedToFirst ← Meta.mkAppM ``Eq.trans #[initialBridge, firstProof]
+  let exposureBridge ← Meta.mkEqRefl first.expr
+  let preparedToExposed ← Meta.mkAppM ``Eq.trans #[preparedToFirst, exposureBridge]
+  let secondProof ← match second.proof? with
+    | some proof => pure proof
+    | none => Meta.mkEqRefl exposed
+  let proof ← Meta.mkAppM ``Eq.trans #[preparedToExposed, secondProof]
+  let expected ← Meta.mkAppM ``Eq #[e, second.expr]
+  unless (← Meta.isDefEq (← Meta.inferType proof) expected) do
+    throwError "StateT WP reduction evidence does not match its result"
+  return (second.expr, ← instantiateMVars proof)
 
 def reducePredTrans (e : Expr) : MetaM Expr := do
   return (← reducePredTransWithProof e).1

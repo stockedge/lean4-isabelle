@@ -265,6 +265,38 @@ theorem stateSetTripleRegression :
     StateT.run_set, Id.run_pure]
   exact PartialOrder.rel_refl
 
+def stateSetAlias : StateM Nat PUnit := set 42
+
+theorem stateSetAliasTripleRegression :
+    Std.WP.Triple stateSetAlias (fun _ => True) (fun _ s => s = 42) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    stateSetAlias, StateT.run_set, Id.run_pure]
+  exact PartialOrder.rel_refl
+
+def stateBranchProgram (b : Bool) : StateM Nat PUnit := do
+  if b then set 1 else set 2
+
+theorem stateBranchTripleRegression (b : Bool) :
+    Std.WP.Triple (stateBranchProgram b) (fun _ => True) (fun _ _ => True) () := by
+  constructor
+  intro s
+  simp [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    stateBranchProgram, StateT.run_set, StateT.run_pure, Id.run_pure]
+
+def stateMatchProgram (x : Option Nat) : StateM Nat PUnit := do
+  match x with
+  | some n => set n
+  | none => set 0
+
+theorem stateMatchTripleRegression (x : Option Nat) :
+    Std.WP.Triple (stateMatchProgram x) (fun _ => True) (fun _ _ => True) () := by
+  constructor
+  intro s
+  simp [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    stateMatchProgram, StateT.run_set, StateT.run_pure, Id.run_pure]
+
 def stateBindProgram : StateM Nat Nat := do
   let previous ← get
   set (previous + 1)
@@ -303,6 +335,9 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 #assert_triple_iff_mapping statePureTripleRegression
 #assert_triple_iff_mapping stateGetTripleRegression
 #assert_triple_iff_mapping stateSetTripleRegression
+#assert_triple_iff_mapping stateSetAliasTripleRegression
+#assert_triple_iff_mapping stateBranchTripleRegression
+#assert_triple_iff_mapping stateMatchTripleRegression
 #assert_triple_iff_mapping stateBindTripleRegression
 
 open Lean Elab Command Meta in
@@ -345,6 +380,9 @@ elab "#assert_state_m_wp_reduction " target:ident : command => do
 #assert_state_m_wp_reduction stateTripleIffRegression
 #assert_state_m_wp_reduction stateGetTripleRegression
 #assert_state_m_wp_reduction stateSetTripleRegression
+#assert_state_m_wp_reduction stateSetAliasTripleRegression
+#assert_state_m_wp_reduction stateBranchTripleRegression
+#assert_state_m_wp_reduction stateMatchTripleRegression
 #assert_state_m_wp_reduction stateBindTripleRegression
 
 def regressionStrictNatComparison (n : Nat) : Prop := n > 0
