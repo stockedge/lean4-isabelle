@@ -3832,8 +3832,9 @@ next
   next
     case False
     have xpos: "0 < x" using False m_eq hpos by arith
+    have mpos: "0 < ?m" using bounded xpos by arith
     have eq: "nat (abs (bridge_signed_nat x ?m)) = ?m-x" using abs_nat False by simp
-    show ?thesis using eq xpos by arith
+    show ?thesis using eq xpos mpos by arith
   qed
   have midpoint: "2^(Suc k - 1) mod ?m = ?h" using hlt by simp
   show ?thesis
