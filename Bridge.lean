@@ -627,8 +627,15 @@ def normalizePointwiseRelations (e : Expr) : MetaM Expr :=
       let dictionary ← Meta.whnf args[1]!
       unless carrier.isForall && dictionary.isAppOfArity ``Lean.Order.instOrderPi 3 do
         return .done node
+      unless carrier.bindingBody!.consumeMData == mkSort .zero do
+        return .done node
       let orderArgs := dictionary.getAppArgs
       unless (← Meta.isDefEq orderArgs[0]! carrier.bindingDomain!) do
+        return .done node
+      let pointwiseOrder := orderArgs[2]!
+      unless pointwiseOrder.isLambda &&
+          pointwiseOrder.bindingDomain!.consumeMData == carrier.bindingDomain!.consumeMData &&
+          pointwiseOrder.bindingBody!.consumeMData.isConstOf ``Std.Internal.Order.instPartialOrderProp do
         return .done node
       let candidate := mkAppN node.getAppFn #[carrier, dictionary, args[2]!, args[3]!]
       if ← Meta.isDefEq node candidate then

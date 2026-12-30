@@ -326,6 +326,24 @@ elab "#assert_custom_pointwise_relation_rejected " target:ident expected:ident :
 #assert_canonical_pointwise_relation regressionOpaqueHeapLe regressionOpaqueHeapLeExpected
 #assert_custom_pointwise_relation_rejected regressionOpaqueCustomLe regressionOpaqueHeapLeExpected
 
+def RegressionOpaqueHeapNat : Type := Nat → Nat
+
+instance : CompleteLattice RegressionOpaqueHeapNat :=
+  inferInstanceAs (CompleteLattice (Nat → Nat))
+
+def regressionOpaqueHeapNatLe (P Q : RegressionOpaqueHeapNat) : Prop := P ⊑ Q
+
+open Lean Elab Command Meta in
+elab "#assert_data_pointwise_order_untouched " target:ident : command => do
+  let .defnInfo source ← getConstInfo target.getId | throwError "expected a relation definition"
+  let (unchanged, equivalent) ← liftTermElabM do
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations source.value
+    pure (normalized == source.value, ← isDefEq source.value normalized)
+  unless unchanged && equivalent do
+    throwError "data-valued function order was rewritten as a predicate order"
+
+#assert_data_pointwise_order_untouched regressionOpaqueHeapNatLe
+
 inductive RegressionCustomProg (α : Type) where
   | mk : α → RegressionCustomProg α
 
