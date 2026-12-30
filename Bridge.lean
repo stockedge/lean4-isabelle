@@ -3936,7 +3936,7 @@ proof -
   proof -
     assume eq: "(c+a) mod m = (c+b) mod m"
     have eqi: "int (c+a) mod int m = int (c+b) mod int m"
-      using eq by (simp only: of_nat_mod eq)
+      using eq by (simp only: of_nat_mod[symmetric] eq)
     have dvd: "int m dvd int a - int b"
       using eqi by (simp add: mod_eq_dvd_iff algebra_simps)
     have lower: "- int m < int a - int b" using that(2) by linarith
