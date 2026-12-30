@@ -204,7 +204,7 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
 }
 
 export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = shards ?? 4, rightShards = shards ?? 4, allowTestInventory = false } = {}) {
-  if (![4, 8].includes(leftShards) || ![4, 8].includes(rightShards)) throw new Error('leftShards and rightShards must be 4 or 8')
+  if (![4, 8, 16].includes(leftShards) || ![4, 8, 16].includes(rightShards)) throw new Error('leftShards and rightShards must be 4, 8, or 16')
   const left = loadRun(resolve(leftRoot), undefined, leftShards, { allowTestInventory })
   const right = loadRun(resolve(rightRoot), left.inventory, rightShards, { allowTestInventory })
   const files = [...new Set([...left.expected.keys(), ...right.expected.keys()])].sort()
@@ -227,10 +227,10 @@ export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = sh
 }
 
 function main(args) {
-  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8 | --left-shards=4|8 --right-shards=4|8]')
+  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8|16 | --left-shards=4|8|16 --right-shards=4|8|16]')
   const options = {}
   for (const option of args.slice(2)) {
-    const match = option.match(/^--(left-)?(right-)?shards=(4|8)$/)
+    const match = option.match(/^--(left-)?(right-)?shards=(4|8|16)$/)
     if (!match || (match[1] && match[2])) throw new Error(`invalid option: ${option}`)
     if (!match[1] && !match[2]) options.shards = Number(match[3])
     else if (match[1]) options.leftShards = Number(match[3])
