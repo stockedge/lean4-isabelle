@@ -3846,8 +3846,13 @@ next
       else int (if 2*x < ?m then x else ?m-x))"
     using bridge_signed_abs_midpoint[of ?m ?h x] m_eq hpos bounded by blast
   show ?thesis
+  proof -
     using middle Suc midpoint abs_mod abs_nat
-    by (simp only: Suc midpoint abs_mod abs_nat bridge_signed_nat_def; exact middle)
+    apply (simp only: Suc midpoint abs_mod abs_nat)
+    apply (simp only: bridge_signed_nat_def)
+    apply (rule middle)
+    done
+  qed
 qed
 lemma bridge_bit_at:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
