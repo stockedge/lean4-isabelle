@@ -163,7 +163,9 @@ function replayRecoveryTheory({ dir, theory, isabelle, timeoutMs, onProgress = (
     if (ids.some(id => !id)) throw Error('recovery partition contains an unlabelled lemma')
     const part = partition.header.replace('theory Replay ', `theory ${name} `) + blocks.join('') + 'end\n'
     writeFileSync(resolve(dir, `${name}.thy`), part)
-    writeFileSync(resolve(dir, 'ROOT'), `session FrontendRecovery = HOL +\n  theories\n    ${name}\n`)
+    const rootText = `session FrontendRecovery = HOL +\n  theories\n    ${name}\n`
+    writeFileSync(resolve(dir, 'ROOT'), rootText)
+    writeFileSync(resolve(dir, `isabelle-root-${String(attempt - 1).padStart(4, '0')}.txt`), rootText)
     const proc = run(isabelle, ['build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=180', '-D', dir],
       { cwd: dir, timeout: timeoutMs, env: { ...process.env,
         _JAVA_OPTIONS: '-Xms64m -Xmx768m -XX:ActiveProcessorCount=2' } })
@@ -308,10 +310,12 @@ export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
       programs: programNames.filter(name => !generatedNamesSet.has(name)),
       unmapped: unmappedNames.filter(name => !generatedNamesSet.has(name)),
       mapRows: mapRows.filter(row => !generatedNamesSet.has(row.name)), oracle, isabelle: isabelleResult })
-    results.push({ ...plan, sourceOrigin: typeof sourceOverride === 'string' ? 'repository-regression-fixture' : 'pinned-upstream',
+    results.push({ ...plan, planStatus: plan.status,
+      sourceOrigin: typeof sourceOverride === 'string' ? 'repository-regression-fixture' : 'pinned-upstream',
       status: frontend.frontendHasErrors ? 'frontend-error-partial-environment' : 'frontend-clean',
       frontend, exitCode: proc.status, sourceAccounting, sources: rawSources, rejected: rejectNames,
       programs: programNames, unmapped: unmappedNames, generatedExtIff: generatedNames,
+      mapRows: mapRows.filter(row => !generatedNamesSet.has(row.name)),
       accountingOk, statementCount: (theory.match(/^lemma l\d+:/gm) || []).length, oracle, isabelle: isabelleResult,
       verifiedDeclarations,
       fullFileChecked: false })
