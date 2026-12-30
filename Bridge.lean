@@ -5634,6 +5634,9 @@ private def recoverySpanContains (outer inner : RecoverySourceSpan) : Bool :=
   sourcePositionLE (outer.startLine, outer.startColumn) (inner.startLine, inner.startColumn) &&
   sourcePositionLE (inner.endLine, inner.endColumn) (outer.endLine, outer.endColumn)
 
+private partial def isExampleCommandSyntax (stx : Syntax) : Bool :=
+  stx.getKind == ``Lean.Parser.Command.«example» || stx.getArgs.any isExampleCommandSyntax
+
 private partial def dependsOnSorryFrom (env : Environment) (seen : Std.HashSet Name) : List Name → Bool
   | [] => false
   | name :: rest =>
@@ -5666,6 +5669,7 @@ private def checkedExampleValue? (env : Environment) (name : Name) : Option (Exp
 
 private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Array Nat) : IO (Array RecoveredExample) := do
   let commandSnapshots? := Language.Lean.foldCmdSnaps? snap (#[] : Array RecoveryCommandSnapshot) fun snapshots command =>
+    if !isExampleCommandSyntax command.stx then snapshots else
     match command.elabSnap.infoTreeSnap.get.infoTree? with
     | none => snapshots
     | some tree =>
@@ -5673,7 +5677,7 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Arr
         match info with
         | .ofCustomInfo custom =>
           if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
-            if decl.isProof && decl.kind.isExample then
+            if decl.isProof then
               match recoverySpan? context.fileMap decl.headerRef, recoverySpan? context.fileMap info.stx with
               | some header, some valueSpan =>
                 ((rows.1.push ({ line := header.startLine, info := decl, env := context.env, valueSpan } : RecoveryDeclaration)), rows.2)

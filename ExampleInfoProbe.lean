@@ -16,6 +16,9 @@ private def commandInfoTrees (snap : Language.Lean.InitialSnapshot) : Array Elab
     | some tree => trees.push tree
     | none => trees).getD #[]
 
+private partial def isExampleCommandSyntax (stx : Syntax) : Bool :=
+  stx.getKind == ``Lean.Parser.Command.«example» || stx.getArgs.any isExampleCommandSyntax
+
 unsafe def main (_ : List String) : IO Unit := do
   enableInitializersExecution
   initSearchPath (← findSysroot)
@@ -46,13 +49,14 @@ unsafe def main (_ : List String) : IO Unit := do
   let frontendHasErrors ← (Language.toSnapshotTree snap).runAndReport opts false {}
   let trees := commandInfoTrees snap
   let commandTheorems? := Language.Lean.foldCmdSnaps? snap (#[] : Array Json) fun rows command =>
+    if !isExampleCommandSyntax command.stx then rows else
     match command.elabSnap.infoTreeSnap.get.infoTree? with
     | none => rows
     | some tree => tree.foldInfo (init := rows) fun context info rows =>
         match info with
         | .ofCustomInfo custom =>
           if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
-            if decl.isProof && decl.kind.isExample then
+            if decl.isProof then
               let line := info.stx.getPos?.map fun pos => (context.fileMap.toPosition pos).line
               match line, context.env.find? decl.declName with
               | some line, some (.defnInfo exampleDef) =>
