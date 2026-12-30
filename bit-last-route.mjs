@@ -51,6 +51,9 @@ for (const lemma of ['l2', 'l3', 'l4', 'l5']) {
   assert.match(block, /bridge_nat_mod_add_zero[\s\S]*; auto\)/,
     `modular cancellation route must finish simplified residue goals ${lemma}`)
 }
+assert.match(modTheory.match(/^lemma l5:[\s\S]*?(?=^ML |^end$)/m)?.[0] ?? '',
+  /\(rule allI \| rule impI\)\*/,
+  'ground counterexamples must not require a quantifier or implication intro')
 for (const lemma of ['l0', 'l1']) {
   const block = modTheory.match(new RegExp(`^lemma ${lemma}:[\\s\\S]*?(?=^ML |^end$)`, 'm'))?.[0]
   assert.ok(block, `missing ground bitwise lemma ${lemma}`)
