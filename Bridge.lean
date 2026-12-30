@@ -4796,15 +4796,22 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             let fallback := if goal.contains ") = (x" then
                 "(rule arg_cong; linarith; fail) | " ++ fallback
               else fallback
-            let oldTac := (focusedArith? prop).getD ("  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))")
-            if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
-                prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
-                prop.contains "\\<longrightarrow>" then
-              -- Simplify guarded memberships, then try the pointwise witness
-              -- argument before retaining the existing arithmetic proof.
-              "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldTac.drop 5 ++ "))"
-            else oldTac
-          else "  by ((simp only: mem_Collect_eq if_bool_eq_conj; blast) | (simp only: mem_Collect_eq if_bool_eq_conj; fastforce))"
+            let oldBody := "((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))"
+            match focusedArith? prop with
+            | some focusedTac => focusedTac
+            | none =>
+              if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
+                  prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
+                  prop.contains "\\<longrightarrow>" then
+                -- Simplify guarded memberships, then try the pointwise witness
+                -- argument before the existing arithmetic proof.
+                "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldBody ++ "))"
+              else "  by " ++ oldBody
+          else if prop.contains "\\<times>" then
+            -- Product-carrier pointwise operations need witness search after
+            -- the existing carrier simplification; keep the old blast path.
+            "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
+          else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
             prop.contains " + (1::nat)" && prop.contains "\\<or> False" then
