@@ -3969,11 +3969,20 @@ qed
 lemma bridge_nat_mod_add_cancel_right:
   "((a+c) mod m = (b+c) mod m) = (a=b)"
   if "a < m" "b < m" for a b c m :: nat
-  using bridge_nat_mod_add_cancel[of a b c m] that by (metis add.commute)
+proof -
+  have h: "((c+a) mod m = (c+b) mod m) = (a=b)"
+    using that by (rule bridge_nat_mod_add_cancel)
+  show ?thesis using h
+    by (simp only: add.commute[of a c] add.commute[of b c] h)
+qed
 lemma bridge_nat_mod_add_cancel_mixed:
   "((c+a) mod m = (b+c) mod m) = (a=b)"
   if "a < m" "b < m" for a b c m :: nat
-  using bridge_nat_mod_add_cancel[of a b c m] that by (metis add.commute)
+proof -
+  have h: "((c+a) mod m = (c+b) mod m) = (a=b)"
+    using that by (rule bridge_nat_mod_add_cancel)
+  show ?thesis using h by (simp only: add.commute[of b c] h)
+qed
 "#
 
 def focusedArith? (prop : String) : Option String := do
