@@ -198,12 +198,20 @@ def lower? (expression : Expr) : Option Expr := do
   let args := expression.getAppArgs
   let fn := expression.getAppFn
   if args.size >= 2 && args[0]!.isConstOf ``Unit then
-    if [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
-        ``Lean.Order.top, ``Lean.Order.CompleteLattice.ofProp, ``Lean.Order.himp].contains
-        (fn.constName?.getD .anonymous) &&
+    let op := fn.constName?.getD .anonymous
+    if args.size == 4 &&
+        [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
+          ``Lean.Order.himp].contains op &&
         args[1]!.isConstOf ``Lean.Order.instCompleteLatticeUnit then
       return mkConst ``Unit.unit
-    if fn.isConstOf ``Lean.Order.bot && args[1]!.isConstOf ``Lean.Order.instCCPOUnit then
+    if op == ``Lean.Order.top && args.size == 2 &&
+        args[1]!.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+      return mkConst ``Unit.unit
+    if op == ``Lean.Order.CompleteLattice.ofProp && args.size == 3 &&
+        args[1]!.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+      return mkConst ``Unit.unit
+    if op == ``Lean.Order.bot && args.size == 2 &&
+        args[1]!.isConstOf ``Lean.Order.instCCPOUnit then
       return mkConst ``Unit.unit
   if fn.isConstOf ``Lean.Order.join && args.size >= 4 then
     return applyTrailing (← lowerBinary .join args[0]! args[1]! args[2]! args[3]!) args 4
@@ -239,8 +247,27 @@ def abstractCompleteDictIndex? (e : Expr) : Option Nat :=
   | .fvar ⟨.str (.num .anonymous i) "abstractCompleteDict"⟩ => some i
   | _ => none
 
-def hasAbstractCompleteDict (e : Expr) : Bool :=
-  (e.find? fun node => (abstractCompleteDictIndex? node).isSome).isSome
+def abstractCompletePairIndex? (type dictionary : Expr) : Option Nat := do
+  let i ← abstractCompleteTypeIndex? type
+  let j ← abstractCompleteDictIndex? dictionary
+  guard (i == j)
+  return i
+
+def abstractCompleteCCPOIndex? (type dictionary : Expr) : Option Nat := do
+  guard (dictionary.isAppOfArity ``Lean.Order.instCCPOOfCompleteLattice 2)
+  let args := dictionary.getAppArgs
+  let i ← abstractCompleteTypeIndex? type
+  guard (abstractCompleteTypeIndex? args[0]! == some i)
+  guard (abstractCompleteDictIndex? args[1]! == some i)
+  return i
+
+def abstractCompleteOrderIndex? (type dictionary : Expr) : Option Nat := do
+  guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
+  let args := dictionary.getAppArgs
+  let i ← abstractCompleteTypeIndex? type
+  guard (abstractCompleteTypeIndex? args[0]! == some i)
+  guard (abstractCompleteDictIndex? args[1]! == some i)
+  return i
 
 namespace Bridge
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
@@ -1433,17 +1460,19 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   | _ =>
     let args := e.getAppArgs
     let fn := e.getAppFn.constName?.getD .anonymous
-    if args.size >= 2 && abstractCompleteDictIndex? args[1]!.isSome then
+    if fn == ``Lean.Order.bot && args.size == 2 &&
+        (abstractCompleteCCPOIndex? args[0]! args[1]!).isSome then
+      return "bot"
+    if args.size >= 2 && (abstractCompletePairIndex? args[0]! args[1]!).isSome then
       let kind ← ty args[0]!
-      if fn == ``Lean.Order.join && args.size >= 4 then
+      if fn == ``Lean.Order.join && args.size == 4 then
         return s!"(sup {← emit args[2]! ctx} {← emit args[3]! ctx})"
-      if fn == ``Lean.Order.meet && args.size >= 4 then
+      if fn == ``Lean.Order.meet && args.size == 4 then
         return s!"(inf {← emit args[2]! ctx} {← emit args[3]! ctx})"
-      if fn == ``Lean.Order.top then return "top"
-      if fn == ``Lean.Order.bot then return "bot"
-      if fn == ``Lean.Order.CompleteLattice.ofProp && args.size >= 3 then
+      if fn == ``Lean.Order.top && args.size == 2 then return "top"
+      if fn == ``Lean.Order.CompleteLattice.ofProp && args.size == 3 then
         return s!"(if {← emit args[2]! ctx} then (top::{kind}) else (bot::{kind}))"
-      if fn == ``Lean.Order.iSup && args.size >= 4 then
+      if fn == ``Lean.Order.iSup && args.size == 4 then
         let index := s!"latticeIndex{ctx.length}"
         let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
         let f ← emit args[3]! ctx
@@ -1452,7 +1481,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           | some guard => "{x::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
               ". " ++ guard ++ " \\<and> x = (" ++ f ++ " " ++ index ++ ") }"
         return s!"(Sup {set})"
-      if fn == ``Lean.Order.iInf && args.size >= 4 then
+      if fn == ``Lean.Order.iInf && args.size == 4 then
         let index := s!"latticeIndex{ctx.length}"
         let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
         let f ← emit args[3]! ctx
@@ -1461,7 +1490,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           | some guard => "{x::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
               ". " ++ guard ++ " \\<and> x = (" ++ f ++ " " ++ index ++ ") }"
         return s!"(Inf {set})"
-      if fn == ``Lean.Order.himp && args.size >= 4 then
+      if fn == ``Lean.Order.himp && args.size == 4 then
         let left ← emit args[2]! ctx
         let right ← emit args[3]! ctx
         return "(Sup {x::" ++ kind ++ ". inf " ++ left ++ " x \\<le> " ++ right ++ "})"
@@ -1805,7 +1834,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         e.getAppArgs[1]!.isConstOf `Std.Internal.Order.instPartialOrderProp then
       return s!"({← emit e.appFn!.appArg! ctx} \\<longrightarrow> {← emit e.appArg! ctx})"
     if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 &&
-        hasAbstractCompleteDict e.getAppArgs[1]! then
+        (abstractCompleteOrderIndex? e.getAppArgs[0]! e.getAppArgs[1]!).isSome then
       return s!"({← emit e.getAppArgs[2]! ctx} \\<le> {← emit e.getAppArgs[3]! ctx})"
     if e.isAppOfArity ``PLift.down 2 || e.isAppOfArity ``PLift.up 2 then
       return ← emit e.appArg! ctx

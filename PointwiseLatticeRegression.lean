@@ -112,6 +112,9 @@ theorem abstractHeytingRegression [Heyting l] (p q r : Prop) (x y z : l)
 theorem singletonCompleteLatticeRegression (p : Prop) : (⌜p⌝ : Unit) = () := by
   simp [Lean.Order.CompleteLattice.ofProp]
 
+def singletonPartialJoin : Unit → Unit → Unit :=
+  @Lean.Order.join Unit Lean.Order.instCompleteLatticeUnit
+
 end AbstractCompleteLattice
 
 open Lean Elab Command in
@@ -129,3 +132,14 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits abstractOfPropRegression "if"
 #assert_abstract_lattice_emits abstractHeytingRegression "image (inf a) S"
 #assert_abstract_lattice_emits singletonCompleteLatticeRegression "()"
+
+open Lean Elab Command in
+elab "#assert_lattice_not_lowered " target:ident : command => do
+  let constant ← getConstInfo target.getId
+  let value ← match constant with
+    | .defnInfo info => pure info.value
+    | _ => throwError "expected a definition"
+  if (Bridge.PointwiseLattice.lower? value).isSome then
+    throwError "lattice helper lowered a partially applied operator"
+
+#assert_lattice_not_lowered singletonPartialJoin
