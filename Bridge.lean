@@ -3963,8 +3963,8 @@ lemma bridge_nat_mod_add_zero:
 proof -
   have mpos: "0 < m" using that(1) by arith
   have eq: "((a+b) mod m = (a+0) mod m) = (b=0)"
-    using bridge_nat_mod_add_cancel[of b 0 a m] that mpos by simp
-  show ?thesis using eq that by simp
+    using that mpos by (rule bridge_nat_mod_add_cancel)
+  show ?thesis using eq that by (simp add: mod_less)
 qed
 "#
 
