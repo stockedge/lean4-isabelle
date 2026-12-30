@@ -42,7 +42,7 @@ for(let i=0;i<shardCount;i++){
    for(const row of unreachable){
      assert.equal(row.reason,'after-#exit',file)
      assert.ok(Number.isSafeInteger(row.line)&&Number.isSafeInteger(row.exitLine)&&row.line>row.exitLine,file)
-     if(row.name){
+     if(row.name&&status!=='exit-not-honored'){
        assert.ok(!sources.some(([,name])=>name===row.name),file+' unreachable source was translated')
        assert.ok(!mapping.some(item=>item.match(/^l\d+ (.+?) #\[/)?.[1]===row.name),file+' unreachable source was mapped')
        assert.ok(!programs.some(item=>item==='PROGRAM '+row.name),file+' unreachable source was marked a program')

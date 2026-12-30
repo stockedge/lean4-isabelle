@@ -104,6 +104,17 @@ test('report credits only reachable declarations and checks the pinned exit line
   assert.equal(coverage.files.find(item => item.file === 'a.lean').unreachableCount, 1)
   assert.equal(coverage.files.find(item => item.file === 'a.lean').proofGuided, 2)
 
+  record.status = 'exit-not-honored'
+  record.sources = [[7, 'hidden']]
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(root, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'exit-not-honored': 1 }))
+  const leakedOut = join(dir, 'leaked-out')
+  mkdirSync(leakedOut)
+  const leaked = runReport(root, leakedOut)
+  assert.equal(leaked.status, 0, leaked.stderr || leaked.stdout)
+
+  record.status = 'unreachable-batch-checked'
+  record.sources = [[4, 'sample'], [5, 'other']]
   record.unreachable[0].exitLine = 5
   writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
   const forgedOut = join(dir, 'forged-out')

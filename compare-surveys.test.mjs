@@ -204,6 +204,15 @@ test('all-post-#exit files remain explicit and receive no proof credit', t => {
   assert.equal(valid.left.counts.error || 0, 0, JSON.stringify(valid.left.issues))
   assert.equal(valid.left.counts['not-proved'], 1)
   assert.equal(valid.left.verifiedDeclarations, 3)
+  record.status = 'exit-not-honored'
+  record.sources = [[4, 'hiddenA']]
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(run, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'exit-not-honored': 1 }))
+  const leaked = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(leaked.left.counts.error || 0, 0, JSON.stringify(leaked.left.issues))
+  assert.equal(leaked.left.counts['not-proved'], 1)
+  record.status = 'unreachable-after-exit'
+  record.sources = []
   record.unreachable.pop()
   writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
   const forged = compareSurveyRuns(run, run, { allowTestInventory: true })

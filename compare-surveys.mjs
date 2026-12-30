@@ -45,6 +45,7 @@ function hasOracleGuard(block, id) {
 function validateCheckedRecord(record, expected, shardDir) {
   const fail = reason => ({ ok: false, reason })
   if (typeof record.status !== 'string') return fail('missing status')
+  if (record.possibleDeclarations !== expected.candidates.length) return fail('declaration count differs from inventory')
   const unreachable = record.unreachable || []
   const candidates = expected.candidates.map(([line, kind]) => ({ line, kind }))
   const expectedUnreachable = expected.exitLine
@@ -61,7 +62,7 @@ function validateCheckedRecord(record, expected, shardDir) {
     if (!row || row.reason !== 'after-#exit' || !Number.isSafeInteger(row.line) ||
         !Number.isSafeInteger(row.exitLine) || row.line <= row.exitLine)
       return fail('invalid post-#exit declaration record')
-    if (row.name) {
+    if (row.name && record.status !== 'exit-not-honored') {
       const mappedNames = (record.mapping || []).map(item => item.match(/^l\d+ (.+?) #\[/)?.[1]).filter(Boolean)
       const rejectedNames = (record.rejected || []).map(item => item.trim().split(/\s+/)[2]).filter(Boolean)
       const programNames = (record.programs || []).map(item => item.slice('PROGRAM '.length).trim())
@@ -80,7 +81,6 @@ function validateCheckedRecord(record, expected, shardDir) {
   const sourceLines = record.sources.map(item => item?.[0]).sort((a, b) => a - b)
   const expectedLines = reachableCandidates.map(candidate => candidate.line).sort((a, b) => a - b)
   if (JSON.stringify(sourceLines) !== JSON.stringify(expectedLines)) return fail('source lines do not match inventory')
-  if (record.possibleDeclarations !== expected.candidates.length) return fail('declaration count differs from inventory')
 
   const originalPath = join(shardDir, 'survey', `${record.theory}.thy`)
   if (!existsSync(originalPath)) return fail(`missing ${record.theory}.thy`)
