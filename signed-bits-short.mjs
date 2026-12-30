@@ -8,6 +8,7 @@ if (/\bomega\b/.test(helpers)) throw new Error('signed-bit helpers must use pinn
 for (const route of [
   'bridge_signed_abs_pow', 'bridge_signed_abs_nat_mod', 'bridge_bit_at', 'bridge_pow_bit_top',
   'bridge_msb_bit', 'bridge_bit_last_iff', 'bridge_bit_reverse_index'
+  , 'bridge_bit_and_at', 'bridge_bit_or_at'
 ]) {
   if (!bridge.includes(route)) throw new Error(`missing generated route: ${route}`)
 }
@@ -24,7 +25,9 @@ const expectedTactics = new Map([
   ['l140', routeTactic('bridge_bit_last_iff')],
   ['l256', routeTactic('bridge_bit_at bridge_msb_bit')],
   ['l133', routeTactic('bridge_bit_reverse_index')],
-  ['l583', routeTactic('bridge_signed_abs_pow', 'auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where \'a=int], simp))?')]
+  ['l583', routeTactic('bridge_signed_abs_pow', 'auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where \'a=int], simp))?')],
+  ['l125', routeTactic('bridge_bit_and_at')],
+  ['l147', routeTactic('bridge_bit_or_at')]
 ])
 for (const [name, expected] of expectedTactics) {
   const match = goals.match(new RegExp(`^lemma ${name}:.*\\r?\\n  (.*)$`, 'm'))

@@ -3856,6 +3856,14 @@ qed
 lemma bridge_bit_at:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
   by (simp add: bit_iff_odd odd_iff_mod_2_eq_one)
+lemma bridge_bit_and_at:
+  "(((x AND y) div 2^i) mod 2 = 1) \<longleftrightarrow>
+    (((x div 2^i) mod 2 = 1) \<and> ((y div 2^i) mod 2 = 1))" for x y i :: nat
+  by (simp only: bridge_bit_at bit_and_iff)
+lemma bridge_bit_or_at:
+  "(((x OR y) div 2^i) mod 2 = 1) \<longleftrightarrow>
+    (((x div 2^i) mod 2 = 1) \<or> ((y div 2^i) mod 2 = 1))" for x y i :: nat
+  by (simp only: bridge_bit_at bit_or_iff)
 lemma bridge_lt_two_mod:
   "(1 \<le> q) = (q mod 2 = 1)" if "q < 2" for q :: nat
 proof -
@@ -5020,12 +5028,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "::comm_ring_1" && !prop.contains "\\<longrightarrow>" &&
             !prop.contains "of_nat " && !prop.contains "of_int " then
           "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
-        else if (prop.contains " AND " || prop.contains " OR ") && prop.contains " div (2 ^ " then
+        else if (prop.contains " AND " || prop.contains " OR ") && prop.contains " div (2 ^ " &&
+            !prop.contains "mod 2 = (1::nat)" then
           "  by (intro allI impI; simp add: bridge_bit_and_div_power2 bridge_bit_or_div_power2)"
-        else if prop.contains "::nat" && (prop.contains " OR " || prop.contains " XOR ") then
+        else if prop.contains "::nat" && (prop.contains " OR " || prop.contains " XOR ") &&
+            !prop.contains "mod 2 = (1::nat)" then
           "  by ((intro allI impI; simp only: int_int_eq; ((rule conjI; (rule bit_eqI; simp add: bit_simps)) | (rule bit_eqI; simp add: bit_simps)); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains "::nat" && prop.contains " AND " &&
-            prop.contains " div " && prop.contains " mod " then
+            prop.contains " div " && prop.contains " mod " &&
+            !prop.contains "mod 2 = (1::nat)" then
           "  by ((intro allI impI; bridge_nat_mask; (simp add: ac_simps | presburger); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains " ^ " && prop.contains " * " && info.type.isForall && intPolynomialEq info.type then
           "  by (intro allI; bridge_poly)"
@@ -5156,6 +5167,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
+          else if prop.contains " AND " && prop.contains "mod 2 = (1::nat)" then
+            "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; fail) | (" ++ standard ++ "))"
+          else if prop.contains " OR " && prop.contains "mod 2 = (1::nat)" then
+            "  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" &&
               (prop.splitOn "mod 2 = (1::nat)").length >= 3 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
@@ -5372,7 +5387,8 @@ lemma bridge_lexD:
     out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
   if out.contains "bridge_signed_abs_pow" || out.contains "bridge_signed_abs_nat_mod" || out.contains "bridge_bit_at" ||
       out.contains "bridge_pow_bit_top" || out.contains "bridge_msb_bit" ||
-      out.contains "bridge_bit_last_iff" || out.contains "bridge_bit_reverse_index" then
+      out.contains "bridge_bit_last_iff" || out.contains "bridge_bit_reverse_index" ||
+      out.contains "bridge_bit_and_at" || out.contains "bridge_bit_or_at" then
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
