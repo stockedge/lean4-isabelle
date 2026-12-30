@@ -427,6 +427,12 @@ private partial def markLogicalImplicationsCore (fuel : Nat) (e : Expr) : MetaM 
     Meta.withLetDecl name type value (nondep := nondep) fun x => do
       let body ← markLogicalImplicationsCore (fuel - 1) (body.instantiate1 x)
       Meta.mkLetFVars #[x] body (usedLetOnly := false) (generalizeNondepLet := false)
+  | .app .. => do
+    let type ← Meta.whnf (← Meta.inferType e)
+    if type != mkSort .zero then return e
+    let reduced ← Meta.whnf e
+    if reduced == e then return e
+    markLogicalImplicationsCore (fuel - 1) reduced
   | .mdata data body => return .mdata data (← markLogicalImplicationsCore (fuel - 1) body)
   | _ => return e
 

@@ -284,6 +284,12 @@ theorem customWPTripleRegression :
 theorem proofIndexedImplicationRegression (P Q : Prop) (hpq : P → Q) (hqp : Q → P) :
     P ↔ Q := ⟨hpq, hqp⟩
 
+def regressionPropWrapper (p : Prop) : Prop := p
+
+theorem wrappedPlainImplicationRegression (Q R : Prop) (hq : Q) :
+    regressionPropWrapper ((Q → R) → R) := by
+  exact fun implication => implication hq
+
 open Lean Elab Command Meta in
 elab "#assert_marked_implication_emits " target:ident expected:str : command => do
   let constant ← getConstInfo target.getId
@@ -295,6 +301,7 @@ elab "#assert_marked_implication_emits " target:ident expected:str : command => 
   | .error error => throwError "marked implication failed to emit: {error}"
 
 #assert_marked_implication_emits proofIndexedImplicationRegression "x0 \\<longrightarrow> x1"
+#assert_marked_implication_emits wrappedPlainImplicationRegression "x0 \\<longrightarrow> ((x0 \\<longrightarrow> x1) \\<longrightarrow> x1)"
 
 open Lean Elab Command Meta in
 elab "#assert_source_implication_marker_is_untrusted" : command => do
