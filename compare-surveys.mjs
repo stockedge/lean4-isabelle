@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { surveyShardAssignments, balancedSurveyLayout, balancedSurveyShardCount } from './survey-sharding.mjs'
 
 const checkedStatuses = new Set(['batch-checked', 'partial-checked', 'unreachable-batch-checked', 'unreachable-partial-checked'])
 const rejectedStatuses = new Set([
@@ -238,9 +239,21 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
   const records = new Map()
   const expected = (inventory?.rows ?? []).filter(row => row.candidates?.length)
   const expectedByFile = new Map(expected.map((row, index) => [row.file, { ...row, index }]))
+  const balanced = shardCount === balancedSurveyShardCount
+  let assignments
+  if (inventory && !inventoryIssue(inventory)) {
+    try { assignments = surveyShardAssignments(expected, shardCount, balanced ? balancedSurveyLayout : 'modulo') }
+    catch (error) { issues.push(`survey partition: ${error.message}`) }
+  }
   for (let shard = 0; shard < shardCount; shard++) {
     const dir = shardDirs.get(shard)
     if (!dir) continue
+    const partitionPath = join(dir, 'survey', 'partition.json')
+    if (balanced) {
+      const partition = readJson(partitionPath, issues, `survey-${shard}/partition.json`)
+      if (partition && JSON.stringify(canonical(partition)) !== JSON.stringify(canonical({layout: balancedSurveyLayout, shardCount, shard})))
+        issues.push(`survey-${shard}/partition.json: invalid balanced shard metadata`)
+    } else if (existsSync(partitionPath)) issues.push(`survey-${shard}/partition.json: unexpected metadata in legacy modulo run`)
     const resultPath = join(dir, 'survey', 'results.jsonl')
     let data
     try { data = readFileSync(resultPath, 'utf8') }
@@ -253,7 +266,8 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
       if (typeof record.file !== 'string') { issues.push(`survey-${shard}/survey/results.jsonl:${lineIndex + 1}: missing file name`); continue }
       const item = expectedByFile.get(record.file)
       if (!item) { issues.push(`survey-${shard}: unexpected input ${record.file}`); continue }
-      if (item.index % shardCount !== shard) { issues.push(`survey-${shard}: ${record.file} belongs to shard ${item.index % shardCount}`); continue }
+      const expectedShard = balanced ? assignments?.get(record.file) : item.index % shardCount
+      if (expectedShard !== shard) { issues.push(`survey-${shard}: ${record.file} belongs to shard ${expectedShard}`); continue }
       if (records.has(record.file)) { issues.push(`${record.file}: duplicate result`); continue }
       records.set(record.file, { record, expected: item, shardDir: dir })
     }
@@ -262,11 +276,11 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
       const summary = readJson(join(dir, 'survey', 'summary.json'), issues, `survey-${shard}/survey/summary.json`)
       if (summary) {
         const actual = {}
-        for (const { record } of records.values()) if (expectedByFile.get(record.file)?.index % shardCount === shard)
+        for (const { record } of records.values()) if ((balanced ? assignments?.get(record.file) : expectedByFile.get(record.file)?.index % shardCount) === shard)
           actual[record.status] = (actual[record.status] ?? 0) + 1
         // Validate summaries only when the shard has all its result records.
-        const shardExpected = expected.filter(row => expectedByFile.get(row.file).index % shardCount === shard).length
-        const shardSeen = [...records.values()].filter(({ record }) => expectedByFile.get(record.file)?.index % shardCount === shard).length
+        const shardExpected = expected.filter(row => (balanced ? assignments?.get(row.file) : expectedByFile.get(row.file).index % shardCount) === shard).length
+        const shardSeen = [...records.values()].filter(({ record }) => (balanced ? assignments?.get(record.file) : expectedByFile.get(record.file)?.index % shardCount) === shard).length
         if (shardSeen === shardExpected && JSON.stringify(canonical(summary)) !== JSON.stringify(canonical(actual)))
           issues.push(`survey-${shard}/survey/summary.json: totals do not match results`)
       }
@@ -320,7 +334,7 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
 }
 
 export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = shards ?? 4, rightShards = shards ?? 4, allowTestInventory = false } = {}) {
-  if (![4, 8, 16].includes(leftShards) || ![4, 8, 16].includes(rightShards)) throw new Error('leftShards and rightShards must be 4, 8, or 16')
+  if (![4, 8, 16, balancedSurveyShardCount].includes(leftShards) || ![4, 8, 16, balancedSurveyShardCount].includes(rightShards)) throw new Error('leftShards and rightShards must be 4, 8, 16, or 20')
   const left = loadRun(resolve(leftRoot), undefined, leftShards, { allowTestInventory })
   const right = loadRun(resolve(rightRoot), left.inventory, rightShards, { allowTestInventory })
   const files = [...new Set([...left.expected.keys(), ...right.expected.keys()])].sort()
@@ -343,10 +357,10 @@ export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = sh
 }
 
 function main(args) {
-  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8|16 | --left-shards=4|8|16 --right-shards=4|8|16]')
+  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8|16|20 | --left-shards=4|8|16|20 --right-shards=4|8|16|20]')
   const options = {}
   for (const option of args.slice(2)) {
-    const match = option.match(/^--(left-)?(right-)?shards=(4|8|16)$/)
+    const match = option.match(/^--(left-)?(right-)?shards=(4|8|16|20)$/)
     if (!match || (match[1] && match[2])) throw new Error(`invalid option: ${option}`)
     if (!match[1] && !match[2]) options.shards = Number(match[3])
     else if (match[1]) options.leftShards = Number(match[3])

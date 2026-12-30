@@ -9,6 +9,7 @@ import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuil
 import {surveyFailureStatus} from './survey-status.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {exitPosition} from './parser-inventory.mjs'
+import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
 const root = process.argv[2]
@@ -40,9 +41,18 @@ const report=(entry,status,extra={})=>{
 }
 const shardCount=Number(process.env.SHARD_COUNT ?? 4)
 const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
+const shardLayout=process.env.SHARD_LAYOUT??'modulo'
+if(shardLayout!=='modulo' && shardLayout!==balancedSurveyLayout) throw Error('invalid survey layout')
+if(shardLayout===balancedSurveyLayout && (shard===undefined || shardCount!==balancedSurveyShardCount))
+  throw Error('balanced-v1 requires a shard and exactly 20 shards')
 if(shard!==undefined && (!Number.isSafeInteger(shardCount) || shardCount<1 ||
     !Number.isSafeInteger(shard) || shard<0 || shard>=shardCount)) throw Error("invalid survey partition")
-const selected=candidates.filter((r,i)=>(shard===undefined || i%shardCount===shard) &&
+const shardAssignments=shard===undefined?undefined:surveyShardAssignments(candidates,shardCount,shardLayout)
+if(shardLayout===balancedSurveyLayout){
+  writeFileSync(base+'/partition.json',JSON.stringify({layout:shardLayout,shardCount,shard})+'\n')
+} else rmSync(base+'/partition.json',{force:true})
+const belongsToShard=(r,i)=>shard===undefined||shardAssignments.get(r.file)===shard
+const selected=candidates.filter((r,i)=>belongsToShard(r,i) &&
   (!process.argv[3] || r.file.includes(process.argv[3])))
 const verifSelected=selected.filter(r=>usesVerifLakeProject(r.file))
 let verifBuildFailure
@@ -57,7 +67,7 @@ if(verifSelected.length){
 }
 const scripts=[]
 for (const [i,r] of candidates.entries()){
-  if(shard!==undefined && i%shardCount!==shard) continue
+  if(!belongsToShard(r,i)) continue
   if(process.argv[3] && !r.file.includes(process.argv[3])) continue
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)

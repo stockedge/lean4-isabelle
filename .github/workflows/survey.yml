@@ -12,11 +12,11 @@ permissions:
 jobs:
   replay:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON((inputs.scope == 'division' || inputs.scope == 'lists') && '[0]' || inputs.scope == 'arithmetic' && '[0,1,2,3]' || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]') }}
+        shard: ${{ fromJSON((inputs.scope == 'division' || inputs.scope == 'lists') && '[0]' || inputs.scope == 'arithmetic' && '[0,1,2,3]' || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,11 +44,14 @@ jobs:
           sparse-checkout: |
             tests
             doc/examples
+      - name: Test deterministic survey partitioning
+        run: node --test survey-sharding.test.mjs
       - name: Survey proof candidates
         env:
           SCOPE: ${{ inputs.scope }}
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ strategy.job-total }}
+          SHARD_LAYOUT: ${{ inputs.scope == 'all' && 'balanced-v1' || 'modulo' }}
         run: |
           node audit.mjs upstream
           if [[ "$SCOPE" == division ]]; then

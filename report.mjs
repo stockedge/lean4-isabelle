@@ -1,5 +1,6 @@
-import {readFileSync,writeFileSync,readdirSync} from 'node:fs'
+import {readFileSync,writeFileSync,readdirSync,existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
+import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 const root = process.argv[2]
 const commit='6be762c4573d467cf3159beda61a8e74cc269a36'
 const inventory=readFileSync(root+'/survey-0/inventory.json','utf8')
@@ -9,15 +10,21 @@ const expected=rows.filter(x=>x.candidates.length)
 const index=new Map(expected.map(({file},i)=>[file,i]))
 const list=[]
 const shardCount=readdirSync(root).filter(name=>/^survey-[0-9]+$/.test(name)).length
-assert.ok([4,8,16].includes(shardCount),'expected four, eight, or sixteen survey artifacts')
+assert.ok([4,8,16,balancedSurveyShardCount].includes(shardCount),'expected four, eight, sixteen, or twenty survey artifacts')
 assert.deepEqual(
  readdirSync(root).filter(name=>/^survey-[0-9]+$/.test(name)).sort((a,b)=>Number(a.slice(7))-Number(b.slice(7))),
  Array.from({length:shardCount},(_,i)=>'survey-'+i),
  'survey shard directories must be contiguous and complete'
 )
+const balanced=shardCount===balancedSurveyShardCount
+const assignments=surveyShardAssignments(expected,shardCount,balanced?balancedSurveyLayout:'modulo')
 for(let i=0;i<shardCount;i++){
  const base=root+'/survey-'+i+'/'
  assert.ok(readFileSync(base+'inventory.json','utf8')===inventory,'inconsistent inventories')
+ if(balanced){
+   const partition=JSON.parse(readFileSync(base+'survey/partition.json','utf8'))
+   assert.deepEqual(partition,{layout:balancedSurveyLayout,shardCount,shard:i},'invalid balanced shard metadata')
+ } else assert.ok(!existsSync(base+'survey/partition.json'),'legacy modulo run has unexpected partition metadata')
  const src=readFileSync(base+'survey/results.jsonl','utf8')
  const totals={}
  const shardFiles=[]
@@ -25,7 +32,7 @@ for(let i=0;i<shardCount;i++){
    const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts,unreachable=[],unmapped=[],guardedDiagnostics=[],unresolvedDiagnostics=[]}=JSON.parse(line)
    const id=index.get(file)
    assert.notEqual(id,undefined,'unexpected input '+file)
-   assert.equal(id%shardCount,i,file)
+   assert.equal(balanced?assignments.get(file):id%shardCount,i,file)
    shardFiles.push(file)
    const expectedRow=expected[id]
    const candidates=expectedRow.candidates
@@ -114,7 +121,7 @@ for(let i=0;i<shardCount;i++){
      unverifiedDiagnosticCount:unresolvedDiagnostics.filter(row=>row.outcome!=='expected-error').length,
      rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
  }
- assert.deepEqual(shardFiles.sort(),expected.filter((_,id)=>id%shardCount===i).map(x=>x.file).sort(),'incomplete shard '+i)
+ assert.deepEqual(shardFiles.sort(),expected.filter((row,id)=>(balanced?assignments.get(row.file):id%shardCount)===i).map(x=>x.file).sort(),'incomplete shard '+i)
  assert.deepEqual(totals,JSON.parse(readFileSync(base+'survey/summary.json','utf8')))
 }
 const files=new Set(list.map(x=>x.file))
