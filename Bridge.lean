@@ -3688,6 +3688,47 @@ def focusedArith? (prop : String) : Option String := do
       return s!"  apply (rule allI | rule impI)+\n  subgoal premises p using p({i}) by {tac}\n  done"
   none
 
+partial def containsDvd (e : Expr) : Bool := Id.run do
+  if e.isAppOfArity ``Dvd.dvd 4 then return true
+  match e with
+  | .app f a => return containsDvd f || containsDvd a
+  | .forallE _ t b _ | .lam _ t b _ => return containsDvd t || containsDvd b
+  | .letE _ t v b _ => return containsDvd t || containsDvd v || containsDvd b
+  | .mdata _ b | .proj _ _ b => return containsDvd b
+  | _ => return false
+
+partial def hasOnlyNumeralDivisors (e : Expr) : Bool := Id.run do
+  if e.isAppOfArity ``Dvd.dvd 4 then
+    let divisor := e.getAppArgs[2]!
+    unless divisor.isAppOfArity ``OfNat.ofNat 3 && (divisor.appFn!.appArg!.rawNatLit?.getD 0) > 0 do
+      return false
+  match e with
+  | .app f a => return hasOnlyNumeralDivisors f && hasOnlyNumeralDivisors a
+  | .forallE _ t b _ | .lam _ t b _ => return hasOnlyNumeralDivisors t && hasOnlyNumeralDivisors b
+  | .letE _ t v b _ => return hasOnlyNumeralDivisors t && hasOnlyNumeralDivisors v && hasOnlyNumeralDivisors b
+  | .mdata _ b | .proj _ _ b => return hasOnlyNumeralDivisors b
+  | _ => return true
+
+partial def numeralLiteral (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``OfNat.ofNat 3 then return e.appFn!.appArg!.rawNatLit?.isSome
+  if e.isAppOfArity ``Neg.neg 3 then return numeralLiteral e.appArg!
+  return false
+
+partial def hasUnsupportedPresburgerOp (e : Expr) : Bool := Id.run do
+  if e.isAppOfArity ``HMul.hMul 6 then
+    if !numeralLiteral (e.appFn!.appArg!) && !numeralLiteral e.appArg! then return true
+  if e.isAppOfArity ``HDiv.hDiv 6 || e.isAppOfArity ``HMod.hMod 6 then
+    if !numeralLiteral e.appArg! then return true
+  if e.isAppOfArity ``HPow.hPow 6 then return true
+  if e.isAppOfArity ``Dvd.dvd 4 && !numeralLiteral e.getAppArgs[2]! then return true
+  match e with
+  | .app f a => return hasUnsupportedPresburgerOp f || hasUnsupportedPresburgerOp a
+  | .forallE _ t b _ | .lam _ t b _ => return hasUnsupportedPresburgerOp t || hasUnsupportedPresburgerOp b
+  | .letE _ t v b _ => return hasUnsupportedPresburgerOp t || hasUnsupportedPresburgerOp v || hasUnsupportedPresburgerOp b
+  | .mdata _ b | .proj _ _ b => return hasUnsupportedPresburgerOp b
+  | _ => return false
+
 -- Extract only a direct native_decide certificate for this exact statement.
 -- Discard the certificate and require HOL to prove the statement from scratch.
 -- No other use of an extra axiom is permitted.
@@ -4804,12 +4845,38 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             let fallback := if goal.contains ") = (x" then
                 "(rule arg_cong; linarith; fail) | " ++ fallback
               else fallback
-            (focusedArith? prop).getD ("  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))")
+            let oldBody := "((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))"
+            match focusedArith? prop with
+            | some focusedTac => focusedTac
+            | none =>
+              if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
+                  prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
+                  prop.contains "\\<longrightarrow>" then
+                -- Simplify guarded memberships, then try the pointwise witness
+                -- argument before the existing arithmetic proof.
+                "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldBody ++ "))"
+              else "  by " ++ oldBody
+          else if prop.contains "\\<times>" then
+            -- Product-carrier pointwise operations need witness search after
+            -- the existing carrier simplification; keep the old blast path.
+            "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
           else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
+        else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
+            prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
+            prop.contains " + (1::nat)" && prop.contains "\\<or> False" then
+          -- The bounded successor witness and bottom disjunct are the
+          -- pointwise join/bottom shape; retain the general arithmetic proof.
+          "  by (fastforce | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
+          if prop.contains "(min " && prop.contains "(max " && prop.contains "::nat" &&
+              !hasUnsupportedPresburgerOp info.type then
+            "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
+          else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
+              (prop.contains "::nat" || prop.contains "::int") && !hasUnsupportedPresburgerOp info.type then
+            "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
+          else if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
             "  by ((simp only: mod_mult_left_eq mod_mult_right_eq mult.assoc; simp; fail) | (" ++ standard ++ "))"
           else if prop.contains " of None " && prop.contains "\\<longrightarrow>" then
             "  by ((auto split: option.splits if_splits; fail) | (" ++ standard ++ "))"

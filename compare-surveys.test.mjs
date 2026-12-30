@@ -143,18 +143,48 @@ test('checked theorem without its oracle guard is an error', t => {
   assert.match(result.left.issues.find(issue => issue.includes('a.lean')), /missing its oracle guard/)
 })
 
-test('four shard and eight shard runs compare with identical inventories', t => {
+test('four, eight, and sixteen shard runs compare with identical inventories', t => {
   const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const left = join(dir, 'left'), right = join(dir, 'right')
-  mkdirSync(left); mkdirSync(right)
+  const left = join(dir, 'left')
+  mkdirSync(left)
   setupRun(left, { shards: 4 })
-  setupRun(right, { shards: 8 })
-  const result = compareSurveyRuns(left, right, { leftShards: 4, rightShards: 8, allowTestInventory: true })
-  assert.equal(result.leftShards, 4)
-  assert.equal(result.rightShards, 8)
-  assert.equal(result.left.verifiedDeclarations, 4)
-  assert.equal(result.right.verifiedDeclarations, 4)
+  for (const rightShards of [4, 8, 16]) {
+    const right = join(dir, `right-${rightShards}`)
+    mkdirSync(right)
+    setupRun(right, { shards: rightShards })
+    const result = compareSurveyRuns(left, right, { leftShards: 4, rightShards, allowTestInventory: true })
+    assert.equal(result.leftShards, 4)
+    assert.equal(result.rightShards, rightShards)
+    assert.equal(result.left.verifiedDeclarations, 4)
+    assert.equal(result.right.verifiedDeclarations, 4)
+  }
+})
+
+test('sixteen shard comparisons reject a missing shard and mismatched shard summary', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run, { shards: 16 })
+  const badSummary = join(run, 'survey-0', 'survey', 'summary.json')
+  writeFileSync(badSummary, JSON.stringify({ 'batch-checked': 99 }))
+  rmSync(join(run, 'survey-15'), { recursive: true })
+  const result = compareSurveyRuns(run, run, { shards: 16, allowTestInventory: true })
+  assert.ok(result.left.issues.some(issue => issue.includes('survey-0/survey/summary.json: totals do not match results')))
+  assert.ok(result.left.issues.some(issue => issue.includes('survey-15: missing shard directory')))
+  assert.ok(result.right.issues.some(issue => issue.includes('survey-15: missing shard directory')))
+})
+
+test('comparison rejects extra shard directories outside the requested count', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run, { shards: 4 })
+  mkdirSync(join(run, 'survey-4'))
+  const result = compareSurveyRuns(run, run, { shards: 4, allowTestInventory: true })
+  assert.ok(result.left.issues.some(issue => issue.includes('expected exactly 4 contiguous shards')))
 })
 
 test('production comparisons require the pinned inventory', t => {
