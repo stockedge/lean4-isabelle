@@ -11,14 +11,15 @@ private def commandInfoTrees (snap : Language.Lean.InitialSnapshot) : Array Elab
 unsafe def main (_ : List String) : IO Unit := do
   enableInitializersExecution
   initSearchPath (← findSysroot)
-  let input := """
-namespace ExampleInfoProbe
-example : True := by trivial
-example (n : Nat) : n = n := rfl
-example : False := by exact True.intro
-example : True := by trivial
-end ExampleInfoProbe
-"""
+  let input := String.intercalate "\n" #[
+    "namespace ExampleInfoProbe",
+    "example : True := by trivial",
+    "example (n : Nat) : n = n := rfl",
+    "example : False := by exact True.intro",
+    "example : True := by trivial",
+    "end ExampleInfoProbe",
+    ""
+  ]
   let inputCtx := Parser.mkInputContext input "ExampleInfoProbeInput.lean"
   let opts := Lean.internal.cmdlineSnapshots.setIfNotSet ({} : Options) true
   let opts := Elab.async.setIfNotSet opts true
