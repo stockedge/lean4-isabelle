@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
+import {resolve} from 'node:path'
+
+const input = resolve('build/modular-cancel/Replay.thy')
+const lines = readFileSync(input, 'utf8').split(/\r?\n/)
+const l0 = lines.findIndex(line => /^lemma l0:/.test(line))
+assert.ok(l0 > 0, 'generated modular theory must contain helper lemmas before l0')
+const helpers = [...lines.slice(0, l0), 'end', ''].join('\n')
+
+function theoremBlock(name) {
+  const start = lines.findIndex(line => line.startsWith(`lemma ${name}:`))
+  assert.ok(start >= 0, `missing generated ${name}`)
+  let end = lines.findIndex((line, index) => index > start && (/^lemma l\d+:/.test(line) || line === 'end'))
+  if (end < 0) end = lines.length
+  return [...lines.slice(0, l0), ...lines.slice(start, end), 'end', ''].join('\n')
+}
+
+const stages = [
+  ['helpers', helpers],
+  ...['l2', 'l3', 'l4', 'l5'].map(name => [name, theoremBlock(name)])
+]
+const timeoutMs = 120_000
+
+for (const [name, theory] of stages) {
+  const directory = resolve(`build/modular-cancel-diagnostics/${name}`)
+  mkdirSync(directory, {recursive: true})
+  writeFileSync(resolve(directory, 'Replay.thy'), theory, 'utf8')
+  writeFileSync(resolve(directory, 'ROOT'), `session ModularCancel${name.toUpperCase()} = HOL + theories Replay\n`, 'utf8')
+
+  const started = Date.now()
+  console.log(`Starting modular-cancel stage ${name} (timeout ${timeoutMs}ms)`)
+  const result = spawnSync('isabelle', ['build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-D', directory], {
+    encoding: 'utf8', timeout: timeoutMs, maxBuffer: 4_000_000
+  })
+  const elapsed = Date.now() - started
+  if (result.stdout) process.stdout.write(result.stdout)
+  if (result.stderr) process.stderr.write(result.stderr)
+  if (result.error) throw new Error(`modular-cancel stage ${name} failed after ${elapsed}ms: ${result.error.message}`)
+  assert.equal(result.status, 0, `modular-cancel stage ${name} exited ${result.status} after ${elapsed}ms`)
+  console.log(`Finished modular-cancel stage ${name} in ${elapsed}ms`)
+}

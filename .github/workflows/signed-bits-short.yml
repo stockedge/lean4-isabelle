@@ -57,6 +57,7 @@ jobs:
             isabelle build_log -H Error BitVecGetLsbLast
             exit 1
           fi
+          node modular-cancel-diagnostics.mjs
           if ! isabelle build -o threads=1 -o quick_and_dirty=false -D build/modular-cancel; then
             isabelle build_log -H Error ModularCancel
             exit 1
