@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const checkedStatuses = new Set(['batch-checked', 'partial-checked'])
+const checkedStatuses = new Set(['batch-checked', 'partial-checked', 'unreachable-batch-checked', 'unreachable-partial-checked'])
 const rejectedStatuses = new Set([
   'unsupported', 'frontend-or-driver-error', 'program-only', 'axiom-rejected',
   'count-mismatch', 'no-theorems', 'resource-error', 'negative-suite',
   'unexpected-acceptance', 'expected-hol-rejection', 'batch-unconfirmed',
-  'lake-build-error'
+  'lake-build-error', 'unreachable-after-exit', 'exit-not-honored'
 ])
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
 
@@ -44,16 +44,43 @@ function hasOracleGuard(block, id) {
 
 function validateCheckedRecord(record, expected, shardDir) {
   const fail = reason => ({ ok: false, reason })
+  if (typeof record.status !== 'string') return fail('missing status')
+  if (record.possibleDeclarations !== expected.candidates.length) return fail('declaration count differs from inventory')
+  const unreachable = record.unreachable || []
+  const candidates = expected.candidates.map(([line, kind]) => ({ line, kind }))
+  const expectedUnreachable = expected.exitLine
+    ? candidates.filter(row => row.line > expected.exitLine)
+      .map(row => ({ line: row.line, kind: row.kind, reason: 'after-#exit', exitLine: expected.exitLine }))
+    : []
+  const key = row => `${row.line}:${row.kind}:${row.reason}:${row.exitLine}`
+  if (!Array.isArray(unreachable) || JSON.stringify(unreachable.map(key).sort()) !==
+      JSON.stringify(expectedUnreachable.map(key).sort()))
+    return fail('post-#exit declarations do not match pinned inventory')
+  if (record.status.startsWith('unreachable-') && unreachable.length === 0)
+    return fail('unreachable status and declarations disagree')
+  for (const row of unreachable) {
+    if (!row || row.reason !== 'after-#exit' || !Number.isSafeInteger(row.line) ||
+        !Number.isSafeInteger(row.exitLine) || row.line <= row.exitLine)
+      return fail('invalid post-#exit declaration record')
+    if (row.name && record.status !== 'exit-not-honored') {
+      const mappedNames = (record.mapping || []).map(item => item.match(/^l\d+ (.+?) #\[/)?.[1]).filter(Boolean)
+      const rejectedNames = (record.rejected || []).map(item => item.trim().split(/\s+/)[2]).filter(Boolean)
+      const programNames = (record.programs || []).map(item => item.slice('PROGRAM '.length).trim())
+      const unmappedNames = (record.unmapped || []).map(item => item.slice('UNMAPPED '.length).trim())
+      if ([...(record.sources || []).map(([, name]) => name), ...mappedNames, ...rejectedNames, ...programNames,
+        ...unmappedNames].includes(row.name)) return fail('post-#exit declaration appeared in Lean output')
+    }
+  }
   if (!checkedStatuses.has(record.status)) return { ok: true, verified: 0, unconfirmed: 0 }
   if (record.theory !== `Survey${expected.index}`) return fail('wrong theory name')
   if (!Array.isArray(record.parts) || !record.parts.length) return fail('missing theory parts')
   if (!Array.isArray(record.mapping)) return fail('missing checked mapping')
   if (!Array.isArray(record.sources) || !Array.isArray(record.missing) || record.missing.length)
     return fail('source lines are incomplete')
+  const reachableCandidates = candidates.filter(candidate => !unreachable.some(row => row.line === candidate.line && row.kind === candidate.kind))
   const sourceLines = record.sources.map(item => item?.[0]).sort((a, b) => a - b)
-  const expectedLines = expected.candidates.map(candidate => candidate[0])
+  const expectedLines = reachableCandidates.map(candidate => candidate.line).sort((a, b) => a - b)
   if (JSON.stringify(sourceLines) !== JSON.stringify(expectedLines)) return fail('source lines do not match inventory')
-  if (record.possibleDeclarations !== expected.candidates.length) return fail('declaration count differs from inventory')
 
   const originalPath = join(shardDir, 'survey', `${record.theory}.thy`)
   if (!existsSync(originalPath)) return fail(`missing ${record.theory}.thy`)
@@ -90,9 +117,9 @@ function validateCheckedRecord(record, expected, shardDir) {
   if (all.length !== blocks.length) return fail('parts do not cover original theory')
   if (JSON.stringify(record.mapping) !== JSON.stringify(verified)) return fail('checked mapping differs from checked parts')
   if (!Array.isArray(record.rejected)) return fail('missing rejected declarations')
-  if (record.status === 'batch-checked' && (verified.length !== all.length || record.rejected.length !== 0))
+  if (['batch-checked', 'unreachable-batch-checked'].includes(record.status) && (verified.length !== all.length || record.rejected.length !== 0))
     return fail('record status differs from part verification')
-  if (record.status === 'partial-checked' && verified.length === 0)
+  if (['partial-checked', 'unreachable-partial-checked'].includes(record.status) && verified.length === 0)
     return fail('partial result has no checked part')
   return { ok: true, verified: verified.length, unconfirmed: all.length - verified.length }
 }
@@ -167,20 +194,19 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
   for (const [file, value] of records) {
     const { record, expected: item, shardDir } = value
     let outcome
-    if (checkedStatuses.has(record.status)) {
-      const validation = validateCheckedRecord(record, item, shardDir)
-      if (!validation.ok) {
-        issues.push(`${file}: checked artifact invalid: ${validation.reason}`)
-        outcome = { state: 'error', status: record.status, verified: 0, unconfirmed: 0, error: validation.reason }
-      } else {
+    const validation = validateCheckedRecord(record, item, shardDir)
+    if (!validation.ok) {
+      issues.push(`${file}: survey artifact invalid: ${validation.reason}`)
+      outcome = { state: 'error', status: record.status, verified: 0, unconfirmed: 0, error: validation.reason }
+    } else if (checkedStatuses.has(record.status)) {
         outcome = {
           state: validation.verified && validation.unconfirmed ? 'mixed' : validation.verified ? 'artifact-verified' : 'unconfirmed',
           status: record.status,
           verified: validation.verified,
           unconfirmed: validation.unconfirmed
         }
-      }
-    } else if (rejectedStatuses.has(record.status)) {
+    } else if (rejectedStatuses.has(record.status) ||
+        (record.status.startsWith('unreachable-') && rejectedStatuses.has(record.status.slice('unreachable-'.length)))) {
       outcome = { state: record.status === 'batch-unconfirmed' ? 'unconfirmed' : 'not-proved', status: record.status, verified: 0, unconfirmed: record.status === 'batch-unconfirmed' ? (record.parts ?? []).flatMap(part => part.map ?? []).length : 0 }
     } else {
       issues.push(`${file}: unknown result status ${record.status}`)
