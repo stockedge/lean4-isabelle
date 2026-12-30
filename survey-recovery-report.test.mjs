@@ -62,3 +62,13 @@ test('empty synthetic markers never count as checked proof coverage', () => {
   assert.deepEqual(evidence.checkedRows, map)
   assert.equal(evidence.checkedRows.length, 1)
 })
+
+test('partial recovery with no checked theorem is rejected as coverage', () => {
+  const noProof = {
+    ...base, status: 'manifest-recovery-partial',
+    recovery: { outcomes: [{ lines: [4], status: 'ok', theory: sourceName, sourceArtifact, sourceHash }] },
+    parts: [{ ...base.parts[0], status: 'batch-unconfirmed' }], mapping: [], missing: [], rejected: [],
+    sources: [[4, 'Demo.ok']]
+  }
+  assert.throws(() => verifyRecoveryEvidence(noProof), /no checked theorem/)
+})

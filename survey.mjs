@@ -8,7 +8,7 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
-import {manifestRecoveryAccounting,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
+import {explicitNoTheoremCoverage,manifestRecoveryAccounting,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
@@ -125,6 +125,8 @@ for (const [i,r] of candidates.entries()){
       writeFileSync(logPath,attemptLog)
       if(attemptResult.status===0 && existsSync(retryOutput))
         return {ok:true,value:{output:retryOutput,log:attemptLog,logPath}}
+      if(explicitNoTheoremCoverage(subset,attemptLog,Boolean(attemptResult.error)))
+        return {ok:true,value:{noTheory:true,log:attemptLog,logPath}}
       return {timedOut:attemptResult.error?.code==='ETIMEDOUT',
         error:attemptResult.error?.message||attemptLog.slice(-350),value:{logPath}}
     },{maxAttempts:9,maxDurationMs:180000,
@@ -163,6 +165,7 @@ for (const [i,r] of candidates.entries()){
       r.sources.push(...separatedChunk.sources.map(({line,name})=>[line,name]))
       r.rejected.push(...chunkRejected.filter(line=>!generatedNames.has(line.trim().split(/\s+/)[2])))
       r.programs.push(...chunkPrograms.filter(line=>!generatedNames.has(line.slice('PROGRAM '.length).trim())))
+      if(outcome.value.noTheory)continue
       let separatedTheory
       try {separatedTheory=removeGeneratedSurveyLemmas(readFileSync(chunkOutput,'utf8'),chunkRawMap,generatedNames)}
       catch {recoveryValid=false;continue}
@@ -204,7 +207,7 @@ for (const [i,r] of candidates.entries()){
       report(r,'count-mismatch',{recovery:{attempts:recovered.attempts,accounting,sourceAccounting}});continue
     }
     if(!pendingScripts.length){
-      const status=r.missing.length||r.rejected.length?'manifest-recovery-partial':
+      const status=r.missing.length?'resource-error':r.rejected.length?'unsupported':
         r.programs.length===r.sources.length?'program-only':'unsupported'
       report(r,status,{recovery:{attempts:recovered.attempts,accounting,sourceAccounting,
         outcomes:recovered.outcomes.map(({lines,status,error,value,theory})=>
@@ -318,7 +321,7 @@ function record(s,status){
   if(s.r.recovery){
     const complete=checked.length===s.parts.length&&!s.r.rejected.length&&!s.r.missing.length&&
       !s.r.unresolvedDiagnostics?.length
-    final=complete?'manifest-recovery-checked':'manifest-recovery-partial'
+    final=complete?'manifest-recovery-checked':checked.length?'manifest-recovery-partial':'batch-unconfirmed'
   }
   if(s.r.unreachable?.length){
     if(final==='batch-checked')final='unreachable-batch-checked'

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { manifestRecoveryAccounting, manifestSourceAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
+import { explicitNoTheoremCoverage, manifestRecoveryAccounting, manifestSourceAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
 
 test('timeout bisection preserves original global line ids and isolates a slow declaration', async () => {
   const calls = []
@@ -62,4 +62,17 @@ test('overlapping declaration ranges across chunks cannot credit one source twic
   ])
   assert.equal(result.invalid, true)
   assert.equal(result.exact, false)
+})
+
+test('no named theorems is accepted only when each selected line has one explicit rejection or program record', () => {
+  const log = [
+    'SOURCE 10 Demo.first', 'REJECT unsupported Demo.first not translated',
+    'SOURCE 20 Demo.second', 'PROGRAM Demo.second',
+    'uncaught exception: no named theorems'
+  ].join('\n')
+  assert.equal(explicitNoTheoremCoverage([10, 20], log), true)
+  assert.equal(explicitNoTheoremCoverage([10, 20], log, true), false)
+  assert.equal(explicitNoTheoremCoverage([10, 20], log.replace('PROGRAM Demo.second', 'PROGRAM Demo.other')), false)
+  assert.equal(explicitNoTheoremCoverage([10, 20], log.replace('SOURCE 20 Demo.second\n', '')), false)
+  assert.equal(explicitNoTheoremCoverage([10, 20], log + '\nl0 Demo.mapped #[] false'), false)
 })

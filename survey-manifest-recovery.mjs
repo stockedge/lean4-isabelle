@@ -80,3 +80,17 @@ export function manifestSourceAccounting(expectedCounts, chunks) {
   return { exact: !invalid && missing.length === 0, invalid, missing,
     actual: [...actual].sort(([a], [b]) => a - b) }
 }
+
+export function explicitNoTheoremCoverage(lines, log, spawnError = false) {
+  if (spawnError || !log.includes('uncaught exception: no named theorems')) return false
+  const sources = [...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(match => ({ line: Number(match[1]), name: match[2] }))
+  const rejected = log.split(/\r?\n/).filter(line => line.startsWith('REJECT '))
+    .map(line => line.trim().split(/\s+/)[2]).filter(Boolean)
+  const programs = log.split(/\r?\n/).filter(line => line.startsWith('PROGRAM '))
+    .map(line => line.slice('PROGRAM '.length).trim())
+  const mapped = log.split(/\r?\n/).filter(line => /^l\d+ .* (true|false)$/.test(line))
+  return mapped.length === 0 && sources.length === lines.length &&
+    new Set(sources.map(row => row.line)).size === lines.length && lines.every(line => sources.some(row => row.line === line)) &&
+    new Set(sources.map(row => row.name)).size === sources.length &&
+    sources.every(row => [...rejected, ...programs].filter(name => name === row.name).length === 1)
+}

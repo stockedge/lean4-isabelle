@@ -122,5 +122,7 @@ export function verifyRecoveryEvidence({ theory, status, recovery, parts = [], m
       !missing.length && !unresolvedDiagnostics.length && !rejected.length &&
       recovery.outcomes.every(item => item.status === 'ok') && parts.every(part => part.status === 'batch-checked'))
     fail('complete recovery labeled partial')
+  if (status === 'manifest-recovery-partial' && checkedRows.length === 0)
+    fail('partial recovery has no checked theorem')
   return { mapRows, checkedRows }
 }
