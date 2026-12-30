@@ -149,6 +149,19 @@ jobs:
           check_file grind_ring_natCast_intCast 32 Survey1297
           check_file grind_intcast_natcast 9 Survey1121
           check_file grind_field_inv_numeral 14 Survey1061
+      - name: Normalize polynomial identities over commutative rings and integers
+        run: |
+          PRECOMPILE_BRIDGE=1 node survey.mjs upstream tests/ring_perf/identities.lean
+          node <<'JS'
+          const r = JSON.parse(require("fs").readFileSync("build/survey/results.jsonl"))
+          const eq = require("assert").strictEqual
+          eq(r.file, "tests/ring_perf/identities.lean")
+          eq(r.status, "batch-checked")
+          eq(r.sources.length, 10)
+          eq(r.mapping.length, 10)
+          eq(r.rejected.length, 0)
+          JS
+          diff -u sample/Survey2433.thy build/survey/Survey2433.thy
       - name: Check type selection branches
         run: |
           mkdir -p build/typecases

@@ -4189,6 +4189,27 @@ private def closedDerivation? (ds : DataEnv) (env : Environment) (typ value : Ex
   let (steps,last) ← derivationSteps ds env owner mark s!"bridge_rel{i}" value 0
   return (stmt,"proof -\n" ++ steps ++ s!"  show ?thesis using deriv{last} by simp\nqed")
 
+-- Select normalization from the source expression. The ordinary emitter
+-- separately checks the dictionaries used by the operations.
+partial def intPolynomial (term : Expr) : Bool := Id.run do
+  let e := term.consumeMData
+  if e.isBVar then return true
+  if e.isAppOfArity ``OfNat.ofNat 3 then return e.appFn!.appArg!.rawNatLit?.isSome
+  if e.isAppOfArity ``Neg.neg 3 then return intPolynomial e.appArg!
+  if e.isAppOfArity ``HPow.hPow 6 then
+    let n := e.appArg!.consumeMData
+    return n.isAppOfArity ``OfNat.ofNat 3 && n.appFn!.appArg!.rawNatLit?.isSome &&
+      intPolynomial e.appFn!.appArg!
+  if [``HAdd.hAdd,``HSub.hSub,``HMul.hMul].any (fun f => e.isAppOfArity f 6) then
+    return intPolynomial e.appFn!.appArg! && intPolynomial e.appArg!
+  return false
+
+partial def intPolynomialEq (term : Expr) : Bool := Id.run do
+  let e := term.consumeMData
+  if e.isForall then return e.bindingDomain!.isConstOf ``Int && intPolynomialEq e.bindingBody!
+  return e.isAppOfArity ``Eq 3 && e.getAppArgs[0]!.isConstOf ``Int &&
+    intPolynomial e.appFn!.appArg! && intPolynomial e.appArg!
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -4335,6 +4356,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by blast"
         else if prop.contains "::rat" && prop.contains "inverse " && prop.contains " ^ " then
           "  by (auto simp: field_simps algebra_simps power2_eq_square; simp add: field_simps power_Suc[symmetric])"
+        else if prop.contains "::comm_ring_1" && !prop.contains "\\<longrightarrow>" &&
+            !prop.contains "of_nat " && !prop.contains "of_int " then
+          "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
+        else if prop.contains " ^ " && prop.contains " * " && info.type.isForall && intPolynomialEq info.type then
+          "  by (intro allI; bridge_poly)"
         else if prop.contains "::comm_semiring_1" ||
             (prop.contains "::comm_ring_1) * " && (prop.contains "((of_nat (" || prop.contains "((of_int (")) then
           "  by (auto simp: algebra_simps)"
@@ -4545,6 +4571,19 @@ lemma bridge_lexD:
   by (induction xs arbitrary: ys) (case_tac ys; auto split: if_splits)+
 "#
     out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
+  if out.contains "bridge_poly" then
+    -- Normalize both sides with HOL equality conversions. Unlike a
+    -- domain-based solver this also works in rings with zero divisors.
+    let poly := r#"method_setup bridge_poly = \<open>
+  Scan.succeed (fn ctxt =>
+    let
+      val norm = Semiring_Normalizer.semiring_normalize_conv ctxt
+      val sides = Conv.combination_conv (Conv.arg_conv norm) norm
+      val goal = Conv.params_conv ~1 (fn _ => Conv.concl_conv ~1 (Conv.arg_conv sides)) ctxt
+    in SIMPLE_METHOD' (CONVERSION goal THEN' resolve_tac ctxt [@{thm refl}]) end)
+\<close>
+"#
+    out := out.replace "lemma l0:" (poly ++ "lemma l0:")
   if out.contains "(rec_list " && out.contains "(lists A" then
     let equations := r#"lemma bridge_rev_acc [simp]:
   "xs \<in> lists A \<Longrightarrow> ys \<in> lists A \<Longrightarrow>

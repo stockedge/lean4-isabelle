@@ -2,7 +2,7 @@
 // Lean tests may execute arbitrary code. Do not run against pull requests.
 import {readFileSync,writeFileSync,mkdirSync,appendFileSync,rmSync,existsSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
-import {resolve} from 'node:path'
+import {delimiter,resolve} from 'node:path'
 import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 const root = process.argv[2]
@@ -10,7 +10,21 @@ const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
 const base=resolve('build/survey')
 mkdirSync(base,{recursive:true})
-const bridge=resolve('Bridge.lean')
+// Keep one frontend process per fixture. Only the translator is shared.
+// A full survey always rebuilds it from this checkout before processing inputs.
+let bridge=resolve('Bridge.lean')
+let leanEnv=process.env
+if(!process.argv[3] || process.env.PRECOMPILE_BRIDGE==='1'){
+  const dir=resolve('build/driver')
+  mkdirSync(dir,{recursive:true})
+  const modulePath=resolve(dir,'Bridge.olean')
+  const build=spawnSync('lean',['-o',modulePath,bridge],{stdio:'inherit'})
+  if(build.error)throw build.error
+  if(build.status!==0)throw Error('failed to compile the Lean bridge')
+  bridge=resolve(dir,'Launch.lean')
+  writeFileSync(bridge,'import Bridge\n')
+  leanEnv={...process.env,LEAN_PATH:[dir,process.env.LEAN_PATH].filter(Boolean).join(delimiter)}
+}
 const resultPath=base+'/results.jsonl'
 writeFileSync(resultPath,'')
 const counts={}
@@ -42,7 +56,7 @@ for (const [i,r] of candidates.entries()){
   const manifest=base+'/lines'
   const lines=r.candidates.map(([line])=>line)
   writeFileSync(manifest,lines.join(','))
-  const p=spawnSync('lean',['--run',bridge,'--survey',input,output,manifest],{cwd:base,timeout:process.platform==='win32'?300000:45000,maxBuffer:4000000,encoding:'utf8'})
+  const p=spawnSync('lean',['--run',bridge,'--survey',input,output,manifest],{cwd:base,env:leanEnv,timeout:process.platform==='win32'?300000:45000,maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
   r.rejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
   r.programs=log.split(/\r?\n/).filter(s=>s.startsWith("PROGRAM "))
