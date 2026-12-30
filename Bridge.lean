@@ -3837,9 +3837,11 @@ next
     show ?thesis using eq xpos mpos by arith
   qed
   have midpoint: "2^(Suc k - 1) mod ?m = ?h" using hlt by simp
+  have abs_mod: "nat (abs (bridge_signed_nat x ?m)) mod ?m = (if 2*x < ?m then x else ?m-x)"
+    using abs_bound abs_nat by (simp add: mod_less)
   show ?thesis
-    using bridge_signed_abs_midpoint[of x ?h ?m] bounded m_eq hpos hlt abs_bound midpoint
-    by (simp add: bridge_signed_nat_def bridge_signed_abs_nat bridge_signed_abs_nat_mod)
+    using bridge_signed_abs_midpoint[of ?m ?h x] Suc bounded m_eq hpos hlt abs_bound abs_nat abs_mod midpoint
+    by (simp add: bridge_signed_nat_def bridge_signed_abs_nat)
 qed
 lemma bridge_bit_at:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
