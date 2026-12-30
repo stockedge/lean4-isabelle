@@ -1835,6 +1835,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         e.getAppArgs[1]!.isConstOf `Std.Internal.Order.instPartialOrderProp then
       return s!"({← emit e.appFn!.appArg! ctx} \\<longrightarrow> {← emit e.appArg! ctx})"
     if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 &&
+        e.getAppArgs[0]!.isConstOf ``Unit &&
+        e.getAppArgs[1]!.isConstOf ``Lean.Order.instPartialOrderUnit then
+      return "True"
+    if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 &&
         (abstractCompleteOrderIndex? e.getAppArgs[0]! e.getAppArgs[1]!).isSome then
       return s!"({← emit e.getAppArgs[2]! ctx} \\<le> {← emit e.getAppArgs[3]! ctx})"
     if e.isAppOfArity ``PLift.down 2 || e.isAppOfArity ``PLift.up 2 then
