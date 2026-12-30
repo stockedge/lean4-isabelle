@@ -1,0 +1,139 @@
+name: Pinned frontend-error recovery evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify-frontend-evidence]
+permissions:
+  contents: read
+jobs:
+  early:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      FRONTEND_RECOVERY_TIMEOUT_MS: 1800000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            doc/examples
+      - name: Install pinned Lean and Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Check early high-value fixtures
+        run: |
+          mkdir -p build/frontend-evidence/early
+          parser_status=0
+          node declaration-audit.mjs upstream tests/lean/grind/experiments/list.lean tests/elab/grind_mon_order.lean > build/frontend-evidence/early/parser-report.json || parser_status=$?
+          test "$parser_status" -le 1
+          node frontend-recovery.mjs upstream build/frontend-evidence/early/parser-report.json build/frontend-evidence/early/recovery \
+            tests/lean/grind/experiments/list.lean tests/elab/grind_mon_order.lean
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import {readFileSync} from "node:fs";
+            const r=JSON.parse(readFileSync("build/frontend-evidence/early/recovery/recovery-report.json","utf8"));
+            assert.deepEqual(r.results.map(x=>x.file),["tests/lean/grind/experiments/list.lean","tests/elab/grind_mon_order.lean"]);
+            for(const x of r.results) assert.equal(x.sourceOrigin,"pinned-upstream");'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-evidence-early
+          path: build/frontend-evidence/early/**
+          if-no-files-found: ignore
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      FRONTEND_RECOVERY_TIMEOUT_MS: 6600000
+      PARSER_TIMEOUT_MS: 900000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            doc/examples
+      - name: Install pinned Lean and Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Check deterministic partition and runner
+        run: |
+          node --test frontend-evidence.test.mjs frontend-recovery.test.mjs
+          node --check frontend-evidence.mjs
+          node frontend-evidence.mjs upstream frontend-evidence-manifest.json build/frontend-evidence/shard-${{ matrix.shard }} \
+            --shard ${{ matrix.shard }} --shards 8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-evidence-shard-${{ matrix.shard }}
+          path: build/frontend-evidence/shard-${{ matrix.shard }}/**
+          if-no-files-found: ignore
+  aggregate:
+    needs: recover
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: frontend-evidence-shard-*
+          path: build/frontend-evidence/shards
+          merge-multiple: false
+      - name: Require exact disjoint shard union and independent artifact checks
+        run: |
+          node --test frontend-evidence.test.mjs
+          node frontend-evidence-aggregate.mjs frontend-evidence-manifest.json build/frontend-evidence/shards build/frontend-evidence/aggregate.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-evidence-aggregate
+          path: |
+            build/frontend-evidence/aggregate.json
+            build/frontend-evidence/shards/**
+          if-no-files-found: ignore
