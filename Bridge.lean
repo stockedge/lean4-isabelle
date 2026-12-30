@@ -229,6 +229,11 @@ def diagnostic? (expression : Expr) : Option String := do
   let dictionaryName := dictionary.getAppFn.constName?.getD .anonymous
   let pi := piParts? type dictionary
   let product := productParts? type dictionary
+  let piCandidate := dictionary.isAppOfArity ``Lean.Order.instCompleteLatticePi 3
+  let piDomainEq := match type.consumeMData with
+    | .forallE _ domain _ _ => piCandidate && dictionary.getAppArgs[0]!.consumeMData == domain.consumeMData
+    | _ => false
+  let ccpoPi := dictionary.isAppOfArity ``Lean.Order.instCCPOPi 3
   let child := match type.consumeMData with
     | .forallE _ _ _ _ =>
       if dictionary.isAppOfArity ``Lean.Order.instCompleteLatticePi 3 ||
@@ -240,7 +245,10 @@ def diagnostic? (expression : Expr) : Option String := do
   let childName := child.bind (fun d => d.consumeMData.getAppFn.constName?) |>.getD .anonymous
   let childCount := child.map (fun d => d.consumeMData.getAppArgs.size) |>.getD 0
   let childProp := child.any (fun d => (d.consumeMData).isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
-  return s!"LATTICE-DIAG op={op.getD .anonymous} argc={args.size} typeForall={type.isForall} dict={dictionaryName} dictArgs={dictionary.getAppArgs.size} pi={pi.isSome} product={product.isSome} child={childName} childArgs={childCount} childProp={childProp} lowerNone={((lower? expression).isNone)}"
+  let opShort := (op.getD .anonymous).getString!
+  let dictionaryShort := dictionaryName.getString!
+  let childShort := childName.getString!
+  return s!"LD op={opShort} a={args.size} tf={type.isForall} d={dictionaryShort}/{dictionary.getAppArgs.size} pi={pi.isSome} eq={piDomainEq} cp={ccpoPi} prod={product.isSome} c={childShort}/{childCount} p={childProp}"
 
 end Bridge.PointwiseLattice
 
