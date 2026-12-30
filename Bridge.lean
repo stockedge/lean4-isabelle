@@ -3803,6 +3803,22 @@ partial def hasOnlyNumeralDivisors (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return hasOnlyNumeralDivisors b
   | _ => return true
 
+partial def hasOnlyPositiveRatDivisors (e : Expr) : Bool := Id.run do
+  if e.isAppOfArity ``HDiv.hDiv 6 then
+    let args := e.getAppArgs
+    let divisor := args[5]!
+    unless args[0]!.isConstOf ``Rat && args[1]!.isConstOf ``Rat && args[2]!.isConstOf ``Rat &&
+        args[3]!.isAppOfArity ``instHDiv 2 && args[3]!.appArg!.isConstOf ``Rat.instDiv &&
+        divisor.isAppOfArity ``OfNat.ofNat 3 && divisor.getAppArgs[0]!.isConstOf ``Rat &&
+        (divisor.appFn!.appArg!.rawNatLit?.getD 0) > 0 do
+      return false
+  match e with
+  | .app f a => return hasOnlyPositiveRatDivisors f && hasOnlyPositiveRatDivisors a
+  | .forallE _ t b _ | .lam _ t b _ => return hasOnlyPositiveRatDivisors t && hasOnlyPositiveRatDivisors b
+  | .letE _ t v b _ => return hasOnlyPositiveRatDivisors t && hasOnlyPositiveRatDivisors v && hasOnlyPositiveRatDivisors b
+  | .mdata _ b | .proj _ _ b => return hasOnlyPositiveRatDivisors b
+  | _ => return true
+
 partial def numeralLiteral (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``OfNat.ofNat 3 then return e.appFn!.appArg!.rawNatLit?.isSome
@@ -4979,6 +4995,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               !prop.contains "::semiring_1" && !prop.contains "::comm_semiring_1" &&
               !prop.contains "::field" && !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
+          else if prop.contains "::rat" && prop.contains " / (" && prop.contains " * " &&
+              !prop.contains "inverse " && hasOnlyPositiveRatDivisors info.type then
+            "  by ((intro allI; field_simp; ring) | (" ++ standard ++ "))"
           else if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
             "  by ((simp only: mod_mult_left_eq mod_mult_right_eq mult.assoc; simp; fail) | (" ++ standard ++ "))"
           else if prop.contains " of None " && prop.contains "\\<longrightarrow>" then
