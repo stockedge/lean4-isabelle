@@ -45,10 +45,10 @@ unsafe def main (_ : List String) : IO Unit := do
   let snap ← Language.Lean.process setup none ctx
   let frontendHasErrors ← (Language.toSnapshotTree snap).runAndReport opts false {}
   let trees := commandInfoTrees snap
-  let commandTheorems? ← Language.Lean.foldCmdSnaps? snap (#[] : Array Json) fun rows command => do
+  let commandTheorems? := Language.Lean.foldCmdSnaps? snap (#[] : Array Json) fun rows command =>
     let env := command.elabSnap.resultSnap.get.cmdState.env
-    let some tree := command.elabSnap.infoTreeSnap.get.infoTree? | pure rows
-    tree.foldInfoM (init := rows) fun context info rows => do
+    let some tree := command.elabSnap.infoTreeSnap.get.infoTree? | rows
+    tree.foldInfo (init := rows) fun context info rows =>
       match info with
       | .ofCustomInfo custom =>
         if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
@@ -56,15 +56,15 @@ unsafe def main (_ : List String) : IO Unit := do
             let line := info.stx.getPos?.map fun pos => (context.fileMap.toPosition pos).line
             match line, env.find? decl.declName with
             | some line, some (.thmInfo theoremInfo) =>
-              pure <| rows.push <| Json.mkObj [
+              rows.push <| Json.mkObj [
                 ("line", toJson line), ("name", toJson decl.declName.toString),
                 ("type", toJson (reprStr theoremInfo.type)), ("hasSorry", toJson theoremInfo.value.hasSorry),
                 ("hasMVar", toJson theoremInfo.value.hasMVar), ("hasFVar", toJson theoremInfo.value.hasFVar)
               ]
-            | _, _ => pure rows
-          else pure rows
-        else pure rows
-      | _ => pure rows
+            | _, _ => rows
+          else rows
+        else rows
+      | _ => rows
   let commandTheorems := commandTheorems?.getD #[]
   let mut proofDecls := #[]
   let mut bodyValues := #[]
@@ -112,7 +112,7 @@ unsafe def main (_ : List String) : IO Unit := do
           ("instantiatedHasMVar", toJson ((instantiateMVarsCore context.mctx term.expr).1.hasMVar)),
           ("expectedType", toJson (term.expectedType?.map reprStr)),
           ("fvarCount", toJson term.lctx.getFVarIds.size),
-          ("fvars", toJson (term.lctx.getFVarIds.toList.map toString)),
+          ("fvars", toJson (term.lctx.getFVarIds.toList.map (·.name.toString))),
           ("span", syntaxSpanJson context.fileMap info.stx)
         ]
         if term.expectedType?.isSome then

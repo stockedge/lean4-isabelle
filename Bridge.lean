@@ -5530,6 +5530,11 @@ private structure RecoveryBody where
   value : Expr
   span : RecoverySourceSpan
 
+private structure RecoveryCommandSnapshot where
+  env : Environment
+  decls : Array RecoveryDeclaration
+  bodies : Array RecoveryBody
+
 private def recoverySpan? (fileMap : FileMap) (stx : Syntax) : Option RecoverySourceSpan := do
   let start := fileMap.toPosition (← stx.getPos?)
   let stop := fileMap.toPosition (← stx.getTailPos?)
@@ -5564,61 +5569,57 @@ private def dependsOnSorry (env : Environment) (exprs : Array Expr) : Bool :=
   exprs.any Expr.hasSorry || dependsOnSorryFrom env {} (exprs.toList.flatMap fun expr => expr.getUsedConstants.toList)
 
 private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Array Nat) : IO (Array RecoveredExample) := do
-  let recovered? ← Language.Lean.foldCmdSnaps? snap (#[] : Array RecoveredExample) fun recovered command => do
+  let commandSnapshots? := Language.Lean.foldCmdSnaps? snap (#[] : Array RecoveryCommandSnapshot) fun snapshots command =>
     let env := command.elabSnap.resultSnap.get.cmdState.env
-    let some tree := command.elabSnap.infoTreeSnap.get.infoTree? | pure recovered
-    let (decls, bodies) ← tree.foldInfoM (init := (#[] : Array RecoveryDeclaration, #[] : Array RecoveryBody)) fun context info rows => do
+    let some tree := command.elabSnap.infoTreeSnap.get.infoTree? | snapshots
+    let (decls, bodies) := tree.foldInfo (init := (#[] : Array RecoveryDeclaration, #[] : Array RecoveryBody)) fun context info rows =>
       match info with
       | .ofCustomInfo custom =>
         if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
           if decl.isProof && Bridge.anonymousExampleName decl.declName then
             match recoverySpan? context.fileMap decl.headerRef, recoverySpan? context.fileMap info.stx with
             | some header, some valueSpan =>
-              pure (rows.1.push { line := header.startLine, info := decl, valueSpan }, rows.2)
-            | _, _ => pure rows
-          else pure rows
+              (rows.1.push { line := header.startLine, info := decl, valueSpan }, rows.2)
+            | _, _ => rows
+          else rows
         else if let some body := custom.value.get? Elab.Term.BodyInfo then
           match body.value?, recoverySpan? context.fileMap info.stx with
           | some value, some bodySpan =>
             let value := (instantiateMVarsCore context.mctx value).1
-            pure (rows.1, rows.2.push { value, span := bodySpan })
-          | _, _ => pure rows
-        else pure rows
-      | _ => pure rows
-    if decls.size != 1 || bodies.size != 1 then pure recovered else do
-      let decl := decls[0]!
-      let line := decl.line
-      if !wanted.contains line then pure recovered else do
-        let body := bodies[0]!
-        if !recoverySpanContains decl.valueSpan body.span then
-          IO.println s!"EXAMPLE-REJECT {line} body-span-mismatch"
-          pure recovered
-        else if body.hasSorry || body.hasMVar then
-          IO.println s!"EXAMPLE-REJECT {line} body-not-closed-or-sorry"
-          pure recovered
-        else
-          match env.find? decl.info.declName with
-          | some (.thmInfo theoremInfo) =>
-            if theoremInfo.value.hasSorry || theoremInfo.value.hasMVar || theoremInfo.value.hasFVar ||
-                dependsOnSorry env #[theoremInfo.value, theoremInfo.type] then
-              IO.println s!"EXAMPLE-REJECT {line} declaration-not-closed-or-sorry"
-              pure recovered
-            else
-              match Kernel.check env {} theoremInfo.value with
-              | .error _ =>
-                IO.println s!"EXAMPLE-REJECT {line} kernel-check-failed"
-                pure recovered
-              | .ok inferred =>
-                match Kernel.isDefEq env {} inferred theoremInfo.type with
-                | .ok true =>
-                  pure <| recovered.push { line, type := theoremInfo.type, value := theoremInfo.value, levelParams := theoremInfo.levelParams }
-                | _ =>
-                  IO.println s!"EXAMPLE-REJECT {line} target-type-mismatch"
-                  pure recovered
-          | _ =>
-            IO.println s!"EXAMPLE-REJECT {line} declaration-not-theorem"
-            pure recovered
-  pure recovered?.getD #[]
+            (rows.1, rows.2.push { value, span := bodySpan })
+          | _, _ => rows
+        else rows
+      | _ => rows
+    snapshots.push { env, decls, bodies }
+  let mut recovered := #[]
+  for command in commandSnapshots?.getD #[] do
+    if command.decls.size != 1 || command.bodies.size != 1 then continue
+    let decl := command.decls[0]!
+    let line := decl.line
+    if !wanted.contains line then continue
+    let body := command.bodies[0]!
+    if !recoverySpanContains decl.valueSpan body.span then
+      IO.println s!"EXAMPLE-REJECT {line} body-span-mismatch"
+      continue
+    if body.value.hasSorry || body.value.hasMVar then
+      IO.println s!"EXAMPLE-REJECT {line} body-not-closed-or-sorry"
+      continue
+    match command.env.find? decl.info.declName with
+    | some (.thmInfo theoremInfo) =>
+      if theoremInfo.value.hasSorry || theoremInfo.value.hasMVar || theoremInfo.value.hasFVar ||
+          dependsOnSorry command.env #[theoremInfo.value, theoremInfo.type] then
+        IO.println s!"EXAMPLE-REJECT {line} declaration-not-closed-or-sorry"
+        continue
+      match Kernel.check command.env {} theoremInfo.value with
+      | .error _ =>
+        IO.println s!"EXAMPLE-REJECT {line} kernel-check-failed"
+      | .ok inferred =>
+        match Kernel.isDefEq command.env {} inferred theoremInfo.type with
+        | .ok true =>
+          recovered := recovered.push { line, type := theoremInfo.type, value := theoremInfo.value, levelParams := theoremInfo.levelParams }
+        | _ => IO.println s!"EXAMPLE-REJECT {line} target-type-mismatch"
+    | _ => IO.println s!"EXAMPLE-REJECT {line} declaration-not-theorem"
+  pure recovered
 
 private def runFrontendForRecovery (input : String) (opts : Options) (fileName : String) (wanted : Array Nat) : IO (Option Environment × Bool × Array RecoveredExample) := do
   let inputCtx := Parser.mkInputContext input fileName

@@ -8,7 +8,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,6 +23,10 @@ jobs:
           echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
           tar --zstd -xf lean.tar.zst
           echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
       - name: Probe exact example info locations
         run: |
           mkdir -p build/example-info
@@ -71,6 +75,59 @@ jobs:
             for(const line of [2,3,4,5,6]) if(!has(r.termExpectedTypes,line,row=>row.hasExpectedType))
               throw Error("example header type lacks its universe context at line "+line);
             console.log(JSON.stringify({frontendHasErrors:r.frontendHasErrors,proofLines:r.proofDeclarations.map(x=>x.line),validBodyLines:r.bodyValues.filter(x=>x.hasValue && !x.hasSorry && !x.hasMVar).map(x=>x.line),sorryBodyLines:r.bodyValues.filter(x=>x.hasValue && x.hasSorry).map(x=>x.line),headerTerms:r.termInfos.map(x=>({line:x.line,expr:x.expr,fvarCount:x.fvarCount}))}));'
+      - name: Recover examples and replay checked theorems
+        run: |
+          mkdir -p build/example-info/e2e
+          printf '2,3,4,5,6\n' > build/example-info/e2e/all-lines
+          lean --run Bridge.lean --survey-recovery ExampleRecoveryFixture.lean \
+            build/example-info/e2e/direct.thy build/example-info/e2e/all-lines \
+            build/example-info/e2e/direct-status.json > build/example-info/e2e/direct.log 2>&1
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const log=readFileSync("build/example-info/e2e/direct.log","utf8");
+            const status=JSON.parse(readFileSync("build/example-info/e2e/direct-status.json","utf8"));
+            const sources=[...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(m=>({line:Number(m[1]),name:m[2]}));
+            const rejected=[...log.matchAll(/^EXAMPLE-REJECT (\d+) /gm)].map(m=>Number(m[1]));
+            if(JSON.stringify(status.recoveredExamples)!==JSON.stringify([2,3,6])) throw Error("direct extractor recovered wrong locations: "+JSON.stringify(status));
+            if(JSON.stringify(sources.map(row=>row.line))!==JSON.stringify([2,3,6])) throw Error("direct output source mapping mismatch: "+JSON.stringify(sources));
+            if(JSON.stringify(rejected)!==JSON.stringify([4,5])) throw Error("expected two rejected examples: "+JSON.stringify(rejected));'
+          node --input-type=module -e '
+            import {readFileSync,writeFileSync} from "node:fs";
+            import {execFileSync} from "node:child_process";
+            const commit="6be762c4573d467cf3159beda61a8e74cc269a36";
+            const paths=["ExampleRecoveryFixture.lean","ExampleCollisionFixture.lean","ExampleMultilineFixture.lean"];
+            const results=[]; const sourceOverrides={};
+            for(const path of paths) {
+              const output=execFileSync("lean",["--run","DeclarationAudit.lean",path],{encoding:"utf8",maxBuffer:16*1024*1024});
+              const record=output.split(/\r?\n/).find(line=>line.startsWith("DECL_AUDIT\t"));
+              if(!record) throw Error("missing declaration audit row for "+path+": "+output.slice(-2000));
+              const file="tests/elab/"+path; const row=JSON.parse(record.slice("DECL_AUDIT\t".length));
+              row.file=file; results.push(row); sourceOverrides[file]=readFileSync(path,"utf8");
+            }
+            writeFileSync("build/example-info/e2e/parser-report.json",JSON.stringify({commit,source:"repository-recovery-fixtures",sourceOverrides,results},null,2)+"\n");'
+          node frontend-recovery.mjs . build/example-info/e2e/parser-report.json build/example-info/e2e/recovery \
+            tests/elab/ExampleRecoveryFixture.lean tests/elab/ExampleCollisionFixture.lean tests/elab/ExampleMultilineFixture.lean
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const root="build/example-info/e2e/recovery/";
+            const report=JSON.parse(readFileSync(root+"recovery-report.json","utf8"));
+            const main=report.results.find(row=>row.file.endsWith("ExampleRecoveryFixture.lean"));
+            const names=main.sources.filter(row=>[2,3,6].includes(row.line)).map(row=>row.name);
+            if(main.verifiedDeclarations!==3 || JSON.stringify(names)!==JSON.stringify(["SurveyRecoveredExample.2","SurveyRecoveredExample.3","SurveyRecoveredExample.6"]) || !main.oracle.ok)
+              throw Error("three-example replay failed: "+JSON.stringify(main));
+            const theory=readFileSync(root+"tests__elab__ExampleRecoveryFixture.lean/Replay.thy","utf8");
+            const lemmas=[...theory.matchAll(/^lemma (l\d+): (.*)$/gm)];
+            if(JSON.stringify(lemmas.map(row=>row[1]))!==JSON.stringify(["l0","l1","l2"]) ||
+              !lemmas[0][2].includes("True") || !lemmas[1][2].includes("=") || !lemmas[1][2].includes("nat") || !lemmas[2][2].includes("True"))
+              throw Error("translated theorem targets do not match True, Nat equality, True: "+JSON.stringify(lemmas.map(row=>row[0]+": "+row[2])));
+            const collision=report.results.find(row=>row.file.endsWith("ExampleCollisionFixture.lean"));
+            const collisionLog=readFileSync(root+"tests__elab__ExampleCollisionFixture.lean/runner.log","utf8");
+            if(!collisionLog.includes("EXAMPLE-REJECT 3 synthetic-name-collision") || collision.sources.some(row=>row.line===3))
+              throw Error("synthetic-name collision was credited: "+JSON.stringify(collision));
+            const multiline=report.results.find(row=>row.file.endsWith("ExampleMultilineFixture.lean"));
+            if(!multiline.sources.some(row=>row.line===1) || multiline.verifiedDeclarations!==1)
+              throw Error("multiline example was not recovered and replayed: "+JSON.stringify(multiline));
+            console.log(JSON.stringify(report.results.map(row=>({file:row.file,verified:row.verifiedDeclarations,sources:row.sources,status:row.status}))));'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
