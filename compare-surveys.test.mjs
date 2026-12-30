@@ -285,6 +285,39 @@ test('a guarded expected diagnostic does not suppress an emitted source', t => {
   assert.equal(valid.left.verifiedDeclarations, 4)
 })
 
+test('legacy and additive inventories compare only when candidates and pinned metadata agree', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-inventory-metadata-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const oldRun = join(dir, 'old'), newRun = join(dir, 'new')
+  mkdirSync(oldRun); mkdirSync(newRun)
+  setupRun(oldRun)
+  const newInventory = { ...inventory, rows: rows.map(row => ({ ...row, exitLine: null, guardedDiagnostics: [] })) }
+  setupRun(newRun, { inventoryOverride: newInventory })
+  const compatible = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.equal(compatible.left.counts.error || 0, 0, JSON.stringify(compatible.left.issues))
+  assert.equal(compatible.right.counts.error || 0, 0, JSON.stringify(compatible.right.issues))
+  assert.equal(compatible.left.verifiedDeclarations, 4)
+  assert.equal(compatible.right.verifiedDeclarations, 4)
+
+  const editInventory = (run, edit) => {
+    const path = join(run, 'survey-0', 'inventory.json')
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    edit(value)
+    for (let shard = 0; shard < 4; shard++) writeFileSync(join(run, `survey-${shard}`, 'inventory.json'), JSON.stringify(value))
+  }
+  editInventory(newRun, value => { delete value.rows[0].guardedDiagnostics })
+  const partialMetadata = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.ok(partialMetadata.right.issues.some(issue => issue.includes('partial guardedDiagnostics metadata')))
+  editInventory(newRun, value => { value.rows[0].guardedDiagnostics = [] })
+  editInventory(newRun, value => { value.rows[0].candidates.push([9, 'theorem']) })
+  const changedCandidate = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.ok(changedCandidate.right.issues.some(issue => issue.includes('candidate rows')))
+
+  editInventory(newRun, value => { value.rows[0].candidates.pop(); value.rows[0].possibleHole = true })
+  const changedLegacyMetadata = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.ok(changedLegacyMetadata.right.issues.some(issue => issue.includes('non-additive metadata')))
+})
+
 test('four, eight, and sixteen shard runs compare with identical inventories', t => {
   const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

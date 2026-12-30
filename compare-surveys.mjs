@@ -29,6 +29,72 @@ function readJson(path, issues, label) {
   }
 }
 
+function inventoryIssue(inventory) {
+  if (!inventory || typeof inventory !== 'object' || !inventory.summary || !Array.isArray(inventory.rows))
+    return 'invalid inventory shape'
+  const files = new Set()
+  const metadataCounts = new Map([['exitLine', 0], ['guardedDiagnostics', 0]])
+  for (const row of inventory.rows) {
+    if (!row || typeof row.file !== 'string' || files.has(row.file) || !Array.isArray(row.candidates))
+      return 'invalid or duplicate inventory row'
+    files.add(row.file)
+    for (const key of metadataCounts.keys()) if (Object.hasOwn(row, key)) metadataCounts.set(key, metadataCounts.get(key) + 1)
+    const candidateKeys = new Set()
+    for (const candidate of row.candidates) {
+      if (!Array.isArray(candidate) || candidate.length !== 2 || !Number.isSafeInteger(candidate[0]) || candidate[0] < 1 ||
+          !['theorem', 'lemma', 'example'].includes(candidate[1])) return `invalid candidate in ${row.file}`
+      const key = `${candidate[0]}:${candidate[1]}`
+      if (candidateKeys.has(key)) return `duplicate candidate in ${row.file}`
+      candidateKeys.add(key)
+    }
+    if (Object.hasOwn(row, 'exitLine') && row.exitLine !== null && (!Number.isSafeInteger(row.exitLine) || row.exitLine < 1))
+      return `invalid exitLine in ${row.file}`
+    if (Object.hasOwn(row, 'guardedDiagnostics')) {
+      if (!Array.isArray(row.guardedDiagnostics)) return `invalid guardedDiagnostics in ${row.file}`
+      const candidateKeys = new Set(row.candidates.map(([line, kind]) => `${line}:${kind}`))
+      const seen = new Set()
+      for (const item of row.guardedDiagnostics) {
+        if (!item || !candidateKeys.has(`${item.line}:${item.kind}`) || !Number.isSafeInteger(item.guardedBy) ||
+            item.guardedBy < 1 || item.guardedBy > item.line ||
+            !['expected-error', 'guarded-unverified', 'guarded-sibling-unverified'].includes(item.outcome))
+          return `invalid guarded diagnostic in ${row.file}`
+        const key = `${item.line}:${item.kind}`
+        if (seen.has(key)) return `duplicate guarded diagnostic in ${row.file}`
+        seen.add(key)
+        if (item.outcome === 'expected-error' && typeof item.expectedError !== 'string')
+          return `missing expected error text in ${row.file}`
+        if (item.outcome === 'guarded-unverified' && typeof item.guardMode !== 'string')
+          return `missing guard mode in ${row.file}`
+        if (item.outcome === 'guarded-sibling-unverified' &&
+            (typeof item.diagnosticTarget !== 'string' || typeof item.expectedError !== 'string'))
+          return `missing sibling diagnostic evidence in ${row.file}`
+      }
+    }
+  }
+  for (const [key, count] of metadataCounts) {
+    if (count !== 0 && count !== inventory.rows.length) return `partial ${key} metadata`
+  }
+}
+
+function compatibleInventories(current, expected) {
+  if (inventoryIssue(current) || inventoryIssue(expected)) return false
+  if (JSON.stringify(canonical(current.summary)) !== JSON.stringify(canonical(expected.summary))) return false
+  if (current.rows.length !== expected.rows.length) return false
+  const additiveMetadata = new Set(['exitLine', 'guardedDiagnostics'])
+  for (const [index, row] of current.rows.entries()) {
+    const other = expected.rows[index]
+    if (!other || row.file !== other.file) return false
+    const currentBase = Object.fromEntries(Object.entries(row).filter(([key]) => !additiveMetadata.has(key)))
+    const expectedBase = Object.fromEntries(Object.entries(other).filter(([key]) => !additiveMetadata.has(key)))
+    if (JSON.stringify(canonical(currentBase)) !== JSON.stringify(canonical(expectedBase))) return false
+    for (const key of additiveMetadata) {
+      if (Object.hasOwn(row, key) && Object.hasOwn(other, key) &&
+          JSON.stringify(canonical(row[key])) !== JSON.stringify(canonical(other[key]))) return false
+    }
+  }
+  return true
+}
+
 function theoryBlocks(text) {
   const blocks = text.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
   const header = blocks.shift() ?? ''
@@ -156,8 +222,16 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
     }
   }
   if (inventory === undefined) issues.push('no readable inventory')
-  else if (expectedInventory !== undefined && JSON.stringify(canonical(inventory)) !== JSON.stringify(canonical(expectedInventory)))
-    issues.push('inventory differs from the other run')
+  else {
+    const validationIssue = inventoryIssue(inventory)
+    if (validationIssue) issues.push(`inventory: ${validationIssue}`)
+    if (expectedInventory !== undefined) {
+      const expectedIssue = inventoryIssue(expectedInventory)
+      if (expectedIssue) issues.push(`reference inventory: ${expectedIssue}`)
+      if (!validationIssue && !expectedIssue && !compatibleInventories(inventory, expectedInventory))
+        issues.push('inventory differs from the other run: candidate rows or non-additive metadata differ')
+    }
+  }
   if (inventory && !allowTestInventory && inventory.summary?.commit !== pinnedCommit)
     issues.push(`inventory commit is not pinned upstream commit ${pinnedCommit}`)
 
