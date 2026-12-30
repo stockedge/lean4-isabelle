@@ -4682,6 +4682,29 @@ proof
 qed
 "#
 
+private def completeLatticeHeytingBoundLemma : String := r#"lemma bridge_himp_top:
+  fixes a b :: "'a::complete_lattice"
+  assumes distribution: "\<forall>a. \<forall>S. inf a (Sup S) = Sup (image (inf a) S)"
+    and top_le: "top \<le> Sup {x. inf a x \<le> b}"
+  shows "a \<le> b"
+proof -
+  let ?S = "{x::'a. inf a x \<le> b}"
+  have sup_top: "Sup ?S = top" using top_le by (rule order.antisym) simp
+  have dist: "inf a (Sup ?S) = Sup (image (inf a) ?S)"
+    using distribution by blast
+  have "a \<le> inf a (Sup ?S)" by (simp add: sup_top)
+  also have "... = Sup (image (inf a) ?S)" by (rule dist)
+  also have "... \<le> b"
+  proof (rule Sup_least)
+    fix z
+    assume z: "z \<in> image (inf a) ?S"
+    then obtain x where x: "x \<in> ?S" "z = inf a x" by (auto simp: image_iff)
+    show "z \<le> b" using x by auto
+  qed
+  finally show ?thesis .
+qed
+"#
+
 -- Reconstruct a closed value of an indexed derivation family as a proof
 -- of inhabitation. Every use of a constructor is replayed separately.
 private partial def derivationSteps (ds : DataEnv) (env : Environment) (owner : Name)
@@ -5050,6 +5073,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             -- the existing carrier simplification; keep the old blast path.
             "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
           else "  by (simp only: mem_Collect_eq if_bool_eq_conj; blast)"
+        else if prop.contains "::complete_lattice" && prop.contains "image (inf a) S" &&
+            prop.contains "Sup {" then
+          "  by ((rule allI | rule impI)+; auto intro: bridge_himp_top simp: ac_simps)"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
             prop.contains " + (1::nat)" && prop.contains "\\<or> False" then
@@ -5549,6 +5575,8 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
   if out.contains "bridge_complete_lattice_range_bound" then
     out := out.replace "lemma l0:" (completeLatticeRangeBoundLemma ++ "lemma l0:")
+  if out.contains "bridge_himp_top" then
+    out := out.replace "lemma l0:" (completeLatticeHeytingBoundLemma ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"
 end Bridge
