@@ -5133,7 +5133,7 @@ method_setup bridge_nat_mask = \<open>
         fun and_mask t =
           (case Term.strip_comb t of
             (Const (name,_), [a,b]) =>
-              if name = @{const_name Bit_Operations.AND} then
+              if name = @{const_name Bit_Operations.and} then
                 (case (numeral a,numeral b) of
                   (SOME c,NONE) => if fastype_of a = HOLogic.natT then factor c else NONE
                 | (NONE,SOME c) => if fastype_of b = HOLogic.natT then factor c else NONE
