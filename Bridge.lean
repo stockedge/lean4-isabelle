@@ -3341,6 +3341,15 @@ partial def stripAutoParams (e : Expr) : Expr :=
     if sub.isAppOfArity ``autoParam 2 then some sub.getAppArgs[0]!
     else none
 
+-- `emit` represents a top-level abstract Grind ring declaration in both its
+-- ordinary ring model and the singleton model. Recognize that exact source
+-- shape so a source proof can be replayed on the ordinary conjunct while the
+-- generated singleton conjunct is discharged separately.
+def singletonRingSplit (input : Expr) : Bool := Id.run do
+  let input := stripAutoParams input
+  let .forallE _ carrier body _ := input | return false
+  return carrierBinder carrier && (ringBodies? body).isSome
+
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
   let input := stripAutoParams input
   if let some prop := typeEquation? env input then return (prop, #[])
@@ -4780,20 +4789,16 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
     let (sourceProof, _) := expandProofHelpers env n value 1024
-    -- Some translated declarations carry an extra conjunction for the
-    -- interpretation of an otherwise-untranslated type (currently `unit`).
-    -- The Lean proof term proves only the source proposition, so replaying it
-    -- directly would target the synthetic conjunction. Let the ordinary HOL
-    -- backend solve these wrapped statements instead of miscrediting them as
-    -- source-guided.
-    let translatedWithUnitCase := prop.contains "\\<and>" && prop.contains "(() ="
-    let rules? := if !original.isOk || counts || portable || native?.isSome || translatedWithUnitCase || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    let translatedWithUnitCase := singletonRingSplit info.type
+    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
             rules.map (fun r => if r == "rule refl | simp" then "rule refl | simp add: gcd_non_0_nat" else r)
           else rules
-        String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ "  done"
+        let prefix := if translatedWithUnitCase then "  apply (rule conjI)\n" else ""
+        let suffix := if translatedWithUnitCase then "  apply (simp)\n" else ""
+        prefix ++ String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ suffix ++ "  done"
       | none =>
         if let some script := relProof then script
         else if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
