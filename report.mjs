@@ -72,9 +72,11 @@ for(let i=0;i<shardCount;i++){
          reachableRows.map(({line})=>line).sort((a,b)=>a-b),file)
        assert.ok(recovery,'missing recovery evidence '+file)
        const evidence=verifyRecoveryEvidence({theory,status,recovery,parts,mapping,sources,missing,unresolvedDiagnostics,rejected,programs,
-         expectedLines:reachableRows.map(({line})=>line),readTheory:name=>readFileSync(base+'survey/'+name+'.thy','utf8'),
+         expectedLines:reachableRows.map(({line})=>line),
+         readTheory:name=>{assert.equal(name,basename(name),file+' recovery theory path');return readFileSync(base+'survey/'+name+'.thy','utf8')},
          readArtifact:name=>{assert.equal(name,basename(name),file+' recovery source path');return readFileSync(base+'survey/'+name,'utf8')},
-         requireOracles:process.argv.includes('--require-oracles')})
+         requireOracles:process.argv.includes('--require-oracles'),
+         allowLegacyRecoverySource:process.argv.includes('--allow-legacy-recovery-source')})
        const remaining=new Set(sources.map(([,name])=>name))
        const names=evidence.mapRows.map(item=>item.match(/^l\d+ (.+) #\[/)?.[1]).filter(Boolean)
        for(const item of programs)names.push(item.slice('PROGRAM '.length))

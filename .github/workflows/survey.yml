@@ -77,3 +77,4 @@ jobs:
             build/survey/*.json*
             build/survey/*.log
             build/survey/Survey*.thy
+            build/survey/*.recovery-source

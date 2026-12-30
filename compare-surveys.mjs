@@ -111,7 +111,7 @@ function hasOracleGuard(block, id) {
   return block.trimEnd().endsWith('\n' + audit)
 }
 
-function validateCheckedRecord(record, expected, shardDir) {
+function validateCheckedRecord(record, expected, shardDir, { allowLegacyRecoverySource = false } = {}) {
   const fail = reason => ({ ok: false, reason })
   if (typeof record.status !== 'string') return fail('missing status')
   if (record.possibleDeclarations !== expected.candidates.length) return fail('declaration count differs from inventory')
@@ -168,7 +168,7 @@ function validateCheckedRecord(record, expected, shardDir) {
         unresolvedDiagnostics,rejected:record.rejected||[],programs:record.programs||[],expectedLines,
         readTheory:name=>{if(basename(name)!==name)throw Error('invalid recovery theory path');return readFileSync(join(shardDir,'survey',`${name}.thy`),'utf8')},
         readArtifact:name=>{if(basename(name)!==name)throw Error('invalid recovery snapshot path');return readFileSync(join(shardDir,'survey',name),'utf8')},
-        requireOracles:true})
+        requireOracles:true,allowLegacyRecoverySource})
       const remaining=new Set((record.sources||[]).map(([,name])=>name))
       const names=evidence.mapRows.map(item=>item.match(/^l\d+ (.+) #\[/)?.[1]).filter(Boolean)
       for(const item of record.programs||[])names.push(item.slice('PROGRAM '.length))
@@ -228,7 +228,8 @@ function validateCheckedRecord(record, expected, shardDir) {
   return { ok: true, verified: verified.length, unconfirmed: all.length - verified.length }
 }
 
-function loadRun(root, expectedInventory, shardCount, { allowTestInventory = false } = {}) {
+function loadRun(root, expectedInventory, shardCount, { allowTestInventory = false,
+  allowLegacyRecoverySource = false } = {}) {
   const issues = []
   const shardDirs = new Map()
   const foundShards = readdirSync(root).filter(name => /^survey-[0-9]+$/.test(name))
@@ -319,7 +320,7 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
   for (const [file, value] of records) {
     const { record, expected: item, shardDir } = value
     let outcome
-    const validation = validateCheckedRecord(record, item, shardDir)
+    const validation = validateCheckedRecord(record, item, shardDir, { allowLegacyRecoverySource })
     if (!validation.ok) {
       issues.push(`${file}: survey artifact invalid: ${validation.reason}`)
       outcome = { state: 'error', status: record.status, verified: 0, unconfirmed: 0, error: validation.reason }
@@ -350,7 +351,9 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
     const scratch = mkdtempSync(join(tmpdir(), 'survey-report-'))
     try {
       const reportPath = resolve(fileURLToPath(new URL('./report.mjs', import.meta.url)))
-      const checked = spawnSync(process.execPath, [reportPath, root, '--require-oracles'], { cwd: scratch, encoding: 'utf8' })
+      const reportArgs = [reportPath, root, '--require-oracles']
+      if (allowLegacyRecoverySource) reportArgs.push('--allow-legacy-recovery-source')
+      const checked = spawnSync(process.execPath, reportArgs, { cwd: scratch, encoding: 'utf8' })
       reportVerified = checked.status === 0
       if (!reportVerified) issues.push(`report.mjs validation failed: ${(checked.stderr || checked.stdout || `exit ${checked.status}`).trim().slice(-1000)}`)
     } finally { rmSync(scratch, { recursive: true, force: true }) }
@@ -358,10 +361,11 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
   return { root, inventory, expected: expectedByFile, outcomes, issues, reportVerified }
 }
 
-export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = shards ?? 4, rightShards = shards ?? 4, allowTestInventory = false } = {}) {
+export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = shards ?? 4, rightShards = shards ?? 4,
+  allowTestInventory = false, allowLegacyRecoverySource = false } = {}) {
   if (![4, 8, 16, balancedSurveyShardCount].includes(leftShards) || ![4, 8, 16, balancedSurveyShardCount].includes(rightShards)) throw new Error('leftShards and rightShards must be 4, 8, 16, or 20')
-  const left = loadRun(resolve(leftRoot), undefined, leftShards, { allowTestInventory })
-  const right = loadRun(resolve(rightRoot), left.inventory, rightShards, { allowTestInventory })
+  const left = loadRun(resolve(leftRoot), undefined, leftShards, { allowTestInventory, allowLegacyRecoverySource })
+  const right = loadRun(resolve(rightRoot), left.inventory, rightShards, { allowTestInventory, allowLegacyRecoverySource })
   const files = [...new Set([...left.expected.keys(), ...right.expected.keys()])].sort()
   const comparisons = files.map(file => {
     const a = left.outcomes.get(file) ?? { state: 'missing', status: null, verified: 0, unconfirmed: 0 }
@@ -382,9 +386,13 @@ export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = sh
 }
 
 function main(args) {
-  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8|16|20 | --left-shards=4|8|16|20 --right-shards=4|8|16|20]')
+  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8|16|20 | --left-shards=4|8|16|20 --right-shards=4|8|16|20] [--allow-legacy-recovery-source]')
   const options = {}
   for (const option of args.slice(2)) {
+    if (option === '--allow-legacy-recovery-source') {
+      options.allowLegacyRecoverySource = true
+      continue
+    }
     const match = option.match(/^--(left-)?(right-)?shards=(4|8|16|20)$/)
     if (!match || (match[1] && match[2])) throw new Error(`invalid option: ${option}`)
     if (!match[1] && !match[2]) options.shards = Number(match[3])
