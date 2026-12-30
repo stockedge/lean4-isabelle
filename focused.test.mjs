@@ -3,13 +3,31 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { copySurveyOutput, focusedTimeoutMs, runSurveyAndPersist, selectFixtures, verifyFocusedResult } from './focused.mjs'
+import { copySurveyOutput, focusedTimeoutMs, focusedWorkspaceFiles, runSurveyAndPersist, selectFixtures, verifyFocusedResult } from './focused.mjs'
 
 const inventory = { rows: [
   { file: 'tests/elab/alpha.lean', candidates: [[2, 'theorem']] },
   { file: 'tests/elab/beta.lean', candidates: [] },
   { file: 'doc/examples/example.lean', candidates: [[8, 'example']] }
 ] }
+
+test('focused workspace stages every transitive local survey module', () => {
+  const staged = new Set(focusedWorkspaceFiles)
+  assert.equal(staged.size, focusedWorkspaceFiles.length, 'staging list has duplicate files')
+  const pending = ['survey.mjs']
+  const visited = new Set()
+  while (pending.length) {
+    const name = pending.pop()
+    if (visited.has(name)) continue
+    visited.add(name)
+    const source = readFileSync(new URL(`./${name}`, import.meta.url), 'utf8')
+    for (const match of source.matchAll(/from\s+['"]\.\/([^'"]+\.mjs)['"]/g)) {
+      const dependency = match[1]
+      assert.ok(staged.has(dependency), `focused workspace does not stage ${dependency}, imported by ${name}`)
+      pending.push(dependency)
+    }
+  }
+})
 
 test('focused timeout accepts only 1 through 300 minutes', () => {
   assert.equal(focusedTimeoutMs(75), 4_500_000)

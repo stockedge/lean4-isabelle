@@ -8,6 +8,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { verifyRecoveryEvidence } from './survey-recovery-report.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
+export const focusedWorkspaceFiles = [
+  'survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'survey-provenance.mjs',
+  'survey-manifest-recovery.mjs', 'survey-recovery-report.mjs', 'survey-large-arithmetic.mjs',
+  'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs',
+  'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'
+]
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
 const allowedNegativeFixtures = new Set([
   'tests/lake/tests/challenge-olean-issue/Solution.lean',
@@ -132,7 +138,7 @@ function writeFailure(root, message) {
 
 function makeWorkspace(inventory, upstream) {
   const workspace = mkdtempSync(join(tmpdir(), 'focused-survey-'))
-  for (const name of ['survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'survey-provenance.mjs', 'survey-manifest-recovery.mjs', 'survey-recovery-report.mjs', 'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs', 'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'])
+  for (const name of focusedWorkspaceFiles)
     copyFileSync(join(here, name), join(workspace, name))
   mkdirSync(join(workspace, 'build'), { recursive: true })
   writeFileSync(join(workspace, 'build', 'inventory.json'), JSON.stringify(inventory))
