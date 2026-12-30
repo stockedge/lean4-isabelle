@@ -51,6 +51,7 @@ partial def ty (e : Expr) : Except String String := do
   if e.isConstOf ``Int then return "int"
   if (timeOffset? e).isSome then return "int"
   if e.isConstOf ``Rat then return "rat"
+  if e.isConstOf ``Ordering then return "bridge_order"
   if e.isConstOf ``Bool then return "bool"
   if e.isAppOfArity ``List 1 || e.isAppOfArity ``Array 1 then return s!"({← ty e.appArg!} list)"
   if e.isAppOfArity ``Option 1 then return s!"({← ty e.appArg!} option)"
@@ -810,6 +811,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let marker := mkFVar ⟨.str (.num .anonymous i) op⟩
       let body := (b.instantiate1 marker).liftLooseBVars 0 1
       return s!"(\\<forall>{op}{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
+    if a.isAppOfArity ``Ord 1 then
+      let i := ctx.length
+      let (kind,_) ← domainGuard (fun v c => emit v c) a.appArg! s!"ordArg{i}" ctx
+      let tag := mkFVar ⟨.str (.num .anonymous i) "customOrd"⟩
+      let body := (b.instantiate1 tag).liftLooseBVars 0 1
+      return s!"(\\<forall>ord{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bridge_order). {← emit body (none :: ctx)})"
     if a.isAppOfArity ``LawfulBEq 2 then
       if let .fvar ⟨.str (.num .anonymous i) "customBEq"⟩ := a.appArg! then
         -- The law may follow premises that already mention the comparator.
@@ -1276,6 +1283,33 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           args[1]!.appArg!.isConstOf `Id.instMonad && args[5]!.isLambda then
         let x := s!"x{ctx.length}"
         return s!"(let {x} = {← emit args[4]! ctx} in {← emit args[5]!.bindingBody! (some x :: ctx)})"
+    if e.isConstOf ``Ordering.eq then return "BridgeEQ"
+    if e.isConstOf ``Ordering.lt then return "BridgeLT"
+    if e.isConstOf ``Ordering.gt then return "BridgeGT"
+    if e.isAppOfArity ``Std.ReflCmp 2 || e.isAppOfArity ``Std.LawfulEqCmp 2 then
+      let t := e.appFn!.appArg!
+      let (_,gx) ← domainGuard (fun v c => emit v c) t "lhs" ctx
+      let (_,gy) ← domainGuard (fun v c => emit v c) t "rhs" ctx
+      let op ← emit e.appArg! ctx
+      let guard := fun (g : Option String) (rest : String) =>
+        match g with
+        | none => rest
+        | some p => s!"{p} \\<longrightarrow> {rest}"
+      if fn == ``Std.ReflCmp then
+        return s!"(\\<forall>lhs. {guard gx (op ++ " lhs lhs = BridgeEQ")})"
+      let law := s!"(({op} lhs rhs = BridgeEQ) = (lhs = rhs))"
+      return s!"(\\<forall>lhs rhs. {guard gx (guard gy law)})"
+    if [``Ord.compare,``List.compareLex,``Array.compareLex,``Vector.compareLex].contains fn then
+      let args := e.getAppArgs
+      let n := if fn == ``Vector.compareLex then 3 else 2
+      if args.size >= n && args.size <= n+2 then
+        let cmp := args[n-1]!
+        let mut op ← if fn != ``Ord.compare then pure s!"(bridge_lex {← emit cmp ctx})"
+          else if cmp.isConstOf `instOrdNat && args[0]!.isConstOf ``Nat then pure "bridge_nat_cmp"
+          else if let .fvar ⟨.str (.num .anonymous i) "customOrd"⟩ := cmp then pure s!"ord{i}"
+          else throw "unsupported order dictionary"
+        for x in args.extract n args.size do op := s!"({op} {← emit x ctx})"
+        return op
     if e.isAppOf ``Ordering.casesOn && e.getAppNumArgs >= 5 then
       let a := e.getAppArgs
       let cmp := a[1]!.headBeta
@@ -4097,6 +4131,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "(bridge_tree_op" then "  by auto"
         else if prop.contains "::'key set" then
           "  by blast"
+        else if prop.contains "bridge_lex" then
+          "  by (intro allI impI; hypsubst; (erule bridge_lexD)+; auto simp: bridge_nat_cmp_def lists_eq_set split: if_splits; blast)"
         else if prop.contains "(rec_nat " && prop.contains " - Suc j" then
           "  proof -\n    have d: \"i < (n::nat) \\<Longrightarrow> n-i = Suc (n-Suc i)\" for i n by presburger\n    show ?thesis by (intro allI impI; (subst d, assumption)?; simp)\n  qed"
         else if counts then
@@ -4277,6 +4313,21 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
   by (metis mult_2 mod_add_eq)
 "#
     out := out.replace "lemma l0:" (doubling ++ "lemma l0:")
+  if ["bridge_order","BridgeEQ","BridgeLT","BridgeGT","bridge_lex","bridge_nat_cmp"].any (out.contains ·) then
+    let ordering := r#"datatype bridge_order = BridgeLT | BridgeEQ | BridgeGT
+definition bridge_nat_cmp :: "nat \<Rightarrow> nat \<Rightarrow> bridge_order" where
+  "bridge_nat_cmp x y = (if x < y then BridgeLT else if x = y then BridgeEQ else BridgeGT)"
+fun bridge_lex where
+  "bridge_lex c [] [] = BridgeEQ"
+| "bridge_lex c [] (_ # _) = BridgeLT"
+| "bridge_lex c (_ # _) [] = BridgeGT"
+| "bridge_lex c (x # xs) (y # ys) = (if c x y = BridgeEQ then bridge_lex c xs ys else c x y)"
+lemma bridge_lexD:
+  "bridge_lex c xs ys = BridgeEQ \<Longrightarrow>
+    (\<And>x y. x \<in> set xs \<Longrightarrow> y \<in> set ys \<Longrightarrow> c x y = BridgeEQ \<Longrightarrow> x = y) \<Longrightarrow> xs = ys"
+  by (induction xs arbitrary: ys) (case_tac ys; auto split: if_splits)+
+"#
+    out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
   if out.contains "(rec_list " && out.contains "(lists A" then
     let equations := r#"lemma bridge_rev_acc [simp]:
   "xs \<in> lists A \<Longrightarrow> ys \<in> lists A \<Longrightarrow>

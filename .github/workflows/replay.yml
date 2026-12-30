@@ -123,6 +123,24 @@ jobs:
           eq(r.mapping.map(m => m.split(" ")[1]).sort(), r.sources.filter(([line]) => line < 120 || line > 122).map(([,name]) => name).sort())
           JS
           diff -u sample/Survey2097.thy build/survey/Survey2097.thy
+      - name: Check comparison laws and nested lexicographic comparisons
+        run: |
+          check_comparison() {
+            node survey.mjs upstream "tests/elab/$1.lean"
+            node - "$1" "$2" "$3" <<'JS'
+          const result = JSON.parse(require("fs").readFileSync("build/survey/results.jsonl"))
+          const eq = require("assert").strictEqual
+          eq(result.file, "tests/elab/" + process.argv[2] + ".lean")
+          eq(result.status, "batch-checked")
+          eq(result.sources.length, Number(process.argv[3]))
+          eq(result.mapping.length, result.sources.length)
+          eq(result.rejected.length, 0)
+          eq(result.theory, process.argv[4])
+          JS
+            diff -u "sample/$3.thy" "build/survey/$3.thy"
+          }
+          check_comparison grind_lawful_eq_cmp 5 Survey1144
+          check_comparison grind_refl_cmp 2 Survey1287
       - name: Check type selection branches
         run: |
           mkdir -p build/typecases

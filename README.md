@@ -2,6 +2,8 @@
 
 Experimental proof replay. **Partial implementation.** A successful translation requires an Isabelle session build. The Lean upstream suite and the translation tests are separate.
 
+The comparison tests cover [five equality-law examples](sample/Survey1144.thy) and [two reflexivity examples](sample/Survey1287.thy). The HOL translation uses three comparison results and a recursive lexicographic comparator for lists, arrays and vectors. Only `Std.LawfulEqCmp` allows inferring equality from an equal comparison result. `Std.ReflCmp` requires only that a value compares equal to itself. Reproduce with `node survey.mjs upstream tests/elab/grind_lawful_eq_cmp.lean` and `node survey.mjs upstream tests/elab/grind_refl_cmp.lean`.
+
 The [well-founded recursion example](sample/Survey2097.thy) checks 30 of 33 declarations in `tests/elab/wfrec-nat.lean`. Both `WellFounded.Nat.fix` and `WellFounded.fix` can translate to HOL primitive recursion when the result type is constant and recursive calls use the immediate predecessor or list tail. The three examples on lines 120–122 contain `sorry` and remain rejected. Run `node survey.mjs upstream tests/elab/wfrec-nat.lean` to reproduce this partial result.
 
 The [literal match example](sample/Survey1590.thy) covers all 30 examples in `tests/elab/match_lit_issues.lean` on Lean 4.37.1. The translator distributes a proof-independent literal guard over the zero and successor cases of natural number recursion. Isabelle reproves the translated statements for Int, Char, Fin, UInt16 and BitVec. Run `node survey.mjs upstream tests/elab/match_lit_issues.lean` to reproduce this check.
