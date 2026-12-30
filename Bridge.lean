@@ -3812,7 +3812,7 @@ lemma bridge_bit_last_iff:
     if "x < 2^w" for x w :: nat
   using that by (simp only: bridge_bit_at bridge_pow_bit_top)
 lemma bridge_msb_bit:
-  "2*x \<ge> 2^w \<longleftrightarrow> bit x (w - Suc 0)" if "x < 2^w" for x w :: nat
+  "2*x \<ge> 2^w \<longleftrightarrow> bit x (w - 1)" if "x < 2^w" for x w :: nat
 proof (cases w)
   case 0
   then show ?thesis using that by simp
