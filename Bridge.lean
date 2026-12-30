@@ -3772,7 +3772,8 @@ proof (cases "2*u < m")
 next
   case False
   have pos: "0 < u" using False that by arith
-  have small: "m-u < m" using pos by simp
+  have mpos: "0 < m" using pos that by arith
+  have small: "m-u < m" using pos mpos by arith
   show ?thesis using False that small by (simp add: bridge_signed_abs_nat)
 qed
 lemma bridge_bit_at:
@@ -3810,7 +3811,7 @@ proof (cases "i < w")
   case True
   have inner: "w - Suc 0 - (w - Suc 0 - i) = i" using True by arith
   have bound: "w - Suc 0 - i < w" using True by arith
-  show ?thesis using True inner by simp
+  show ?thesis using True inner bound by simp
 next
   case False
   have wi: "w \<le> i" using False by arith
@@ -5050,12 +5051,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
-            "  by (((rule allI | rule impI)+; solves \<open>simp add: Let_def bridge_signed_abs_nat_mod\<close>) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; solves \\<open>simp add: Let_def bridge_signed_abs_nat bridge_signed_abs_nat_mod\\<close>) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" &&
               (prop.splitOn "mod 2 = (1::nat)").length >= 3 then
             "  by (((rule allI | rule impI)+; (simp only: One_nat_def)?; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" && prop.contains "2 ^" then
-            "  by (((rule allI | rule impI)+; solves \<open>simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit\<close>) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; solves \\<open>simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit\\<close>) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
