@@ -19,11 +19,11 @@ A local exact-harness run with a 60 second per-file limit matched three snapshot
 
 ## Reproduce
 
-From this repository, with the pinned upstream checkout at `../upstream` and the survey artifact at `../survey20/survey-1`:
+From this repository root, with the pinned upstream checkout at `../upstream` and the 20-shard survey artifact at `../survey20`:
 
 ```powershell
-$env:LEAN_EXE = 'C:\Users\issei\.elan\toolchains\leanprover--lean4---v4.37.1\bin\lean.exe'
-node server-interactive-audit.mjs ..\upstream ..\survey20\survey-1 .\server-interactive-audit.json 60000
+$env:LEAN_EXE = (elan which lean)
+node server-interactive-audit.mjs ..\upstream ..\survey20 .\server-interactive-audit.json 60000
 ```
 
 The command writes a report even when one fixture fails. It exits nonzero for a runner timeout/error, nonzero runner exit, snapshot mismatch, or when the prior survey does not show all four resource errors. Increase the final timeout argument for a slower host; a timeout is recorded as an error and never as a snapshot match. The report contains captured output and each fixture's prior survey status, missing source lines, and proof credit (always zero).
