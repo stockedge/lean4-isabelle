@@ -311,9 +311,13 @@ private partial def reducePredTrans (fuel : Nat) (e : Expr) : MetaM Expr := do
       for i in [:args.size] do
         if let some info := finfo.paramInfo[i]? then
           if info.isExplicit then
-            args := args.set! i (← reducePredTrans fuel args[i]!)
+            let arg := args[i]!
+            unless (← Meta.isProof arg) do
+              args := args.set! i (← reducePredTrans fuel arg)
         else
-          args := args.set! i (← reducePredTrans fuel args[i]!)
+          let arg := args[i]!
+          unless (← Meta.isProof arg) do
+            args := args.set! i (← reducePredTrans fuel arg)
     return mkAppN f args
   | .lam .. => Meta.lambdaTelescope e fun xs body => do
     Meta.mkLambdaFVars xs (← reducePredTrans fuel body)
