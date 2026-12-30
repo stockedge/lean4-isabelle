@@ -5113,8 +5113,13 @@ lemma bridge_bit_or_div_power2:
   if out.contains " AND " then
     let natMask := r#"lemma bridge_nat_and_mask_slice:
   "(x AND ((2::nat)^m - 1) * 2^n) = (x div 2^n mod 2^m) * 2^n" for x m n :: nat
-  by (simp add: slice_eq_mask push_bit_mask_eq
-      flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
+proof -
+  have slice: "push_bit n (take_bit m (drop_bit n x)) = x AND push_bit n (mask m)"
+    by (simp add: slice_eq_mask push_bit_mask_eq ac_simps)
+  show ?thesis
+    using slice
+    by (simp only: flip: push_bit_eq_mult mask_eq_exp_minus_1 take_bit_eq_mod drop_bit_eq_div)
+qed
 method_setup bridge_nat_mask = \<open>
   Scan.succeed (fn ctxt =>
     SIMPLE_METHOD' (fn i => fn st =>
