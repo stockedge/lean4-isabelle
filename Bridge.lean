@@ -4754,12 +4754,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by (auto)"
         else if prop.contains "else f z = undefined" && prop.contains "None" then
           "  by ((auto split: if_splits; fail) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
-        else if prop.contains "else f z = undefined" && prop.contains "::nat" &&
-            prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
-            prop.contains "\\<longrightarrow>" then
-          -- Resolve guarded predicate membership before instantiating the
-          -- bounded-natural witness from the pointwise implication premise.
-          "  by (simp only: mem_Collect_eq if_bool_eq_conj; fastforce)"
         else if prop.contains "else f z = undefined" then
           if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
@@ -4773,14 +4767,21 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             let fallback := if goal.contains ") = (x" then
                 "(rule arg_cong; linarith; fail) | " ++ fallback
               else fallback
-            (focusedArith? prop).getD ("  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))")
-          else "  by (simp only: mem_Collect_eq if_bool_eq_conj; fastforce)"
+            let oldTac := (focusedArith? prop).getD ("  by ((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))")
+            if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
+                prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
+                prop.contains "\\<longrightarrow>" then
+              -- Simplify guarded memberships, then try the pointwise witness
+              -- argument before retaining the existing arithmetic proof.
+              "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldTac.drop 5 ++ "))"
+            else oldTac
+          else "  by ((simp only: mem_Collect_eq if_bool_eq_conj; blast) | (simp only: mem_Collect_eq if_bool_eq_conj; fastforce))"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
-            !prop.contains " mod " && !prop.contains " div " then
-          -- Fastforce instantiates bounded universal premises to construct
-          -- existential witnesses, and closes the pointwise predicate cases.
-          "  by fastforce"
+            prop.contains " + (1::nat)" && prop.contains "\\<or> False" then
+          -- The bounded successor witness and bottom disjunct are the
+          -- pointwise join/bottom shape; retain the general arithmetic proof.
+          "  by (fastforce | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
