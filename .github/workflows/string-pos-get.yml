@@ -85,4 +85,3 @@ jobs:
             build/string-pos-get/bridge.log
             build/string-pos-get/Replay.thy
           if-no-files-found: warn
-
