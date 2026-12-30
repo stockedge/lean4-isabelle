@@ -40,17 +40,64 @@ export function rewriteSurveyExamples(source, candidates) {
   return lines.join('\n')
 }
 
+export function guardedDiagnosticCases(source, candidates) {
+  const lines = source.split(/\r?\n/)
+  const selected = candidates.filter(([, kind]) => kind === 'example')
+  const cases = []
+  for (const [line] of selected) {
+    const current = lines[line - 1] || ''
+    const previous = lines[line - 2] || ''
+    const guardedBy = /#guard_msgs\b.*\bin\b/.test(current) ? line :
+      /#guard_msgs\b.*\bin\s*$/.test(previous) ? line - 1 : undefined
+    if (guardedBy === undefined || !/\bexample\b/.test(current)) continue
+    let end = guardedBy - 2
+    while (end >= 0 && lines[end].trim() === '') end--
+    if (end < 0 || lines[end].trim() !== '-/') continue
+    let start = end - 1
+    while (start >= 0 && lines[start].trim() !== '/--') start--
+    if (start < 0) continue
+    const expectedError = lines.slice(start + 1, end).map(text => text.match(/^\s*error:\s*(.+)$/)?.[1]).find(Boolean)
+    if (!expectedError) continue
+    cases.push({ line, kind: 'example', guardedBy, expectedError })
+  }
+  return cases
+}
+
 export function separateGeneratedExtIff(sources, sourceText = '') {
   const generated = []
   const generatedKeys = new Set()
   const sourceLines = sourceText.split(/\r?\n/)
   for (const source of sources) {
-    if (!source.name.endsWith('.ext_iff')) continue
-    const parent = `${source.name.slice(0, -'.ext_iff'.length)}.ext`
+    if (!source.name.endsWith('_iff')) continue
+    const parent = source.name.slice(0, -'_iff'.length)
     if (!sources.some(candidate => candidate.line === source.line && candidate.name === parent)) continue
-    if (!sourceLines[source.line - 1]?.includes('@[ext]')) continue
+    const declaration = extDeclarationAt(sourceLines, source.line)
+    if (declaration !== parent) continue
     generated.push({ ...source, reason: 'same-line-ext-attribute-companion', derivedFrom: parent })
     generatedKeys.add(`${source.line}\0${source.name}`)
   }
   return { sources: sources.filter(source => !generatedKeys.has(`${source.line}\0${source.name}`)), generated }
+}
+
+function extDeclarationAt(lines, line) {
+  const sourceLine = lines[line - 1] || ''
+  const attribute = sourceLine.match(/^\s*@\[ext([^\]]*)\]\s*(?:(?:public|private|protected|noncomputable|unsafe)\s+)*(theorem|lemma|structure|class)\s+([\p{L}_][\p{L}\p{N}_'.]*)/u)
+  if (!attribute || !/^\s*(?:high\s*)?(?:\(iff\s*:=\s*true\))?\s*$/.test(attribute[1])) return undefined
+  const [, , kind, shortName] = attribute
+  const namespace = []
+  for (const prior of lines.slice(0, line - 1)) {
+    const start = prior.match(/^\s*namespace\s+([\p{L}_][\p{L}\p{N}_'.]*)\s*(?:--.*)?$/u)
+    if (start) { namespace.push(start[1]); continue }
+    const end = prior.match(/^\s*end(?:\s+([\p{L}_][\p{L}\p{N}_'.]*))?\s*(?:--.*)?$/u)
+    if (end) {
+      if (!end[1]) namespace.pop()
+      else {
+        const index = namespace.lastIndexOf(end[1])
+        if (index >= 0) namespace.splice(index)
+      }
+    }
+  }
+  const fullName = shortName.startsWith('_root_.') ? shortName.slice('_root_.'.length) :
+    [...namespace, shortName].filter(Boolean).join('.')
+  return kind === 'structure' || kind === 'class' ? `${fullName}.ext` : fullName
 }

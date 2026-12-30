@@ -7,8 +7,9 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
+import {exitPosition} from './parser-inventory.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
-  surveyMapDeclarationName} from './survey-provenance.mjs'
+  guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
@@ -34,7 +35,7 @@ writeFileSync(resultPath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
-  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
+  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
 }
 const shardCount=Number(process.env.SHARD_COUNT ?? 4)
 const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
@@ -59,7 +60,11 @@ for (const [i,r] of candidates.entries()){
   if(process.argv[3] && !r.file.includes(process.argv[3])) continue
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)
+  const exit=exitPosition(raw)
+  r.unreachable=exit?r.candidates.filter(([line])=>line>exit.line)
+    .map(([line,kind])=>({line,kind,reason:'after-#exit',exitLine:exit.line})):[]
   if (r.file.startsWith('tests/elab_fail/')) {report(r,'negative-suite');continue}
+  r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
   if (usesVerifLakeProject(r.file) && verifBuildFailure) {
     r.rejected=[]; r.programs=[]; r.sources=[]; r.unmapped=[]
     r.missing=r.candidates.map(([line])=>line)
@@ -133,6 +138,11 @@ for (const [i,r] of candidates.entries()){
   if(blocks.length!==map.length || blocks.some((b,j)=>
     b.match(/^lemma (l\d+):/)?.[1]!==map[j].match(/^(l\d+) /)?.[1]))
     throw Error('inconsistent theory mapping: '+r.file)
+  if(map.length===0){
+    const status=r.programs.length===r.sources.length?'program-only':'unsupported'
+    report(r,status,{generatedProofsRemoved:separatedTheory.removed.length})
+    continue
+  }
   const parts=[]
   // Separate large guarded-list suites into one theory per lemma. Isabelle
   // can still build twenty together, and successful siblings are rechecked

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff, surveyMapDeclarationName } from './survey-provenance.mjs'
+import { guardedDiagnosticCases, removeGeneratedSurveyLemmas, rewriteSurveyExamples,
+  separateGeneratedExtIff, surveyMapDeclarationName } from './survey-provenance.mjs'
 
 test('rewrites noncomputable, partial, visibility, and wrapped examples without dropping modifiers', () => {
   const source = [
@@ -23,6 +24,18 @@ test('rejects a selected example line when the command cannot be found', () => {
     /cannot rewrite parser example at line 1/)
 })
 
+test('keeps guarded expected-error examples as diagnostic cases instead of proof candidates', () => {
+  const source = '/--\nerror: Unknown constant `MyBool.true`\n-/\n#guard_msgs in\nexample := MyBool.true\n'
+  const line = source.split('\n').length - 1
+  assert.deepEqual(guardedDiagnosticCases(source, [[line, 'example']]), [{ line, kind: 'example',
+    guardedBy: line - 1, expectedError: 'Unknown constant `MyBool.true`' }])
+  assert.deepEqual(guardedDiagnosticCases('example : True := True.intro\n', [[1, 'example']]), [])
+  const mixed = '/--\nerror: Invalid field `every`\n-/\n#guard_msgs in\nexample := x.every\n#guard_msgs in example := x.all\n'
+  assert.deepEqual(guardedDiagnosticCases(mixed, [[5, 'example'], [6, 'example']]), [
+    { line: 5, kind: 'example', guardedBy: 4, expectedError: 'Invalid field `every`' }
+  ])
+})
+
 test('records only same-line ext_iff declarations as generated attribute companions', () => {
   const sources = [
     { line: 45, name: 'Eval.PartialMap.ext' },
@@ -30,12 +43,37 @@ test('records only same-line ext_iff declarations as generated attribute compani
     { line: 46, name: 'Eval.PartialMap.user_ext_iff' },
     { line: 47, name: 'Eval.PartialMap.ext_iff' }
   ]
-  const sourceText = `${'\n'.repeat(44)}@[ext] theorem PartialMap.ext : True := True.intro\n`
+  const sourceText = `namespace Eval\n${'\n'.repeat(43)}@[ext] theorem PartialMap.ext : True := True.intro\n`
   const result = separateGeneratedExtIff(sources, sourceText)
   assert.deepEqual(result.sources, [sources[0], sources[2], sources[3]])
   assert.deepEqual(result.generated, [{ ...sources[1], reason: 'same-line-ext-attribute-companion',
     derivedFrom: 'Eval.PartialMap.ext' }])
   assert.deepEqual(separateGeneratedExtIff(sources).generated, [])
+})
+
+test('matches full ext declaration names, supports high and structure forms, and keeps iff false', () => {
+  const sources = [
+    { line: 2, name: 'Fin.zero_ext' }, { line: 2, name: 'Fin.zero_ext_iff' },
+    { line: 5, name: 'Eval.PartialMap.ext' }, { line: 5, name: 'Eval.PartialMap.ext_iff' },
+    { line: 7, name: 'MyUnit.ext2' }, { line: 7, name: 'MyUnit.ext2_iff' },
+    { line: 8, name: 'MyUnit.ext3' }, { line: 8, name: 'MyUnit.ext3_iff' },
+    { line: 9, name: 'MyStruct.ext' }, { line: 9, name: 'MyStruct.ext_iff' }
+  ]
+  const source = [
+    'namespace Fin',
+    '@[ext high] theorem zero_ext (a b : Fin 0) : True := True.intro',
+    'end Fin',
+    'namespace Eval',
+    '@[ext] theorem PartialMap.ext : True := True.intro',
+    'end Eval',
+    '@[ext high] theorem MyUnit.ext2 : True := True.intro',
+    '@[ext (iff := false)] theorem MyUnit.ext3 : True := True.intro',
+    '@[ext] structure MyStruct where'
+  ].join('\n')
+  const result = separateGeneratedExtIff(sources, source)
+  assert.deepEqual(result.generated.map(({ name }) => name),
+    ['Fin.zero_ext_iff', 'Eval.PartialMap.ext_iff', 'MyUnit.ext2_iff', 'MyStruct.ext_iff'])
+  assert.ok(result.sources.some(row => row.name === 'MyUnit.ext3_iff'))
 })
 
 test('parses the theorem name separately from its oracle list in map output', () => {
