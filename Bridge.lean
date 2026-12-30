@@ -4651,6 +4651,7 @@ proof -
     from step.IH[OF w(3)] show ?case using w bridge_rtc_end[OF step.prems] by (blast intro: bridge_rtc.step)
   qed
 qed
+
 "#
 
 private def completeLatticeRangeBoundLemma : String := r#"lemma bridge_complete_lattice_range_bound:
@@ -4711,29 +4712,30 @@ qed
 
 private def completeLatticeSupImageLemmas : String := r#"lemma bridge_Sup_bool:
   fixes p :: "'i \<Rightarrow> bool"
-  shows "Sup (range (\<lambda>i. if p i then top else bot)) =
-    (if \<exists>i. p i then top else bot)"
+  shows "Sup (range (\<lambda>i. if p i then (top::'a::complete_lattice) else (bot::'a))) =
+    (if \<exists>i. p i then (top::'a) else (bot::'a))"
 proof (cases "\<exists>i. p i")
   case True
   then obtain i where pi: "p i" by blast
-  have top_mem: "top \<in> range (\<lambda>i. if p i then top else bot)"
+  have top_mem: "(top::'a::complete_lattice) \<in>
+      range (\<lambda>i. if p i then (top::'a) else (bot::'a))"
     using pi by (auto intro: rangeI)
-  have top_le: "top \<le> Sup (range (\<lambda>i. if p i then top else bot))"
+  have top_le: "(top::'a) \<le> Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a)))"
     by (rule Sup_upper[OF top_mem])
-  have "Sup (range (\<lambda>i. if p i then top else bot)) = top"
+  have "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) = (top::'a)"
   proof (rule order.antisym)
-    show "Sup (range (\<lambda>i. if p i then top else bot)) \<le> top" by simp
-    show "top \<le> Sup (range (\<lambda>i. if p i then top else bot))" using top_le .
+    show "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) \<le> (top::'a)" by simp
+    show "(top::'a) \<le> Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a)))" using top_le .
   qed
   then show ?thesis using True by simp
 next
   case False
-  have sup_le: "Sup (range (\<lambda>i. if p i then top else bot)) \<le> bot"
+  have sup_le: "Sup (range (\<lambda>i. if p i then (top::'a::complete_lattice) else (bot::'a))) \<le> (bot::'a)"
     by (rule Sup_least) (use False in auto)
-  have "Sup (range (\<lambda>i. if p i then top else bot)) = bot"
+  have "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) = (bot::'a)"
   proof (rule order.antisym)
-    show "Sup (range (\<lambda>i. if p i then top else bot)) \<le> bot" using sup_le .
-    show "bot \<le> Sup (range (\<lambda>i. if p i then top else bot))" by simp
+    show "Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a))) \<le> (bot::'a)" using sup_le .
+    show "(bot::'a) \<le> Sup (range (\<lambda>i. if p i then (top::'a) else (bot::'a)))" by simp
   qed
   then show ?thesis using False by simp
 qed
@@ -4758,6 +4760,36 @@ proof (rule order.antisym)
       by (rule Sup_upper)
     then show ?thesis by simp
   qed
+qed
+
+lemma bridge_Sup_singleton_rev:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (if k = i then top else bot) (f i))) = f k"
+proof -
+  have eq: "(\<lambda>i. inf (if k = i then top else bot) (f i)) =
+      (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    by (rule ext) (auto split: if_splits)
+  show ?thesis by (simp only: eq bridge_Sup_singleton)
+qed
+
+lemma bridge_Sup_singleton_right:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (f i) (if i = k then top else bot))) = f k"
+proof -
+  have eq: "(\<lambda>i. inf (f i) (if i = k then top else bot)) =
+      (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    by (rule ext) (simp add: inf_commute)
+  show ?thesis by (simp only: eq bridge_Sup_singleton)
+qed
+
+lemma bridge_Sup_singleton_rev_right:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (f i) (if k = i then top else bot))) = f k"
+proof -
+  have eq: "(\<lambda>i. inf (f i) (if k = i then top else bot)) =
+      (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    by (rule ext) (auto split: if_splits)
+  show ?thesis by (simp only: eq bridge_Sup_singleton)
 qed
 "#
 
@@ -5134,7 +5166,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((rule allI | rule impI)+; auto intro: bridge_himp_top simp: ac_simps)"
         else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
             prop.contains "then (top::" && prop.contains "else (bot::" then
-          "  by ((intro allI impI; simp add: bridge_Sup_bool bridge_Sup_singleton ac_simps; fail) | " ++
+          "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_singleton " ++
+            "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
+            "simp add: ac_simps; fail) | " ++
             "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
