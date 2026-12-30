@@ -5536,10 +5536,13 @@ private structure RecoveryCommandSnapshot where
   bodies : Array RecoveryBody
 
 private def recoverySpan? (fileMap : FileMap) (stx : Syntax) : Option RecoverySourceSpan := do
-  let start := fileMap.toPosition (← stx.getPos?)
-  let stop := fileMap.toPosition (← stx.getTailPos?)
-  pure { startLine := start.line, startColumn := start.column,
-    endLine := stop.line, endColumn := stop.column }
+  match stx.getPos?, stx.getTailPos? with
+  | some startPos, some stopPos =>
+    let start := fileMap.toPosition startPos
+    let stop := fileMap.toPosition stopPos
+    some { startLine := start.line, startColumn := start.column,
+      endLine := stop.line, endColumn := stop.column }
+  | _, _ => none
 
 private def sourcePositionLE (left right : Nat × Nat) : Bool :=
   left.1 < right.1 || (left.1 == right.1 && left.2 <= right.2)
@@ -5590,14 +5593,14 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Arr
             if decl.isProof && Bridge.anonymousExampleName decl.declName then
               match recoverySpan? context.fileMap decl.headerRef, recoverySpan? context.fileMap info.stx with
               | some header, some valueSpan =>
-                (rows.1.push { line := header.startLine, info := decl, env := context.env, valueSpan }, rows.2)
+                ((rows.1.push ({ line := header.startLine, info := decl, env := context.env, valueSpan } : RecoveryDeclaration)), rows.2)
               | _, _ => rows
             else rows
           else if let some body := custom.value.get? Elab.Term.BodyInfo then
             match body.value?, recoverySpan? context.fileMap info.stx with
             | some value, some bodySpan =>
               let value := (instantiateMVarsCore context.mctx value).1
-              (rows.1, rows.2.push { value, span := bodySpan })
+              (rows.1, rows.2.push ({ value, span := bodySpan } : RecoveryBody))
             | _, _ => rows
           else rows
         | _ => rows
@@ -5681,24 +5684,25 @@ unsafe def main (args : List String) : IO Unit := do
   else do
     let some env ← Elab.runFrontend source opts file `ReplayInput
       | throw (IO.userError "Lean rejected input")
-    pure (some env, #[])
+    pure (some env, (#[] : Array RecoveredExample))
   if recovery && env?.isNone then return
   let some env := env? | throw (IO.userError "Lean rejected input header")
-  let (result,_) ← (do
-    let mut recoveredMappings := #[]
-    for recovered in recoveredExamples do
+  let mut addExamples : Array RecoveredExample := #[]
+  for recovered in recoveredExamples do
+    let name := Name.str `SurveyRecoveredExample (toString recovered.line)
+    if (env.find? name).isSome then
+      IO.println s!"EXAMPLE-REJECT {recovered.line} synthetic-name-collision"
+    else addExamples := addExamples.push recovered
+  let core : CoreM String := do
+    let mut recoveredMappings : Array (Name × Nat) := #[]
+    for recovered in addExamples do
       let name := Name.str `SurveyRecoveredExample (toString recovered.line)
-      let current ← getEnv
-      if (current.find? name).isSome then
-        IO.println s!"EXAMPLE-REJECT {recovered.line} synthetic-name-collision"
-      else
-        try
-          let theoremVal : TheoremVal := {
-            name, levelParams := recovered.levelParams, type := recovered.type, value := recovered.value
-          }
-          addDecl (.thmDecl theoremVal)
-          recoveredMappings := recoveredMappings.push (name, recovered.line)
-        catch _ => IO.println s!"EXAMPLE-REJECT {recovered.line} synthetic-declaration-rejected"
+      let theoremVal : TheoremVal := {
+        name, levelParams := recovered.levelParams, type := recovered.type, value := recovered.value
+      }
+      addDecl (.thmDecl theoremVal)
+      recoveredMappings := recoveredMappings.push (name, recovered.line)
     let env ← getEnv
-    Bridge.render env survey wanted recoveredMappings).toIO {fileName := file, fileMap := default} {env}
+    Bridge.render env survey wanted recoveredMappings
+  let (result,_) ← core.toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result
