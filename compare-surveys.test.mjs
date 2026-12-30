@@ -211,8 +211,14 @@ test('all-post-#exit files remain explicit and receive no proof credit', t => {
   const leaked = compareSurveyRuns(run, run, { allowTestInventory: true })
   assert.equal(leaked.left.counts.error || 0, 0, JSON.stringify(leaked.left.issues))
   assert.equal(leaked.left.counts['not-proved'], 1)
-  record.status = 'unreachable-after-exit'
+  record.status = 'unreachable-batch-unconfirmed'
   record.sources = []
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(run, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'unreachable-batch-unconfirmed': 1 }))
+  const unconfirmed = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(unconfirmed.left.counts.error || 0, 0, JSON.stringify(unconfirmed.left.issues))
+  assert.equal(unconfirmed.left.counts['not-proved'], 1)
+  record.status = 'unreachable-after-exit'
   record.unreachable.pop()
   writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
   const forged = compareSurveyRuns(run, run, { allowTestInventory: true })
