@@ -4862,7 +4862,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by (intro allI impI; simp add: bridge_bit_and_div_power2 bridge_bit_or_div_power2)"
         else if prop.contains "::nat" && (prop.contains " OR " || prop.contains " XOR ") then
           "  by ((intro allI impI; simp only: int_int_eq; ((rule conjI; (rule bit_eqI; simp add: bit_simps)) | (rule bit_eqI; simp add: bit_simps)); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
-        else if prop.contains "::nat" && prop.contains " AND " then
+        else if prop.contains "::nat" && prop.contains " AND " &&
+            prop.contains " div " && prop.contains " mod " then
           "  by ((intro allI impI; bridge_nat_mask; (simp add: ac_simps | presburger); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains " ^ " && prop.contains " * " && info.type.isForall && intPolynomialEq info.type then
           "  by (intro allI; bridge_poly)"
@@ -5112,20 +5113,15 @@ lemma bridge_bit_or_div_power2:
   by (rule bit_eqI; simp add: bit_or_iff bridge_bit_div_power2)
 "#
     out := out.replace "lemma l0:" (bitwiseShift ++ "lemma l0:")
-  if out.contains " AND " then
+  if out.contains " AND " && out.contains " div " && out.contains " mod " then
     let natMask := r#"lemma bridge_nat_and_mask_slice:
   "(x AND ((2::nat)^m - 1) * 2^n) = (x div 2^n mod 2^m) * 2^n" for x m n :: nat
-proof -
-  have slice: "push_bit n (take_bit m (drop_bit n x)) = x AND push_bit n (mask m)"
-    by (simp add: slice_eq_mask push_bit_mask_eq ac_simps)
-  show ?thesis
-    using slice
-    by (simp only: flip: push_bit_eq_mult mask_eq_exp_minus_1 take_bit_eq_mod drop_bit_eq_div)
-qed
+  by (rule bit_eqI; simp add: bit_simps
+      flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
 method_setup bridge_nat_mask = \<open>
   Scan.succeed (fn ctxt =>
     SIMPLE_METHOD' (fn i => fn st =>
-      let
+      if i > Thm.nprems_of st then all_tac st else let
         fun factor value =
           if value <= 0 then NONE
           else
