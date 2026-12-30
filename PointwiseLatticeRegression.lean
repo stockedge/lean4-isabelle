@@ -21,16 +21,18 @@ elab "#assert_lattice_rewrite " target:ident op:ident arity:num : command => do
   let some application := value.find? fun expression =>
       expression.isApp && expression.getAppFn.isConstOf op.getId && expression.getAppNumArgs == arity.getNat
     | throwError "expected an overapplied `{op.getId}` with {arity.getNat} arguments"
-  let some lowered := Bridge.PointwiseLattice.lower? application
+  let some _ := Bridge.PointwiseLattice.lower? application
     | throwError "lattice helper did not lower the overapplied operator"
-  let preservesType ← liftTermElabM do
-    let originalType ← inferType application
-    let loweredType ← inferType lowered
-    isDefEq originalType loweredType
-  unless preservesType do throwError "lowered expression changed type"
   let rewritten := value.replace fun expression => Bridge.PointwiseLattice.lower? expression
   if rewritten == value then throwError "lattice helper did not rewrite `{target.getId}`"
-  let rewrittenType ← liftTermElabM do inferType rewritten
+  let (preservesType, equivalent, rewrittenType) ← liftTermElabM do
+    let originalType ← inferType value
+    let rewrittenType ← inferType rewritten
+    let preservesType ← isDefEq originalType rewrittenType
+    let equivalent ← isDefEq value rewritten
+    pure (preservesType, equivalent, rewrittenType)
+  unless preservesType do throwError "rewritten definition changed type"
+  unless equivalent do throwError "rewritten definition is not definitionally equivalent"
   logInfo m!"rewrote `{target.getId}` with type {rewrittenType}"
 
 #assert_lattice_rewrite regressionMeet Lean.Order.meet 5
