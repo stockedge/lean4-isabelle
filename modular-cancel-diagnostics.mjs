@@ -35,8 +35,9 @@ for (const [name, theory] of stages) {
 
   const started = Date.now()
   console.log(`Starting modular-cancel stage ${name} (timeout ${timeoutMs}ms)`)
-  const result = spawnSync('isabelle', ['build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-D', directory], {
-    encoding: 'utf8', timeout: timeoutMs, maxBuffer: 4_000_000
+  const result = spawnSync('timeout', ['--signal=TERM', '--kill-after=5s', `${timeoutMs / 1000}s`,
+    'isabelle', 'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-D', directory], {
+    encoding: 'utf8', timeout: timeoutMs + 10_000, maxBuffer: 4_000_000
   })
   const elapsed = Date.now() - started
   if (result.stdout) process.stdout.write(result.stdout)
@@ -48,7 +49,7 @@ for (const [name, theory] of stages) {
     })
     if (log.stdout) process.stdout.write(log.stdout)
     if (log.stderr) process.stderr.write(log.stderr)
-    const detail = result.error ? result.error.message : `exit status ${result.status}`
+    const detail = result.error ? result.error.message : result.status === 124 ? `timeout after ${timeoutMs}ms` : `exit status ${result.status}`
     failures.push(`${name}: ${detail} after ${elapsed}ms`)
     console.error(`modular-cancel stage ${failures.at(-1)}`)
     continue
