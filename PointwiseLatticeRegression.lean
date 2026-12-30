@@ -23,22 +23,38 @@ def expectedBot (_s _t : Nat) : Prop := False
 theorem regressionMeet_correct : regressionMeet = expectedMeet := by
   funext P Q s
   apply propext
-  simp [regressionMeet, expectedMeet]
+  constructor
+  · intro h
+    simpa [regressionMeet, expectedMeet] using h
+  · intro h
+    simpa [regressionMeet, expectedMeet] using h
 
 theorem regressionJoin_correct : regressionJoin = expectedJoin := by
   funext P Q s t
   apply propext
-  simp [regressionJoin, expectedJoin]
+  constructor
+  · intro h
+    simpa [regressionJoin, expectedJoin] using h
+  · intro h
+    simpa [regressionJoin, expectedJoin] using h
 
 theorem regressionISup_correct : regressionISup = expectedISup := by
   funext P s t
   apply propext
-  simp [regressionISup, expectedISup]
+  constructor
+  · intro h
+    simpa [regressionISup, expectedISup] using h
+  · intro h
+    simpa [regressionISup, expectedISup] using h
 
 theorem regressionBot_correct : regressionBot = expectedBot := by
   funext s t
   apply propext
-  simp [regressionBot, expectedBot]
+  constructor
+  · intro h
+    simpa [regressionBot, expectedBot] using h
+  · intro h
+    simpa [regressionBot, expectedBot] using h
 
 open Lean Elab Command Meta in
 elab "#assert_lattice_rewrite " target:ident expected:ident op:ident arity:num : command => do
