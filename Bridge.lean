@@ -5568,6 +5568,16 @@ private partial def dependsOnSorryFrom (env : Environment) (seen : Std.HashSet N
 private def dependsOnSorry (env : Environment) (exprs : Array Expr) : Bool :=
   exprs.any Expr.hasSorry || dependsOnSorryFrom env {} (exprs.toList.flatMap fun expr => expr.getUsedConstants.toList)
 
+private def checkedExampleValue? (env : Environment) (name : Name) : Option (Expr × Expr × List Name) := do
+  let some (.defnInfo exampleDef) := env.find? name | none
+  guard (!exampleDef.value.hasSorry && !exampleDef.value.hasMVar && !exampleDef.value.hasFVar)
+  guard (!dependsOnSorry env #[exampleDef.value, exampleDef.type])
+  let sort ← (Kernel.check env {} exampleDef.type).toOption
+  guard ((Kernel.isDefEq env {} sort (mkSort .zero)).toOption == some true)
+  let inferred ← (Kernel.check env {} exampleDef.value).toOption
+  guard ((Kernel.isDefEq env {} inferred exampleDef.type).toOption == some true)
+  pure (exampleDef.type, exampleDef.value, exampleDef.levelParams)
+
 private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Array Nat) : IO (Array RecoveredExample) := do
   let commandSnapshots? := Language.Lean.foldCmdSnaps? snap (#[] : Array RecoveryCommandSnapshot) fun snapshots command =>
     match command.elabSnap.infoTreeSnap.get.infoTree? with
@@ -5605,21 +5615,10 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Arr
     if body.value.hasSorry || body.value.hasMVar then
       IO.println s!"EXAMPLE-REJECT {line} body-not-closed-or-sorry"
       continue
-    match decl.env.find? decl.info.declName with
-    | some (.thmInfo theoremInfo) =>
-      if theoremInfo.value.hasSorry || theoremInfo.value.hasMVar || theoremInfo.value.hasFVar ||
-          dependsOnSorry decl.env #[theoremInfo.value, theoremInfo.type] then
-        IO.println s!"EXAMPLE-REJECT {line} declaration-not-closed-or-sorry"
-        continue
-      match Kernel.check decl.env {} theoremInfo.value with
-      | .error _ =>
-        IO.println s!"EXAMPLE-REJECT {line} kernel-check-failed"
-      | .ok inferred =>
-        match Kernel.isDefEq decl.env {} inferred theoremInfo.type with
-        | .ok true =>
-          recovered := recovered.push { line, type := theoremInfo.type, value := theoremInfo.value, levelParams := theoremInfo.levelParams }
-        | _ => IO.println s!"EXAMPLE-REJECT {line} target-type-mismatch"
-    | _ => IO.println s!"EXAMPLE-REJECT {line} declaration-not-theorem"
+    match checkedExampleValue? decl.env decl.info.declName with
+    | some (type, value, levelParams) =>
+      recovered := recovered.push { line, type, value, levelParams }
+    | none => IO.println s!"EXAMPLE-REJECT {line} declaration-kernel-check-failed-or-not-proposition"
   pure recovered
 
 private def runFrontendForRecovery (input : String) (opts : Options) (fileName : String) (wanted : Array Nat) : IO (Option Environment × Bool × Array RecoveredExample) := do

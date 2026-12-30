@@ -55,11 +55,12 @@ unsafe def main (_ : List String) : IO Unit := do
             if decl.isProof && decl.declName.toString.endsWith "_example" then
               let line := info.stx.getPos?.map fun pos => (context.fileMap.toPosition pos).line
               match line, context.env.find? decl.declName with
-              | some line, some (.thmInfo theoremInfo) =>
+              | some line, some (.defnInfo exampleDef) =>
                 rows.push <| Json.mkObj [
                   ("line", toJson line), ("name", toJson decl.declName.toString),
-                  ("type", toJson (reprStr theoremInfo.type)), ("hasSorry", toJson theoremInfo.value.hasSorry),
-                  ("hasMVar", toJson theoremInfo.value.hasMVar), ("hasFVar", toJson theoremInfo.value.hasFVar)
+                  ("kind", toJson "definition"),
+                  ("type", toJson (reprStr exampleDef.type)), ("hasSorry", toJson exampleDef.value.hasSorry),
+                  ("hasMVar", toJson exampleDef.value.hasMVar), ("hasFVar", toJson exampleDef.value.hasFVar)
                 ]
               | _, _ => rows
             else rows
