@@ -210,7 +210,7 @@ jobs:
           rc=0
           node survey.mjs upstream /grind_cutsat_cooper.lean || rc=$?
           test "$rc" = 1
-          node -e "const fs=require('fs'),a=require('assert/strict'),r=JSON.parse(fs.readFileSync('build/survey/results.jsonl','utf8'));a.equal(r.file,'tests/elab/grind_cutsat_cooper.lean');a.equal(r.sources.length,8);a.equal(r.status,'partial-checked');a.deepEqual(r.rejected,['REJECT axiom _private.ReplayInput.0.SurveyExample3 forbidden axiom sorryAx']);for(const [i,n] of [[4,'ex₃'],[5,'ex₄'],[6,'ex₅']])a.ok(r.mapping.some(x=>x.startsWith('l'+i+' _private.ReplayInput.0.'+n+' ')))"
+          node -e "const fs=require('fs'),a=require('assert/strict'),r=JSON.parse(fs.readFileSync('build/survey/results.jsonl','utf8'));a.equal(r.file,'tests/elab/grind_cutsat_cooper.lean');a.equal(r.sources.length,8);a.equal(r.status,'partial-checked');a.equal(r.mapping.length,3);a.equal(r.parts.filter(p=>p.status==='batch-checked').flatMap(p=>p.map).length,3);a.equal(r.parts.filter(p=>p.status==='batch-unconfirmed').flatMap(p=>p.map).length,4);a.deepEqual(r.rejected,['REJECT axiom _private.ReplayInput.0.SurveyExample3 forbidden axiom sorryAx']);for(const [i,n] of [[4,'ex₃'],[5,'ex₄'],[6,'ex₅']])a.ok(r.mapping.some(x=>x.startsWith('l'+i+' _private.ReplayInput.0.'+n+' ')))"
       - name: Replay arithmetic congruence and Option normalization
         run: |
           for case in grind_cutsat_nat_eq:42:39:1019:sorryAx grind_norm_sym_option:22:21:1235:g_ax; do
