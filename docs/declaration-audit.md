@@ -30,20 +30,27 @@ diagnostic count so parser failures do not overwhelm a batch's output buffer.
 
 `DeclarationAudit.lean` uses parser syntax nodes rather than elaborating proof
 bodies. It excludes theorem-looking text in comments and strings, reports
-columns, and preserves multiple declarations on one line. The parser starts
+columns, descends through command wrappers such as `#guard_msgs in`, and
+preserves multiple declarations on one line. It skips command quotations,
+whose theorem-shaped syntax describes a value rather than a module
+declaration. The parser starts
 with Lean's standard parser environment. Syntax supplied only by a target
 file's imports can therefore produce a reported `parse-error`; the diagnostics
 and any candidates parsed before recovery remain visible. The audit does not
 claim that such files were fully counted.
 
 The regression suite checks nested comments, string decoys, multiline
-attributes, modifiers, same-line declarations, batching, and unresolved-row
+attributes, modifiers, same-line declarations, wrapped examples, syntax
+quotation decoys, batching, and unresolved-row
 preservation. It also checks all 30 examples in the pinned upstream
 `tests/elab/match_lit_issues.lean` fixture:
 
 ```sh
 node --test declaration-audit.test.mjs
 ```
+
+The focused `tests/elab/grind_norm_1.lean` parse recovered all 312 examples;
+its parser and regex counts now agree with no line differences.
 
 The [full-corpus workflow](../.github/workflows/declaration-audit.yml) uploads
 the JSON and JSONL report artifacts even when unresolved files make the job
