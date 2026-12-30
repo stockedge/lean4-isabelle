@@ -32,6 +32,8 @@ def abstractCompleteCCPOIndex? (type dictionary : Expr) : Option Nat := do
 private def pointwiseMarker (name : String) : Expr :=
   mkFVar ⟨.str .anonymous name⟩
 
+def logicalImplicationKey : Name := `Bridge.logicalImplication
+
 def abstractCompleteOrderIndex? (type dictionary : Expr) : Option Nat := do
   guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
   let args := dictionary.getAppArgs
@@ -197,7 +199,8 @@ partial def lowerEmbedding (type dictionary proposition : Expr) : Option Expr :=
 partial def lowerImplication (type dictionary left right : Expr) : Option Expr := do
   let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
-    return .forallE `h left (right.liftLooseBVars 0 1) .default
+    return mkMData (KVMap.empty.setBool logicalImplicationKey true)
+      (.forallE `h left (right.liftLooseBVars 0 1) .default)
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
     let x := mkBVar 0
     let childDictionary := (mkApp (pointwise.liftLooseBVars 0 1) x).headBeta
@@ -373,8 +376,6 @@ private partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := 
   | .mdata md b => return .mdata md (← reducePredTransWhnf fuel b)
   | .proj n i b => return .proj n i (← reducePredTransWhnf fuel b)
   | _ => return e
-
-def logicalImplicationKey : Name := `Bridge.logicalImplication
 
 -- Remove source-provided markers before the emitter can interpret them. Most
 -- expressions have no such marker, so keep the common path allocation-free.

@@ -149,6 +149,9 @@ theorem singletonCompleteLatticeOrderRegression (x y : Unit) : x ⊑ y := by
 theorem singletonCompleteLatticeOpsRegression (x y : Unit) : x ⊓ y = (⊤ : Unit) := by
   simp
 
+theorem propositionHeytingImplicationRegression (P Q : Prop) (h : P → Q) : Lean.Order.himp P Q := by
+  exact h
+
 noncomputable def singletonPartialJoin : Unit → Unit → Unit :=
   @Lean.Order.join Unit Lean.Order.instCompleteLatticeUnit
 
@@ -179,6 +182,7 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits abstractOfPropRegression "if"
 #assert_abstract_lattice_emits abstractOfPropRegression "top::'a0::complete_lattice"
 #assert_abstract_lattice_emits abstractOfPropRegression "bot::'a0::complete_lattice"
+#assert_abstract_lattice_emits propositionHeytingImplicationRegression "x0 \\<longrightarrow> x1"
 #assert_abstract_lattice_emits abstractHeytingRegression "image (inf a) S"
 #assert_abstract_lattice_emits singletonCompleteLatticeRegression "()"
 #assert_abstract_lattice_emits singletonCompleteLatticeOrderRegression "True"
