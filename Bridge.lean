@@ -5490,7 +5490,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "(foldl (\\<lambda>" && prop.contains "(concat (map (\\<lambda>" &&
             prop.contains "lists " && prop.contains " @ " then
           "  by (intro allI impI; rule bridge_foldl_append_guard; auto simp: lists_eq_set)"
-        else if prop.contains "(concat (map " && (prop.splitOn "(concat (map ").length >= 3 then
+        else if prop.contains "(concat (map " && !prop.contains " @ " &&
+            (prop.splitOn "(concat (map ").length >= 3 then
           "  by (intro allI impI; rule bridge_concat_map_congr_mem; auto)"
         else if prop.contains "bridge_rtc" then
           if prop.contains "\\<exists>" then "  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)"
