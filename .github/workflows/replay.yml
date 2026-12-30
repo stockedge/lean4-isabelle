@@ -66,6 +66,14 @@ jobs:
         run: |
           node survey.mjs upstream /bitvec_zero_counts.lean
           node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/compile/bitvec_zero_counts.lean');eq(r.status,'batch-checked');eq(r.mapping.length,9)"
+      - name: Replay abstract commutative ring equalities
+        run: |
+          for case in grind_ring_3:4:1291 grind_ring_4:2:1292; do
+            IFS=: read -r src count theory <<< "$case"
+            node survey.mjs upstream "/$src.lean"
+            node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const eq=require('assert').strictEqual;eq(r.file,'tests/elab/$src.lean');eq(r.status,'batch-checked');eq(r.sources.length,$count);eq(r.mapping.length,$count);eq(r.rejected.length,0)"
+            diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
+          done
       - name: Replay Lean trailing-zero examples
         run: |
           node survey.mjs upstream /trailingZeros.lean
