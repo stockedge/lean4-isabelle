@@ -39,6 +39,8 @@ const nonLastBlock = getLsbTheory.match(/^lemma l0:[\s\S]*?(?=^ML |^end$)/m)?.[0
 assert.ok(nonLastBlock, 'missing generated non-last BitVec.getLsbD lemma')
 assert.doesNotMatch(nonLastBlock, /bridge_bit_last_iff/,
   'the arbitrary-index getLsbD/getMsbD theorem must keep its general proof route')
+assert.match(nonLastBlock, /bridge_bit_reverse_index/,
+  'the arbitrary-index getLsbD/getMsbD theorem must use its reverse-index proof')
 
 const modTheory = renderFixture('ModularCancellationFixture.lean', resolve('build/modular-cancel'), 'ModularCancel')
 for (const lemma of ['l2', 'l3', 'l4', 'l5']) {

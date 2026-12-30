@@ -5320,7 +5320,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (" ++ standard ++ "))"
           else if prop.contains " OR " && hasBitParityRewrite prop then
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; blast; fail) | (" ++ standard ++ "))"
-          else if bitModOneOccurrences prop >= 3 then
+          else if bitModOneOccurrences prop >= 2 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if hasBitModOne prop && (prop.contains "2 ^" || prop.contains "(2::nat) ^") &&
               (hasNonNumeralNatDiv info.type || hasBitVecLastBitTest info.type) then

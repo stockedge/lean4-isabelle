@@ -19,15 +19,18 @@ function theoremBlock(name) {
 
 const stages = [
   ['helpers', helpers],
-  ...['l2', 'l3', 'l4', 'l5'].map(name => [name, theoremBlock(name)])
+  ...['l2', 'l3', 'l4', 'l5'].map(name => [name, theoremBlock(name)]),
+  ['full', null]
 ]
 const timeoutMs = 120_000
 
 for (const [name, theory] of stages) {
-  const directory = resolve(`build/modular-cancel-diagnostics/${name}`)
-  mkdirSync(directory, {recursive: true})
-  writeFileSync(resolve(directory, 'Replay.thy'), theory, 'utf8')
-  writeFileSync(resolve(directory, 'ROOT'), `session ModularCancel${name.toUpperCase()} = HOL + theories Replay\n`, 'utf8')
+  const directory = name === 'full' ? resolve('build/modular-cancel') : resolve(`build/modular-cancel-diagnostics/${name}`)
+  if (theory !== null) {
+    mkdirSync(directory, {recursive: true})
+    writeFileSync(resolve(directory, 'Replay.thy'), theory, 'utf8')
+    writeFileSync(resolve(directory, 'ROOT'), `session ModularCancel${name.toUpperCase()} = HOL + theories Replay\n`, 'utf8')
+  }
 
   const started = Date.now()
   console.log(`Starting modular-cancel stage ${name} (timeout ${timeoutMs}ms)`)
@@ -37,7 +40,15 @@ for (const [name, theory] of stages) {
   const elapsed = Date.now() - started
   if (result.stdout) process.stdout.write(result.stdout)
   if (result.stderr) process.stderr.write(result.stderr)
-  if (result.error) throw new Error(`modular-cancel stage ${name} failed after ${elapsed}ms: ${result.error.message}`)
-  assert.equal(result.status, 0, `modular-cancel stage ${name} exited ${result.status} after ${elapsed}ms`)
+  if (result.error || result.status !== 0) {
+    const session = name === 'full' ? 'ModularCancel' : `ModularCancel${name.toUpperCase()}`
+    const log = spawnSync('isabelle', ['build_log', '-H', 'Error', session], {
+      encoding: 'utf8', timeout: 15_000, maxBuffer: 1_000_000
+    })
+    if (log.stdout) process.stdout.write(log.stdout)
+    if (log.stderr) process.stderr.write(log.stderr)
+    const detail = result.error ? result.error.message : `exit status ${result.status}`
+    throw new Error(`modular-cancel stage ${name} failed after ${elapsed}ms: ${detail}`)
+  }
   console.log(`Finished modular-cancel stage ${name} in ${elapsed}ms`)
 }

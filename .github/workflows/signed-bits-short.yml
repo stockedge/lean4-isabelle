@@ -49,16 +49,12 @@ jobs:
             exit 1
           fi
           node bit-last-route.mjs
+          node modular-cancel-diagnostics.mjs
           if ! isabelle build -o threads=1 -o quick_and_dirty=false -D build/bit-last-route; then
             isabelle build_log -H Error BitLastRoute
             exit 1
           fi
           if ! isabelle build -o threads=1 -o quick_and_dirty=false -D build/bitvec-get-lsb-last; then
             isabelle build_log -H Error BitVecGetLsbLast
-            exit 1
-          fi
-          node modular-cancel-diagnostics.mjs
-          if ! isabelle build -o threads=1 -o quick_and_dirty=false -D build/modular-cancel; then
-            isabelle build_log -H Error ModularCancel
             exit 1
           fi
