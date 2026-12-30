@@ -302,16 +302,6 @@ partial def exposeStateTRunComputations (fuel : Nat) (e : Expr) : MetaM Expr := 
       let mut args := e.getAppArgs
       for i in [:args.size] do
         args := args.set! i (← exposeStateTRunComputations fuel args[i]!)
-      if fn.isConstOf ``StateT.run then
-        for i in [:args.size] do
-          let arg := args[i]!
-          let argType? ← try
-              let argType ← Meta.inferType arg
-              some <$> Meta.whnf argType
-            catch _ => pure none
-          if let some argType := argType? then
-            if argType.isAppOf ``StateT then
-              args := args.set! i (← Meta.whnf arg)
       return mkAppN fn args
   | .lam .. => Meta.lambdaTelescope e fun xs body => do
       Meta.mkLambdaFVars xs (← exposeStateTRunComputations fuel body)
