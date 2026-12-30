@@ -19,6 +19,12 @@ test('resource and axiom failures retain their distinct statuses', () => {
 })
 
 test('program-only status requires complete candidate accounting', () => {
-  assert.equal(surveyFailureStatus({ candidateCount: 1, programs: ['PROGRAM x'], missing: [], sources: [], log: 'no named theorems' }), 'program-only')
+  assert.equal(surveyFailureStatus({ candidateCount: 1, programs: ['PROGRAM x'], missing: [], sources: [[12, 'x']], log: 'no named theorems' }), 'program-only')
   assert.equal(surveyFailureStatus({ candidateCount: 2, programs: ['PROGRAM x'], missing: [], sources: [], log: 'no named theorems' }), 'no-theorems')
+  assert.equal(surveyFailureStatus({ candidateCount: 2, programs: ['PROGRAM x', 'PROGRAM y'], missing: [],
+    sources: [[12, 'x'], [12, 'y']], log: 'no named theorems' }), 'program-only')
+  assert.equal(surveyFailureStatus({ candidateCount: 2, programs: ['PROGRAM x', 'PROGRAM y'], missing: [],
+    sources: [[12, 'x'], [12, 'x']], log: 'no named theorems' }), 'no-theorems')
+  assert.equal(surveyFailureStatus({ candidateCount: 1, programs: ['PROGRAM other'], missing: [],
+    sources: [[12, 'x']], log: 'no named theorems' }), 'no-theorems')
 })

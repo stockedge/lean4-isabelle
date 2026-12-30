@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { compareCandidateLines, codeLines, makeBatches, parseLeanOutput, regexCandidates, validFixturePath } from './declaration-audit.mjs'
+import { compareCandidateLines, codeLines, exitLine, makeBatches, parseLeanOutput, regexCandidates, validFixturePath } from './declaration-audit.mjs'
 
 test('Lean-style source masking ignores nested comments and quoted declaration text', () => {
   const src = `-- theorem line_comment : True := by trivial
@@ -21,6 +21,12 @@ test('line comparison accounts for multiple parser declarations on one line', ()
     [{ line: 8, kind: 'example' }],
     [{ line: 8, column: 0, kind: 'example' }, { line: 8, column: 29, kind: 'theorem' }]
   ), [{ line: 8, regexCount: 1, parserCount: 2, difference: 'parser-only' }])
+})
+
+test('exit line uses the same nested-comment and string masking as declaration inventory', () => {
+  const source = `-- #exit\n/- outer\n  /- #exit -/\n-/\ndef text := "#exit"\nr"## #exit ##"\n#exit`
+  assert.equal(exitLine(source), 7)
+  assert.equal(exitLine('theorem t : True := by trivial\n'), null)
 })
 
 test('accepts only tracked upstream Lean fixture paths', () => {
