@@ -328,9 +328,9 @@ theorem regressionNatGcdStepExtra (ignored left right : Nat) :
 
 def regressionCustomPredicateOrder : Lean.Order.PartialOrder (Nat → Prop) where
   rel := fun p q => p = q
-  rel_refl := fun _ => rfl
-  rel_trans := fun hpq hqr => hpq.trans hqr
-  rel_antisymm := fun hpq _ => hpq
+  rel_refl := fun {p} => Eq.refl p
+  rel_trans := fun {p q r} hpq hqr => Eq.trans hpq hqr
+  rel_antisymm := fun {p q} hpq _ => hpq
 
 open Lean Elab Command in
 elab "#assert_nat_gcd_red_dispatch" : command => do
