@@ -92,6 +92,9 @@ elab "#assert_lattice_rewrite " target:ident expected:ident op:ident arity:num :
 
 section AbstractCompleteLattice
 
+theorem propositionIndexedISupRegression (P : Prop) (f : P → Prop) (h : P) (hf : f h) :
+    (⨆ h : P, f h) := le_iSup f h hf
+
 variable {l : Type} [CompleteLattice l]
 
 theorem abstractCompleteLatticeRegression (x y : l) (Φ Ψ : Nat → l)
@@ -138,6 +141,7 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "complete_lattice"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Sup"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Inf"
+#assert_abstract_lattice_emits propositionIndexedISupRegression "\\<exists>"
 #assert_abstract_lattice_emits abstractPiOrderRegression "\\<le>"
 #assert_abstract_lattice_emits abstractOfPropRegression "if"
 #assert_abstract_lattice_emits abstractOfPropRegression "top::'a0::complete_lattice"

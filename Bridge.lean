@@ -437,6 +437,7 @@ partial def ty (e : Expr) : Except String String := do
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
   if e.isConstOf ``Unit || e.isConstOf ``PUnit then return "unit"
   if e.isAppOfArity ``Id 1 then return ← ty e.appArg!
+  if e.isConstOf ``Prop then return "bool"
   if e == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
   if e.isConstOf ``Int then return "int"
@@ -4813,12 +4814,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
+    -- PredTrans.apply is definitionally the weakest-precondition evaluator.
+    -- Reduce declarations that actually contain it before translation so
+    -- state/exception transformer definitions expose their exact predicates.
+    let translationType ← if (info.type.find? fun e =>
+        e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome then
+      Meta.MetaM.run' (Meta.reduce info.type false false true)
+    else pure info.type
     let original := match deriv with
       | some (stmt,_) => .ok (stmt, #[])
-      | none => translateType env ds info.type
-    let ordinary := if original.isOk then original else translateType env ds info.type true
+      | none => translateType env ds translationType
+    let ordinary := if original.isOk then original else translateType env ds translationType true
     let translated := if ordinary.isOk then ordinary else
-      match tagObligation? env info.type with
+      match tagObligation? env translationType with
       | some obligation => translateType env ds obligation true
       | none => ordinary
     let .ok (prop,bounds) := translated | do
