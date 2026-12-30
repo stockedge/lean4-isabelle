@@ -4997,7 +4997,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
           else if prop.contains "::rat" && prop.contains " / (" && prop.contains " * " &&
               !prop.contains "inverse " && hasOnlyPositiveRatDivisors info.type then
-            "  by ((intro allI; field_simp; ring) | (" ++ standard ++ "))"
+            "  by ((" ++ standard ++ ") | (intro allI; simp add: field_simps; algebra))"
           else if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
             "  by ((simp only: mod_mult_left_eq mod_mult_right_eq mult.assoc; simp; fail) | (" ++ standard ++ "))"
           else if prop.contains " of None " && prop.contains "\\<longrightarrow>" then
