@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -100,6 +100,10 @@ function validateCheckedRecord(record, expected, shardDir) {
 function loadRun(root, expectedInventory, shardCount, { allowTestInventory = false } = {}) {
   const issues = []
   const shardDirs = new Map()
+  const foundShards = readdirSync(root).filter(name => /^survey-[0-9]+$/.test(name))
+    .map(name => Number(name.slice(7))).sort((a, b) => a - b)
+  if (JSON.stringify(foundShards) !== JSON.stringify([...Array(shardCount).keys()]))
+    issues.push(`survey shard directories: expected exactly ${shardCount} contiguous shards`)
   let inventory
   for (let shard = 0; shard < shardCount; shard++) {
     const dir = join(root, `survey-${shard}`)
@@ -204,7 +208,7 @@ function loadRun(root, expectedInventory, shardCount, { allowTestInventory = fal
 }
 
 export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = shards ?? 4, rightShards = shards ?? 4, allowTestInventory = false } = {}) {
-  if (![4, 8].includes(leftShards) || ![4, 8].includes(rightShards)) throw new Error('leftShards and rightShards must be 4 or 8')
+  if (![4, 8, 16].includes(leftShards) || ![4, 8, 16].includes(rightShards)) throw new Error('leftShards and rightShards must be 4, 8, or 16')
   const left = loadRun(resolve(leftRoot), undefined, leftShards, { allowTestInventory })
   const right = loadRun(resolve(rightRoot), left.inventory, rightShards, { allowTestInventory })
   const files = [...new Set([...left.expected.keys(), ...right.expected.keys()])].sort()
@@ -227,10 +231,10 @@ export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = sh
 }
 
 function main(args) {
-  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8 | --left-shards=4|8 --right-shards=4|8]')
+  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8|16 | --left-shards=4|8|16 --right-shards=4|8|16]')
   const options = {}
   for (const option of args.slice(2)) {
-    const match = option.match(/^--(left-)?(right-)?shards=(4|8)$/)
+    const match = option.match(/^--(left-)?(right-)?shards=(4|8|16)$/)
     if (!match || (match[1] && match[2])) throw new Error(`invalid option: ${option}`)
     if (!match[1] && !match[2]) options.shards = Number(match[3])
     else if (match[1]) options.leftShards = Number(match[3])

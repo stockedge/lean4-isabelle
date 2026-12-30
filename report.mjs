@@ -8,19 +8,25 @@ assert.equal(summary.commit,commit)
 const expected=rows.filter(x=>x.candidates.length)
 const index=new Map(expected.map(({file},i)=>[file,i]))
 const list=[]
-// Older surveys used four partitions. A missing partition cannot silently
-// shrink coverage because the index and full inventory are checked below.
 const shardCount=readdirSync(root).filter(name=>/^survey-[0-9]+$/.test(name)).length
-assert.ok([4,8].includes(shardCount),'expected four or eight survey artifacts')
+assert.ok([4,8,16].includes(shardCount),'expected four, eight, or sixteen survey artifacts')
+assert.deepEqual(
+ readdirSync(root).filter(name=>/^survey-[0-9]+$/.test(name)).sort((a,b)=>Number(a.slice(7))-Number(b.slice(7))),
+ Array.from({length:shardCount},(_,i)=>'survey-'+i),
+ 'survey shard directories must be contiguous and complete'
+)
 for(let i=0;i<shardCount;i++){
  const base=root+'/survey-'+i+'/'
  assert.ok(readFileSync(base+'inventory.json','utf8')===inventory,'inconsistent inventories')
  const src=readFileSync(base+'survey/results.jsonl','utf8')
  const totals={}
- for(const line of src.trim().split('\n')){
+ const shardFiles=[]
+ for(const line of src.split(/\r?\n/).filter(line=>line.trim())){
    const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts}=JSON.parse(line)
    const id=index.get(file)
+   assert.notEqual(id,undefined,'unexpected input '+file)
    assert.equal(id%shardCount,i,file)
+   shardFiles.push(file)
    const candidates=expected[id].candidates
    assert.equal(candidates.length,possibleDeclarations,file)
    totals[status]=(totals[status]||0)+1
@@ -76,6 +82,7 @@ for(let i=0;i<shardCount;i++){
    const directed=mapping.filter(x=>x.endsWith(' true')).length
    list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,rejectedCount:rejected.length,proofGuided:passed?directed:0,reproved:passed?mapping.length-directed:0})
  }
+ assert.deepEqual(shardFiles.sort(),expected.filter((_,id)=>id%shardCount===i).map(x=>x.file).sort(),'incomplete shard '+i)
  assert.deepEqual(totals,JSON.parse(readFileSync(base+'survey/summary.json','utf8')))
 }
 const files=new Set(list.map(x=>x.file))

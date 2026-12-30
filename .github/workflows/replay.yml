@@ -205,6 +205,12 @@ jobs:
         run: |
           node survey.mjs upstream /grind_cutsat_omega.lean
           node -e "const fs=require('fs'),a=require('assert/strict'),r=JSON.parse(fs.readFileSync('build/survey/results.jsonl','utf8'));a.equal(r.file,'tests/elab/grind_cutsat_omega.lean');a.equal(r.status,'batch-checked');a.equal(r.sources.length,169);a.equal(r.mapping.length,168);a.equal(r.rejected.length,0);a.deepEqual(r.programs,['PROGRAM _private.ReplayInput.0.SurveyExample137']);a.ok(r.mapping.some(x=>x.startsWith('l35 _private.ReplayInput.0.SurveyExample130 ')));const t=fs.readFileSync('build/survey/Survey1021.thy','utf8'),b=String.fromCharCode(92);a.ok(t.includes('(x0 '+b+'<le> x1) '+b+'<longrightarrow> (x0 < (x1 + (1::nat)))'))"
+      - name: Replay fixed-divisor Cooper arithmetic
+        run: |
+          rc=0
+          node survey.mjs upstream /grind_cutsat_cooper.lean || rc=$?
+          test "$rc" = 1
+          node -e "const fs=require('fs'),a=require('assert/strict'),r=JSON.parse(fs.readFileSync('build/survey/results.jsonl','utf8')),checked=r.parts.filter(p=>p.status==='batch-checked').flatMap(p=>p.map),unconfirmed=r.parts.filter(p=>p.status==='batch-unconfirmed').flatMap(p=>p.map);a.equal(r.file,'tests/elab/grind_cutsat_cooper.lean');a.equal(r.sources.length,8);a.equal(r.status,'partial-checked');a.equal(r.rejected.length,1);a.deepEqual(r.rejected,['REJECT axiom _private.ReplayInput.0.SurveyExample3 forbidden axiom sorryAx']);a.ok(r.parts.every(p=>p.status==='batch-checked'||p.status==='batch-unconfirmed'));a.deepEqual(checked,r.mapping);a.equal(checked.length+unconfirmed.length,7);for(const [i,n] of [[4,'ex₃'],[5,'ex₄'],[6,'ex₅']])a.ok(r.mapping.some(x=>x.startsWith('l'+i+' _private.ReplayInput.0.'+n+' ')))"
       - name: Replay arithmetic congruence and Option normalization
         run: |
           for case in grind_cutsat_nat_eq:42:39:1019:sorryAx grind_norm_sym_option:22:21:1235:g_ax; do
