@@ -293,15 +293,21 @@ namespace Bridge
 -- Apply only the pinned WP/monad apply equations to expose predicate-transformer
 -- semantics. In particular, do not use the ambient simp set: source declarations
 -- may add rules that change the proposition being translated.
-def reducePredTrans (e : Expr) : MetaM Expr := do
+def reducePredTransWithProof (e : Expr) : MetaM (Expr × Expr) := do
   let mut theorems : Meta.SimpTheoremsArray := #[{}]
   for name in [``Std.WP.WP.trans_apply_eq, ``Std.WP.Id.wp_apply_eq,
-      ``Std.WP.StateT.wp_apply_eq] do
+      ``Std.WP.StateT.wp_apply_eq, ``StateT.run_pure, ``Id.run_pure] do
     let proof ← Meta.mkConstWithFreshMVarLevels name
     theorems ← theorems.addTheorem (.decl name) proof
   let ctx ← Meta.Simp.mkContext (simpTheorems := theorems)
   let (result, _) ← Meta.simp e ctx
-  return result.expr
+  let proof ← match result.proof? with
+    | some proof => pure proof
+    | none => Meta.mkEqRefl e
+  return (result.expr, proof)
+
+def reducePredTrans (e : Expr) : MetaM Expr := do
+  return (← reducePredTransWithProof e).1
 
 def hasPredicateTransformer (e : Expr) : Bool :=
   (e.find? fun node =>
@@ -359,13 +365,18 @@ private def isCompleteLatticeOperator (e : Expr) : Bool :=
     ``Lean.Order.CompleteLattice.sup, ``Lean.Order.inf, ``Lean.Order.himp].any
       (fun n => fn.isConstOf n)
 
+private def isArithmeticPredicateBoundary (e : Expr) : Bool :=
+  let fn := e.getAppFn
+  [``Eq, ``LT.lt, ``LE.le, ``GT.gt, ``GE.ge, ``Nat.ble, ``Nat.blt].any
+    (fun n => fn.isConstOf n)
+
 -- Bounded definitional reduction is a secondary candidate for WP forms not
 -- covered by the pinned equations. It never changes the accepted statement:
 -- callers retain this result only after a kernel defeq check.
-private partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
-  if fuel == 0 || isCompleteLatticeOperator e then return e
+partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 || isCompleteLatticeOperator e || isArithmeticPredicateBoundary e then return e
   let e ← Meta.whnf e
-  if isCompleteLatticeOperator e then return e
+  if isCompleteLatticeOperator e || isArithmeticPredicateBoundary e then return e
   let fuel := fuel - 1
   match e with
   | .app .. =>
@@ -477,6 +488,35 @@ private def attemptBounded (action : CoreM α) : CoreM (Option α) :=
 private def attemptMetaBounded (userHeartbeats : Nat) (action : MetaM α) : CoreM (Option α) := do
   if (← remainingHeartbeats) == 0 then return none
   attemptBounded (runMetaBounded userHeartbeats action)
+
+def verifyTripleCandidateIff (env : Environment) (source lowered candidate tripleIff eqProof : Expr) : CoreM Bool := do
+  let mapping? ← try
+      attemptMetaBounded 5000 do
+        let eqType ← Meta.inferType eqProof
+        let expectedEq ← Meta.mkAppM ``Eq #[lowered, candidate]
+        let reverseEq ← Meta.mkAppM ``Eq #[candidate, lowered]
+        let orientedProof ←
+          if (Kernel.isDefEq env {} eqType expectedEq).toOption == some true then pure (some eqProof)
+          else
+            if (Kernel.isDefEq env {} eqType reverseEq).toOption == some true then
+              some <$> Meta.mkAppM ``Eq.symm #[eqProof]
+            else pure none
+        if let some orientedProof := orientedProof then
+          let eqIff ← Meta.mkAppM ``Iff.of_eq #[orientedProof]
+          let mapping ← Meta.mkAppM ``Iff.trans #[tripleIff, eqIff]
+          pure (some mapping)
+        else pure none
+    catch _ => pure none
+  match mapping? with
+  | none => pure false
+  | some none => pure false
+  | some (some mapping) =>
+    let expected := mkApp2 (mkConst ``Iff) source candidate
+    match Kernel.check env {} mapping with
+    | .ok mappingType =>
+      let valid := (Kernel.isDefEq env {} mappingType expected).toOption == some true
+      pure valid
+    | .error _ => pure false
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
 def timeScales : List (Name × Nat) :=
@@ -5941,33 +5981,84 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let hasPredTrans := hasPredicateTransformer baseType
     let needsWpReduction := tripleMappingVerified || hasPredTrans
     let mut candidates := #[baseType]
+    let mut candidateEqProofs : Array (Expr × Expr) := #[]
     if baseType != sanitizedBaseType then
       candidates := candidates.push sanitizedBaseType
     if needsWpReduction then
-      let candidate? ← try
+      let pinned? ← try
           attemptMetaBounded 20000 do
-            let reduced ← reducePredTrans baseType
+            let (reduced, eqProof) ← reducePredTransWithProof baseType
             let cleaned := stripLogicalImplicationMarkers reduced
             let candidate ← markLogicalImplicationsCore 512 cleaned
-            if (Kernel.isDefEq env {} baseType candidate).toOption == some true then
-              pure (some candidate)
+            if tripleMappingVerified ||
+                (Kernel.isDefEq env {} baseType candidate).toOption == some true then
+              pure (some (candidate, eqProof))
             else pure none
         catch _ => pure none
-      if let some (some candidate) := candidate? then
-        candidates := #[candidate, baseType]
-        if baseType != sanitizedBaseType then
-          candidates := candidates.push sanitizedBaseType
+      let mut reducedCandidates := #[]
+      if let some (some (candidate, eqProof)) := pinned? then
+        reducedCandidates := reducedCandidates.push candidate
+        candidateEqProofs := candidateEqProofs.push (candidate, eqProof)
+        let whnf? ← try
+            attemptMetaBounded 20000 do
+              let reduced ← reducePredTransWhnf 512 candidate
+              let cleaned := stripLogicalImplicationMarkers reduced
+              let expanded ← markLogicalImplicationsCore 512 cleaned
+              if tripleMappingVerified ||
+                  (Kernel.isDefEq env {} baseType expanded).toOption == some true then
+                pure (some (expanded, eqProof))
+              else pure none
+          catch _ => pure none
+        if let some (some (expanded, expandedProof)) := whnf? then
+          if expanded != candidate then
+            reducedCandidates := reducedCandidates.push expanded
+            candidateEqProofs := candidateEqProofs.push (expanded, expandedProof)
+      candidates := reducedCandidates ++ candidates
+    let baseMappingVerified ← if tripleMappingVerified then
+        match tripleLowering? with
+        | some (lowered, tripleIff) => do
+            let eqProof? ← if (Kernel.isDefEq env {} lowered baseType).toOption == some true then
+                attemptMetaBounded 3000 (Meta.mkEqRefl lowered)
+              else pure none
+            match eqProof? with
+            | some eqProof => verifyTripleCandidateIff env info.type lowered baseType tripleIff eqProof
+            | _ => pure false
+        | none => pure false
+      else pure false
     let mut original : Except String (String × Array (List String × String)) :=
       if !tripleMappingVerified then
         match deriv with
         | some (stmt, _) => .ok (stmt, #[])
         | none => translateType env ds baseType
-      else translateType env ds baseType
+      else if baseMappingVerified then translateType env ds baseType
+      else .error "unverified Triple candidate mapping"
     let mut translationType := baseType
+    let mut verifiedCandidates : Array Expr := #[]
     for candidate in candidates do
+      let candidateMappingVerified ← if tripleMappingVerified then
+          match tripleLowering? with
+          | some (lowered, tripleIff) => do
+              let eqProof? := (candidateEqProofs.find? fun row => row.1 == candidate).map Prod.snd
+              let eqProof? ← match eqProof? with
+                | some proof => pure (some proof)
+                | none =>
+                  if (Kernel.isDefEq env {} lowered candidate).toOption == some true then
+                    attemptMetaBounded 3000 (Meta.mkEqRefl lowered)
+                  else pure none
+              match eqProof? with
+              | some proof => verifyTripleCandidateIff env info.type lowered candidate tripleIff proof
+              | _ => pure false
+          | none => pure false
+        else pure true
+      if candidateMappingVerified then
+        verifiedCandidates := verifiedCandidates.push candidate
       let direct := match deriv with
-        | some (stmt, _) => if tripleMappingVerified then translateType env ds candidate else .ok (stmt, #[])
-        | none => translateType env ds candidate
+        | some (stmt, _) =>
+          if tripleMappingVerified then
+            if candidateMappingVerified then translateType env ds candidate
+            else .error "unverified Triple candidate mapping"
+          else .ok (stmt, #[])
+        | none => if candidateMappingVerified then translateType env ds candidate else .error "unverified Triple candidate mapping"
       if let .ok _ := direct then
         original := direct
         translationType := candidate
@@ -5977,6 +6068,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       | .error _ => translateType env ds translationType true
     if let .error _ := ordinary then
       for candidate in candidates do
+        if tripleMappingVerified && !verifiedCandidates.contains candidate then continue
         let relaxed := translateType env ds candidate true
         if let .ok _ := relaxed then
           ordinary := relaxed
@@ -5995,8 +6087,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           catch _ => pure none
         if let some (some fallback) := fallback? then
           let direct := match deriv with
-            | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])
-            | none => translateType env ds fallback
+            | some (stmt, _) =>
+              if tripleMappingVerified then
+                if baseMappingVerified then translateType env ds fallback
+                else .error "unverified Triple fallback mapping"
+              else .ok (stmt, #[])
+            | none =>
+              if tripleMappingVerified && !baseMappingVerified then .error "unverified Triple fallback mapping"
+              else translateType env ds fallback
           let relaxed := match direct with
             | .ok _ => direct
             | .error _ => translateType env ds fallback true
