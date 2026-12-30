@@ -116,7 +116,11 @@ for (const [i,r] of candidates.entries()){
   // can still build twenty together, and successful siblings are rechecked
   // whenever any theory in their session fails.
   const splitLists=map.length>30 && thy.includes('(lists ')
-  const limit=process.env.SCOPE==='division'?12:splitLists?1:48
+  // High-volume proof files use smaller initial theories. This avoids an
+  // expensive timeout-and-bisect cycle while keeping every lemma in the same
+  // strict Isabelle and oracle checks.
+  const highVolume=map.length>=300
+  const limit=process.env.SCOPE==='division'?12:splitLists?1:highVolume?8:48
   for(let start=0;start<map.length;start+=limit){
     const part=map.length<=limit?name:name+'P'+parts.length
     if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+limit).join('')+'end\n')
