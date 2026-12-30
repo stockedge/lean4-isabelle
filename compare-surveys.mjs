@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { resolve, join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const checkedStatuses = new Set(['batch-checked', 'partial-checked'])
+const rejectedStatuses = new Set([
+  'unsupported', 'frontend-or-driver-error', 'program-only', 'axiom-rejected',
+  'count-mismatch', 'no-theorems', 'resource-error', 'negative-suite',
+  'unexpected-acceptance', 'expected-hol-rejection', 'batch-unconfirmed'
+])
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical)
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]))
+  return value
+}
+
+function readJson(path, issues, label) {
+  try { return JSON.parse(readFileSync(path, 'utf8')) }
+  catch (error) {
+    issues.push(`${label}: ${error.code === 'ENOENT' ? 'missing' : `invalid JSON (${error.message})`}`)
+    return undefined
+  }
+}
+
+function theoryBlocks(text) {
+  const blocks = text.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+  const header = blocks.shift() ?? ''
+  return { header, blocks }
+}
+
+function validateCheckedRecord(record, expected, shardDir) {
+  const fail = reason => ({ ok: false, reason })
+  if (!checkedStatuses.has(record.status)) return { ok: true, verified: 0, unconfirmed: 0 }
+  if (record.theory !== `Survey${expected.index}`) return fail('wrong theory name')
+  if (!Array.isArray(record.parts) || !record.parts.length) return fail('missing theory parts')
+  if (!Array.isArray(record.mapping)) return fail('missing checked mapping')
+  if (!Array.isArray(record.sources) || !Array.isArray(record.missing) || record.missing.length)
+    return fail('source lines are incomplete')
+  const sourceLines = record.sources.map(item => item?.[0]).sort((a, b) => a - b)
+  const expectedLines = expected.candidates.map(candidate => candidate[0])
+  if (JSON.stringify(sourceLines) !== JSON.stringify(expectedLines)) return fail('source lines do not match inventory')
+  if (record.possibleDeclarations !== expected.candidates.length) return fail('declaration count differs from inventory')
+
+  const originalPath = join(shardDir, 'survey', `${record.theory}.thy`)
+  if (!existsSync(originalPath)) return fail(`missing ${record.theory}.thy`)
+  let original
+  try { original = readFileSync(originalPath, 'utf8') }
+  catch (error) { return fail(`cannot read ${record.theory}.thy: ${error.message}`) }
+  const { header, blocks } = theoryBlocks(original)
+  if (!header.startsWith(`theory ${record.theory} imports `)) return fail('invalid original theory header')
+
+  const all = []
+  const verified = []
+  for (const part of record.parts) {
+    if (!part || typeof part.name !== 'string' || !Array.isArray(part.map)) return fail('invalid part metadata')
+    if (!new RegExp(`^${record.theory}(P[0-9]+[LR]*)?$`).test(part.name)) return fail(`invalid part name ${part.name}`)
+    const path = join(shardDir, 'survey', `${part.name}.thy`)
+    if (!existsSync(path)) return fail(`missing ${part.name}.thy`)
+    let text
+    try { text = readFileSync(path, 'utf8') }
+    catch (error) { return fail(`cannot read ${part.name}.thy: ${error.message}`) }
+    const ids = Array.from(text.matchAll(/^lemma (l\d+):/gm), match => match[1])
+    if (JSON.stringify(ids) !== JSON.stringify(part.map.map(item => item.split(' ')[0])))
+      return fail(`${part.name} lemma IDs differ from part map`)
+    const segment = blocks.slice(all.length, all.length + ids.length)
+    const prefix = header.replace(`theory ${record.theory} `, `theory ${part.name} `)
+    if (text !== prefix + segment.join('') + 'end\n') return fail(`${part.name} content differs from original theory`)
+    if (part.status === 'batch-checked') verified.push(...part.map)
+    else if (part.status !== 'batch-unconfirmed') return fail(`unknown part status ${part.status}`)
+    all.push(...part.map)
+  }
+  if (all.length !== blocks.length) return fail('parts do not cover original theory')
+  if (JSON.stringify(record.mapping) !== JSON.stringify(verified)) return fail('checked mapping differs from checked parts')
+  if ((record.status === 'batch-checked') !== (verified.length === all.length && record.rejected.length === 0))
+    return fail('record status differs from part verification')
+  return { ok: true, verified: verified.length, unconfirmed: all.length - verified.length }
+}
+
+function loadRun(root, expectedInventory, shardCount) {
+  const issues = []
+  const shardDirs = new Map()
+  let inventory
+  for (let shard = 0; shard < shardCount; shard++) {
+    const dir = join(root, `survey-${shard}`)
+    if (!existsSync(dir)) { issues.push(`survey-${shard}: missing shard directory`); continue }
+    shardDirs.set(shard, dir)
+    const parsed = readJson(join(dir, 'inventory.json'), issues, `survey-${shard}/inventory.json`)
+    if (parsed !== undefined) {
+      if (inventory === undefined) inventory = parsed
+      else if (JSON.stringify(canonical(inventory)) !== JSON.stringify(canonical(parsed)))
+        issues.push(`survey-${shard}/inventory.json: differs from other shards`)
+    }
+  }
+  if (inventory === undefined) issues.push('no readable inventory')
+  else if (expectedInventory !== undefined && JSON.stringify(canonical(inventory)) !== JSON.stringify(canonical(expectedInventory)))
+    issues.push('inventory differs from the other run')
+
+  const records = new Map()
+  const expected = (inventory?.rows ?? []).filter(row => row.candidates?.length)
+  const expectedByFile = new Map(expected.map((row, index) => [row.file, { ...row, index }]))
+  for (let shard = 0; shard < shardCount; shard++) {
+    const dir = shardDirs.get(shard)
+    if (!dir) continue
+    const resultPath = join(dir, 'survey', 'results.jsonl')
+    let data
+    try { data = readFileSync(resultPath, 'utf8') }
+    catch (error) { issues.push(`survey-${shard}/survey/results.jsonl: ${error.code === 'ENOENT' ? 'missing' : error.message}`); continue }
+    const lines = data.split(/\r?\n/).filter(line => line.trim())
+    for (const [lineIndex, line] of lines.entries()) {
+      let record
+      try { record = JSON.parse(line) }
+      catch (error) { issues.push(`survey-${shard}/survey/results.jsonl:${lineIndex + 1}: invalid JSON (${error.message})`); continue }
+      if (typeof record.file !== 'string') { issues.push(`survey-${shard}/survey/results.jsonl:${lineIndex + 1}: missing file name`); continue }
+      const item = expectedByFile.get(record.file)
+      if (!item) { issues.push(`survey-${shard}: unexpected input ${record.file}`); continue }
+      if (item.index % shardCount !== shard) { issues.push(`survey-${shard}: ${record.file} belongs to shard ${item.index % shardCount}`); continue }
+      if (records.has(record.file)) { issues.push(`${record.file}: duplicate result`); continue }
+      records.set(record.file, { record, expected: item, shardDir: dir })
+    }
+    if (!existsSync(join(dir, 'survey', 'summary.json'))) issues.push(`survey-${shard}/survey/summary.json: missing`)
+    else {
+      const summary = readJson(join(dir, 'survey', 'summary.json'), issues, `survey-${shard}/survey/summary.json`)
+      if (summary) {
+        const actual = {}
+        for (const { record } of records.values()) if (expectedByFile.get(record.file)?.index % shardCount === shard)
+          actual[record.status] = (actual[record.status] ?? 0) + 1
+        // Validate summaries only when the shard has all its result records.
+        const shardExpected = expected.filter(row => expectedByFile.get(row.file).index % shardCount === shard).length
+        const shardSeen = [...records.values()].filter(({ record }) => expectedByFile.get(record.file)?.index % shardCount === shard).length
+        if (shardSeen === shardExpected && JSON.stringify(canonical(summary)) !== JSON.stringify(canonical(actual)))
+          issues.push(`survey-${shard}/survey/summary.json: totals do not match results`)
+      }
+    }
+  }
+  for (const [file] of expectedByFile) if (!records.has(file)) {
+    issues.push(`${file}: missing result`)
+  }
+
+  const outcomes = new Map()
+  for (const [file, value] of records) {
+    const { record, expected: item, shardDir } = value
+    let outcome
+    if (checkedStatuses.has(record.status)) {
+      const validation = validateCheckedRecord(record, item, shardDir)
+      if (!validation.ok) {
+        issues.push(`${file}: checked artifact invalid: ${validation.reason}`)
+        outcome = { state: 'error', status: record.status, verified: 0, unconfirmed: 0, error: validation.reason }
+      } else {
+        outcome = {
+          state: validation.verified && validation.unconfirmed ? 'mixed' : validation.verified ? 'artifact-verified' : 'unconfirmed',
+          status: record.status,
+          verified: validation.verified,
+          unconfirmed: validation.unconfirmed
+        }
+      }
+    } else if (rejectedStatuses.has(record.status)) {
+      outcome = { state: record.status === 'batch-unconfirmed' ? 'unconfirmed' : 'not-proved', status: record.status, verified: 0, unconfirmed: record.status === 'batch-unconfirmed' ? (record.parts ?? []).flatMap(part => part.map ?? []).length : 0 }
+    } else {
+      issues.push(`${file}: unknown result status ${record.status}`)
+      outcome = { state: 'error', status: record.status, verified: 0, unconfirmed: 0, error: 'unknown result status' }
+    }
+    outcomes.set(file, outcome)
+  }
+  for (const file of expectedByFile.keys()) if (!outcomes.has(file))
+    outcomes.set(file, { state: 'missing', status: null, verified: 0, unconfirmed: 0 })
+  let reportVerified = null
+  const completeArtifacts = inventory && expectedByFile.size === records.size &&
+    [...Array(shardCount).keys()].every(shard => shardDirs.has(shard) &&
+      existsSync(join(shardDirs.get(shard), 'survey', 'summary.json')) &&
+      existsSync(join(shardDirs.get(shard), 'survey', 'results.jsonl')))
+  if (completeArtifacts && inventory.summary?.commit === '6be762c4573d467cf3159beda61a8e74cc269a36') {
+    const scratch = mkdtempSync(join(tmpdir(), 'survey-report-'))
+    try {
+      const reportPath = resolve(fileURLToPath(new URL('./report.mjs', import.meta.url)))
+      const checked = spawnSync(process.execPath, [reportPath, root], { cwd: scratch, encoding: 'utf8' })
+      reportVerified = checked.status === 0
+      if (!reportVerified) issues.push(`report.mjs validation failed: ${(checked.stderr || checked.stdout || `exit ${checked.status}`).trim().slice(-1000)}`)
+    } finally { rmSync(scratch, { recursive: true, force: true }) }
+  }
+  return { root, inventory, expected: expectedByFile, outcomes, issues, reportVerified }
+}
+
+export function compareSurveyRuns(leftRoot, rightRoot, { shards = 4 } = {}) {
+  if (![4, 8].includes(shards)) throw new Error('shards must be 4 or 8')
+  const left = loadRun(resolve(leftRoot), undefined, shards)
+  const right = loadRun(resolve(rightRoot), left.inventory, shards)
+  const files = [...new Set([...left.expected.keys(), ...right.expected.keys()])].sort()
+  const comparisons = files.map(file => {
+    const a = left.outcomes.get(file) ?? { state: 'missing', status: null, verified: 0, unconfirmed: 0 }
+    const b = right.outcomes.get(file) ?? { state: 'missing', status: null, verified: 0, unconfirmed: 0 }
+    return { file, left: a, right: b, changed: a.state !== b.state || a.status !== b.status || a.verified !== b.verified || a.unconfirmed !== b.unconfirmed }
+  })
+  const summarize = run => {
+    const counts = {}
+    let verified = 0, unconfirmed = 0
+    for (const outcome of run.outcomes.values()) {
+      counts[outcome.state] = (counts[outcome.state] ?? 0) + 1
+      verified += outcome.verified
+      unconfirmed += outcome.unconfirmed
+    }
+    return { root: run.root, reportVerified: run.reportVerified, counts, verifiedDeclarations: verified, unconfirmedDeclarations: unconfirmed, issues: run.issues }
+  }
+  return { shards, left: summarize(left), right: summarize(right), changes: comparisons.filter(item => item.changed), files: comparisons }
+}
+
+function main(args) {
+  if (args.length < 2 || args.length > 3) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8]')
+  const option = args[2]
+  const shards = option === undefined ? 4 : Number(option.replace(/^--shards=/, ''))
+  if (option !== undefined && !/^--shards=(4|8)$/.test(option)) throw new Error('shard option must be --shards=4 or --shards=8')
+  const result = compareSurveyRuns(args[0], args[1], { shards })
+  process.stdout.write(JSON.stringify(result, null, 2) + '\n')
+  if (result.left.issues.length || result.right.issues.length) process.exitCode = 2
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  try { main(process.argv.slice(2)) }
+  catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 2 }
+}
