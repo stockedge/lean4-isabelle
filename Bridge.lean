@@ -4963,7 +4963,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "else f z = undefined" && prop.contains "None" then
           "  by ((auto split: if_splits; fail) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
         else if prop.contains "else f z = undefined" then
-          if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
+          if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
+              prop.contains "Inf (range " then
+            -- Pointwise bounds follow from the complete lattice bounds of the
+            -- image sets. Keep this selector limited to goals with both bounds.
+            "  by (metis Sup_upper Inf_lower rangeI order_trans sup_ge1 sup_ge2 inf_le1 inf_le2)"
+          else if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
             -- The fail combinator backtracks if simplification leaves any goal.
             let fallback := if ((prop.splitOn "\\<longrightarrow>").getLast!.splitOn "\\<or>").length > 5 then
