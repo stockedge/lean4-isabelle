@@ -2743,6 +2743,9 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``Nat.le_of_lt 2 then return ["rule impI", "erule less_imp_le"]
     if e.isAppOfArity ``Nat.le_of_lt 3 then return "rule less_imp_le" :: (← steps e.appArg!)
     if e.isAppOfArity ``Nat.succ_ne_zero 1 then return ["rule Suc_not_Zero"]
+    -- Boolean proof reflection carries propositions through `decide` as
+    -- equalities with true/false; HOL simp checks these from the same premise.
+    if e.isAppOfArity ``eq_true 1 || e.isAppOfArity ``eq_false 1 then return ["simp"]
     -- Both propositional equality and iff are equality on HOL bool.
     -- Eq.mp at higher universes transports data, not a proof of a proposition.
     if e.isAppOfArity ``propext 3 then return ← steps e.appArg!
