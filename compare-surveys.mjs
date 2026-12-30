@@ -9,7 +9,8 @@ const checkedStatuses = new Set(['batch-checked', 'partial-checked'])
 const rejectedStatuses = new Set([
   'unsupported', 'frontend-or-driver-error', 'program-only', 'axiom-rejected',
   'count-mismatch', 'no-theorems', 'resource-error', 'negative-suite',
-  'unexpected-acceptance', 'expected-hol-rejection', 'batch-unconfirmed'
+  'unexpected-acceptance', 'expected-hol-rejection', 'batch-unconfirmed',
+  'lake-build-error'
 ])
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
 
