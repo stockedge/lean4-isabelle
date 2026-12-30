@@ -204,7 +204,7 @@ node list-report.mjs current-lists previous-lists
 
 Compared with [the previous run](https://github.com/stockedge/lean4-isabelle/actions/runs/52547646513), the net change was nine more fully checked files and 108 more checked propositions. Unconfirmed files rose from 204 to 218.
 
-This run predates the Fin recursor changes. Its [historical file-level results](https://github.com/stockedge/lean4-isabelle/blob/37fe1b3bab8792538f3530755f23eca9034113a2/coverage.json) include remaining failures and unconfirmed cases; the current [coverage.json](coverage.json) records the later 20-shard run. The report checks shard inventories, source mappings, summary totals and exact partition contents. The flag below also requires the dependency check for every translated theorem and its associated range obligations. It checks the generated scripts, relying on the recorded Isabelle build outcomes for proof success. To reproduce the historical report, run
+This run predates the Fin recursor changes. Its [historical file-level results](https://github.com/stockedge/lean4-isabelle/blob/a90c5ea0ced129f86d28b214100b25aa49818c93/coverage.json) include remaining failures and unconfirmed cases; the current [coverage.json](coverage.json) records the later 20-shard run. The report checks shard inventories, source mappings, summary totals and exact partition contents. The flag below also requires the dependency check for every translated theorem and its associated range obligations. It checks the generated scripts, relying on the recorded Isabelle build outcomes for proof success. To reproduce the historical report, run
 
 ```sh
 gh run download 52573609487 -D artifacts
