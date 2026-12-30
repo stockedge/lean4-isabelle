@@ -362,7 +362,7 @@ private def isCompleteLatticeOperator (e : Expr) : Bool :=
 -- Bounded definitional reduction is a secondary candidate for WP forms not
 -- covered by the pinned equations. It never changes the accepted statement:
 -- callers retain this result only after a kernel defeq check.
-private partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
+partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
   if fuel == 0 || isCompleteLatticeOperator e then return e
   let e ← Meta.whnf e
   if isCompleteLatticeOperator e then return e
@@ -5500,6 +5500,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       let candidate? ← try
           attemptMetaBounded 20000 do
             let reduced ← reducePredTrans baseType
+            let reduced ← reducePredTransWhnf 512 reduced
             let cleaned := stripLogicalImplicationMarkers reduced
             let candidate ← markLogicalImplicationsCore 512 cleaned
             if (Kernel.isDefEq env {} baseType candidate).toOption == some true then

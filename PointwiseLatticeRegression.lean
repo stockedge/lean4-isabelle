@@ -242,6 +242,13 @@ theorem stateTripleIffRegression (x : StateM Nat Nat) :
   simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq]
   exact PartialOrder.rel_refl
 
+theorem statePureTripleRegression :
+    Std.WP.Triple (pure () : StateM Nat Unit) (fun _ => True) (fun _ _ => True) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq]
+  exact PartialOrder.rel_refl
+
 open Lean Elab Command Meta in
 elab "#assert_triple_iff_mapping " target:ident : command => do
   let constant ← getConstInfo target.getId
@@ -264,6 +271,7 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 
 #assert_triple_iff_mapping idTripleIffRegression
 #assert_triple_iff_mapping stateTripleIffRegression
+#assert_triple_iff_mapping statePureTripleRegression
 
 open Lean Elab Command Meta in
 elab "#assert_state_m_wp_reduction " target:ident : command => do
@@ -283,6 +291,26 @@ elab "#assert_state_m_wp_reduction " target:ident : command => do
     throwError "StateM WP reduction did not preserve and expose the pinned semantics: {reduced}"
 
 #assert_state_m_wp_reduction stateTripleIffRegression
+
+open Lean Elab Command Meta in
+elab "#assert_state_m_pure_reduced " target:ident : command => do
+  let constant ← getConstInfo target.getId
+  let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
+    | throwError "StateM pure Triple did not produce a checked WP mapping"
+  let (reduced, equivalent, noWpHead, noStateRun) ← liftTermElabM do
+    let pointwise ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
+    let reduced ← Bridge.reducePredTrans pointwise
+    let reduced ← Bridge.reducePredTransWhnf 512 reduced
+    let equivalent ← isDefEq lowered reduced
+    let noWpHead := (reduced.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
+    let noStateRun := (reduced.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``StateT.run).isNone
+    pure (reduced, equivalent, noWpHead, noStateRun)
+  unless equivalent && noWpHead && noStateRun do
+    throwError "StateM pure WP did not expose its pinned run equation: {reduced}"
+
+#assert_state_m_pure_reduced statePureTripleRegression
 
 def RegressionOpaqueHeapProp : Type := Nat → Prop
 
