@@ -207,14 +207,16 @@ elab "#assert_noncanonical_complete_sup_rejected" : command => do
 
 #assert_noncanonical_complete_sup_rejected
 
-@[simp] theorem sourceSimpTrap (p : Prop) : p ∨ True = True := by
+@[simp] theorem sourceSimpTrap (p : Prop) : (p ∨ True) = True := by
   simp
 
 open Lean Elab Command Meta in
 elab "#assert_predtrans_ignores_source_simp" : command => do
   let unchanged ← liftTermElabM do
     withLocalDeclD `p (mkSort .zero) fun p => do
-      let expression := mkApp2 (mkConst ``Or [Level.zero]) p (mkConst ``True)
+      let expression := mkApp2 (mkConst ``Or) p (mkConst ``True)
+      unless (← isDefEq (← inferType expression) (mkSort .zero)) do
+        throwError "source-simp regression expression is not a proposition"
       let reduced ← Bridge.reducePredTrans expression
       pure (reduced == expression)
   unless unchanged do
