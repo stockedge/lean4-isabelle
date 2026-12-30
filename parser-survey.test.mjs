@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { additiveCoverageGate, auditOracleGuards, classifyLineGroups, expectedLineCounts, prepareParserSurveyInput } from './parser-survey.mjs'
+import { additiveCoverageGate, auditOracleGuards, classifyLineGroups, classifyNoNamedTheorems,
+  expectedLineCounts, prepareParserSurveyInput, validateSelectedSources } from './parser-survey.mjs'
 
 test('rewrites parser-located examples inside command wrappers and on the same line', () => {
   const source = '#guard_msgs in example : True := True.intro example : True := True.intro\n'
@@ -11,6 +12,15 @@ test('rewrites parser-located examples inside command wrappers and on the same l
     { line: 1, column: second, kind: 'example' }
   ])
   assert.equal(output, '#guard_msgs in noncomputable def SurveyExample1 : True := True.intro noncomputable def SurveyExample2 : True := True.intro\n')
+})
+
+test('rewrites only selected examples and preserves an existing noncomputable modifier', () => {
+  const source = 'example : True := True.intro\n#guard_msgs in noncomputable example : Nat := by exact 1\n'
+  const exampleColumn = source.split('\n')[1].indexOf('example')
+  const output = prepareParserSurveyInput(source, [
+    { line: 1, column: 0, kind: 'example' }, { line: 2, column: exampleColumn, kind: 'example' }
+  ], [2])
+  assert.equal(output, 'example : True := True.intro\n#guard_msgs in noncomputable def SurveyExample1 : Nat := by exact 1\n')
 })
 
 test('rejects parser columns that do not point to an example command', () => {
@@ -53,4 +63,26 @@ test('rejects empty inventories and any count below the expected additive total'
   assert.equal(additiveCoverageGate({ additions: 4, verifiedAdditions: 4, rejectedFiles: 1 }).ok, false)
   assert.equal(additiveCoverageGate({ additions: 4, verifiedAdditions: 4, rejectedFiles: 0,
     nonProofFiles: 0, unconfirmedFiles: 0 }).ok, true)
+})
+
+test('classifies only a fully accounted no-theorem runner result as program or unsupported', () => {
+  const sources = [{ line: 3, name: 'x' }]
+  const log = 'SOURCE 3 x\nPROGRAM x\n\nuncaught exception: no named theorems\n'
+  const validation = validateSelectedSources({ expected: { 3: 1 }, sources, programNames: ['x'] })
+  assert.equal(classifyNoNamedTheorems({ log, validation, statementCount: 0, mapNames: [],
+    rejectedNames: [], programNames: ['x'] }), 'program-only')
+  const wrongCount = validateSelectedSources({ expected: { 3: 2 }, sources, programNames: ['x'] })
+  assert.equal(classifyNoNamedTheorems({ log, validation: wrongCount, statementCount: 0, mapNames: [],
+    rejectedNames: [], programNames: ['x'] }), null)
+  assert.equal(classifyNoNamedTheorems({ log: 'Lean rejected input', validation, statementCount: 0,
+    mapNames: [], rejectedNames: [], programNames: ['x'] }), null)
+})
+
+test('requires exact selected source names with one disjoint map, reject, or program result', () => {
+  const expected = { 7: 2 }
+  const sources = [{ line: 7, name: 'a' }, { line: 7, name: 'b' }]
+  assert.equal(validateSelectedSources({ expected, sources, mapNames: ['a'], rejectedNames: ['b'] }).ok, true)
+  assert.equal(validateSelectedSources({ expected, sources: [...sources, sources[0]], mapNames: ['a', 'a', 'b'] }).ok, false)
+  assert.equal(validateSelectedSources({ expected, sources, mapNames: ['a'], rejectedNames: ['b'], unmappedNames: ['b'] }).ok, false)
+  assert.equal(validateSelectedSources({ expected, sources, mapNames: ['a'], programNames: ['b', 'extra'] }).ok, false)
 })
