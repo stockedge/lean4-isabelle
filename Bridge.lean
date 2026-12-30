@@ -3847,7 +3847,7 @@ next
     using bridge_signed_abs_midpoint[of ?m ?h x] m_eq hpos bounded by blast
   show ?thesis
   proof -
-    using middle Suc midpoint abs_mod abs_nat
+    show ?thesis using middle Suc midpoint abs_mod abs_nat
     apply (simp only: Suc midpoint abs_mod abs_nat)
     apply (simp only: bridge_signed_nat_def)
     apply (rule middle)
