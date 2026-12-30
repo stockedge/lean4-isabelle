@@ -8,7 +8,9 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const PINNED_COMMIT = '6be762c4573d467cf3159beda61a8e74cc269a36'
-export const TEST_PATTERN = '^tests/elab_fail/'
+// CTest names are relative to upstream/tests (e.g. `elab_fail/1007.lean`),
+// while the Git inventory is repository-relative (`tests/elab_fail/...`).
+export const TEST_PATTERN = '^elab_fail/'
 
 export function safeFixturePath(file) {
   return typeof file === 'string' && file.startsWith('tests/elab_fail/') &&
@@ -22,8 +24,8 @@ export function expectedCtestNames(trackedPaths) {
 }
 
 export function parseCtestListing(text) {
-  return [...text.matchAll(/^\s*Test\s+#\d+:\s+(tests\/elab_fail\/[^\s]+\.lean)\s*$/gm)]
-    .map(match => match[1]).sort()
+  return [...text.matchAll(/^\s*Test\s+#\d+:\s+(elab_fail\/[^\s]+\.lean)\s*$/gm)]
+    .map(match => `tests/${match[1]}`).sort()
 }
 
 export function compareFixtureSets(expected, registered) {
@@ -43,6 +45,8 @@ function run(command, args, opts = {}) {
 }
 
 export function runAudit({ root, ctestDir, timeoutSeconds = 120, parallel = 2, reportDir = 'build/negative-suite' }) {
+  reportDir = resolve(reportDir)
+  mkdirSync(reportDir, { recursive: true })
   const commit = git(root, 'rev-parse', 'HEAD')
   if (commit !== PINNED_COMMIT) throw Error(`expected pinned Lean ${PINNED_COMMIT}, got ${commit}`)
   try {
@@ -77,6 +81,8 @@ export function runAudit({ root, ctestDir, timeoutSeconds = 120, parallel = 2, r
     missing: diff.missing,
     unexpected: diff.unexpected,
     ctestDirectory: resolve(ctestDir),
+    ctestListing: listing.stdout,
+    ctestListingStderr: listing.stderr || '',
     ctestExitCode: null,
     status: 'not-run'
   }
@@ -84,7 +90,7 @@ export function runAudit({ root, ctestDir, timeoutSeconds = 120, parallel = 2, r
   let output = ''
   if (diff.missing.length || diff.unexpected.length) {
     report.status = 'registration-mismatch'
-    output = 'Registered CTest fixtures do not exactly match the pinned tracked elab_fail files.\n'
+    output = `Registered CTest fixtures do not exactly match the pinned tracked elab_fail files.\n${listing.stdout || ''}\n${listing.stderr || ''}`
   } else {
     const junit = resolve(reportDir, 'ctest-results.xml')
     const invocation = run('ctest', [
@@ -98,8 +104,6 @@ export function runAudit({ root, ctestDir, timeoutSeconds = 120, parallel = 2, r
     if (invocation.error) output += `\nRunner error: ${invocation.error.message}\n`
   }
 
-  reportDir = resolve(reportDir)
-  mkdirSync(reportDir, { recursive: true })
   writeFileSync(resolve(reportDir, 'results.json'), JSON.stringify(report, null, 2) + '\n')
   writeFileSync(resolve(reportDir, 'ctest.log'), output)
   return report

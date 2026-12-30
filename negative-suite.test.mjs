@@ -20,7 +20,9 @@ test('rejects unsafe or out-of-suite fixture paths', () => {
 
 test('parses only exact official elab_fail CTest names', () => {
   const listing = `Test project C:/lean/build/stage1\n  Test #1: tests/elab_fail/1007.lean\n  Test #2: tests/elab_fail/other case\n  Test #3: tests/elab/positive.lean\n`
-  assert.deepEqual(parseCtestListing(listing), ['tests/elab_fail/1007.lean'])
+  assert.deepEqual(parseCtestListing(listing), [])
+  const official = `Test project /lean/build/stage1\n  Test #1: elab_fail/1007.lean\n  Test #2: elab_fail/other case\n  Test #3: elab/positive.lean\n`
+  assert.deepEqual(parseCtestListing(official), ['tests/elab_fail/1007.lean'])
 })
 
 test('detects missing and unexpected CTest registrations', () => {
