@@ -3655,7 +3655,7 @@ partial def containsDvd (e : Expr) : Bool := Id.run do
 partial def hasOnlyNumeralDivisors (e : Expr) : Bool := Id.run do
   if e.isAppOfArity ``Dvd.dvd 4 then
     let divisor := e.getAppArgs[2]!
-    unless divisor.isAppOfArity ``OfNat.ofNat 3 && divisor.appFn!.appArg!.rawNatLit?.isSome do
+    unless divisor.isAppOfArity ``OfNat.ofNat 3 && (divisor.appFn!.appArg!.rawNatLit?.getD 0) > 0 do
       return false
   match e with
   | .app f a => return hasOnlyNumeralDivisors f && hasOnlyNumeralDivisors a
@@ -3664,7 +3664,7 @@ partial def hasOnlyNumeralDivisors (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return hasOnlyNumeralDivisors b
   | _ => return true
 
-def numeralLiteral (e : Expr) : Bool := Id.run do
+partial def numeralLiteral (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``OfNat.ofNat 3 then return e.appFn!.appArg!.rawNatLit?.isSome
   if e.isAppOfArity ``Neg.neg 3 then return numeralLiteral e.appArg!
@@ -4797,7 +4797,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains "(min " && prop.contains "(max " && prop.contains "::nat" then
+          if prop.contains "(min " && prop.contains "(max " && prop.contains "::nat" &&
+              !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
           else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
               (prop.contains "::nat" || prop.contains "::int") && !hasUnsupportedPresburgerOp info.type then
