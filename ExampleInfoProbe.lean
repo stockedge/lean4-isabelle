@@ -52,7 +52,7 @@ unsafe def main (_ : List String) : IO Unit := do
         match info with
         | .ofCustomInfo custom =>
           if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
-            if decl.isProof && decl.declName.toString.endsWith "_example" then
+            if decl.isProof && decl.kind.isExample then
               let line := info.stx.getPos?.map fun pos => (context.fileMap.toPosition pos).line
               match line, context.env.find? decl.declName with
               | some line, some (.defnInfo exampleDef) =>

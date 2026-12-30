@@ -112,9 +112,15 @@ jobs:
               const file="tests/elab/"+path; const row=JSON.parse(record.slice("DECL_AUDIT\t".length));
               row.file=file; results.push(row); sourceOverrides[file]=readFileSync(path,"utf8");
             }
+            const upstreamOutput=execFileSync("lean",["--run","DeclarationAudit.lean","upstream/tests/elab/grind_11124.lean"],{encoding:"utf8",maxBuffer:16*1024*1024});
+            const upstreamRecord=upstreamOutput.split(/\r?\n/).find(line=>line.startsWith("DECL_AUDIT\t"));
+            if(!upstreamRecord) throw Error("missing upstream declaration audit row: "+upstreamOutput.slice(-2000));
+            const upstreamRow=JSON.parse(upstreamRecord.slice("DECL_AUDIT\t".length));
+            upstreamRow.file="tests/elab/grind_11124.lean"; results.push(upstreamRow);
             writeFileSync("build/example-info/e2e/parser-report.json",JSON.stringify({commit,source:"repository-recovery-fixtures",sourceOverrides,results},null,2)+"\n");'
           node frontend-recovery.mjs upstream build/example-info/e2e/parser-report.json build/example-info/e2e/recovery \
-            tests/elab/ExampleRecoveryFixture.lean tests/elab/ExampleCollisionFixture.lean tests/elab/ExampleMultilineFixture.lean
+            tests/elab/ExampleRecoveryFixture.lean tests/elab/ExampleCollisionFixture.lean tests/elab/ExampleMultilineFixture.lean \
+            tests/elab/grind_11124.lean
           node --input-type=module -e '
             import {readFileSync} from "node:fs";
             const root="build/example-info/e2e/recovery/";
@@ -135,7 +141,17 @@ jobs:
             const multiline=report.results.find(row=>row.file.endsWith("ExampleMultilineFixture.lean"));
             if(!multiline.sources.some(row=>row.line===1) || multiline.verifiedDeclarations!==1)
               throw Error("multiline example was not recovered and replayed: "+JSON.stringify(multiline));
+            const upstream=report.results.find(row=>row.file==="tests/elab/grind_11124.lean");
+            if(upstream.sourceOrigin!=="pinned-upstream" || upstream.verifiedDeclarations!==1 ||
+              !upstream.sources.some(row=>row.line===13 && row.name==="SurveyRecoveredExample.«13»"))
+              throw Error("pinned unmodified example did not recover: "+JSON.stringify(upstream));
             console.log(JSON.stringify(report.results.map(row=>({file:row.file,verified:row.verifiedDeclarations,sources:row.sources,status:row.status}))));'
+          lean --run Bridge.lean ExampleNamedUnderscoreFixture.lean build/example-info/e2e/named-underscore.thy
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const theory=readFileSync("build/example-info/e2e/named-underscore.thy","utf8");
+            if(!theory.includes("lemma l0: \"True\"") || theory.includes("SurveyRecoveredExample"))
+              throw Error("normal mode dropped or reclassified the legitimate theorem ending in `_example`");'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

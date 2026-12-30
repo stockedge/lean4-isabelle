@@ -4692,11 +4692,6 @@ partial def hasRingIdealClass (e : Expr) : Bool := Id.run do
   | .proj _ _ b => return hasRingIdealClass b
   | _ => return false
 
-private def anonymousExampleName (name : Name) : Bool :=
-  match name with
-  | .str _ "_example" => true
-  | _ => false
-
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
@@ -4752,7 +4747,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let namedExample := wanted.isSome && info.isDefinition &&
       (match n with | .str _ s => s.startsWith "SurveyExample" | _ => false)
     unless info.isTheorem || namedExample do continue
-    if anonymousExampleName n then continue
     let some value := info.value? true | continue
     if let some lines := wanted then
       let line? ← match recoveredExampleLine? with
@@ -5590,7 +5584,7 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Arr
         match info with
         | .ofCustomInfo custom =>
           if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
-            if decl.isProof && Bridge.anonymousExampleName decl.declName then
+            if decl.isProof && decl.kind.isExample then
               match recoverySpan? context.fileMap decl.headerRef, recoverySpan? context.fileMap info.stx with
               | some header, some valueSpan =>
                 ((rows.1.push ({ line := header.startLine, info := decl, env := context.env, valueSpan } : RecoveryDeclaration)), rows.2)
