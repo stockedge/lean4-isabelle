@@ -260,6 +260,19 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 #assert_triple_iff_mapping idTripleIffRegression
 #assert_triple_iff_mapping stateTripleIffRegression
 
+inductive RegressionCustomProg (α : Type) where
+  | mk : α → RegressionCustomProg α
+
+instance : Std.WP.WP (RegressionCustomProg Nat) Nat Prop Unit where
+  trans _ := Std.WP.PredTrans.const True
+
+theorem customWPTripleRegression :
+    Std.WP.Triple (RegressionCustomProg.mk 1) True (fun _ => True) () := by
+  constructor
+  exact PartialOrder.rel_refl
+
+#assert_triple_iff_mapping customWPTripleRegression
+
 theorem proofIndexedImplicationRegression (P Q : Prop) (hpq : P → Q) (hqp : Q → P) :
     P ↔ Q := ⟨hpq, hqp⟩
 

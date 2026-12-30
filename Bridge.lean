@@ -432,11 +432,31 @@ private partial def markLogicalImplicationsCore (fuel : Nat) (e : Expr) : MetaM 
 def markLogicalImplications (e : Expr) : MetaM Expr :=
   markLogicalImplicationsCore 512 (stripLogicalImplicationMarkers e)
 
-private def runMetaBounded (userHeartbeats : Nat) (action : MetaM α) : CoreM α := do
+private def remainingHeartbeats : CoreM Nat := do
+  let context ← readThe Core.Context
+  if context.maxHeartbeats == 0 then return 1
   let start ← IO.getNumHeartbeats
-  withTheReader Core.Context (fun context =>
-    { context with initHeartbeats := start, maxHeartbeats := userHeartbeats * 1000 }) do
+  let spent := start - context.initHeartbeats
+  return context.maxHeartbeats - min context.maxHeartbeats spent
+
+private def runMetaBounded (userHeartbeats : Nat) (action : MetaM α) : CoreM α := do
+  let context ← readThe Core.Context
+  let start ← IO.getNumHeartbeats
+  let spent := start - context.initHeartbeats
+  let remaining := if context.maxHeartbeats == 0 then userHeartbeats * 1000
+    else context.maxHeartbeats - min context.maxHeartbeats spent
+  let budget := min (userHeartbeats * 1000) remaining
+  if budget == 0 then throwError "translation heartbeat budget exhausted"
+  withTheReader Core.Context (fun c => { c with initHeartbeats := start, maxHeartbeats := budget }) do
     Meta.MetaM.run' action
+
+private def attemptBounded (action : CoreM α) : CoreM (Option α) :=
+  tryCatchRuntimeEx action fun ex =>
+    if ex.isMaxHeartbeat then pure none else throw ex
+
+private def attemptMetaBounded (userHeartbeats : Nat) (action : MetaM α) : CoreM (Option α) := do
+  if (← remainingHeartbeats) == 0 then return none
+  attemptBounded (runMetaBounded userHeartbeats action)
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
 def timeScales : List (Name × Nat) :=
@@ -5335,7 +5355,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     -- Triple.iff is an explicit equivalence conversion. Predicate-transformer
     -- normalization remains defeq-only and tries the pinned simp rules first.
     let tripleLowering? ← if (info.type.find? fun e => e.isAppOf ``Std.WP.Triple).isSome then
-        try Meta.MetaM.run' (lowerTripleType? info.type) catch _ => pure none
+        try
+          match ← attemptMetaBounded 5000 (lowerTripleType? info.type) with
+          | some result => pure result
+          | none => pure none
+        catch _ => pure none
       else pure none
     let tripleMappingVerified ← match tripleLowering? with
       | some (lowered, evidence) => do
@@ -5350,7 +5374,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         | none => info.type
       else info.type
     let sanitizedBaseType := stripLogicalImplicationMarkers rawBaseType
-    let baseType ← try runMetaBounded 5000 (markLogicalImplicationsCore 512 sanitizedBaseType) catch _ => pure sanitizedBaseType
+    let baseType ← try
+        match ← attemptMetaBounded 5000
+            (markLogicalImplicationsCore 512 sanitizedBaseType) with
+        | some marked => pure marked
+        | none => pure sanitizedBaseType
+      catch _ => pure sanitizedBaseType
     let hasPredTrans := (baseType.find? fun e =>
       e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome
     let needsWpReduction := tripleMappingVerified || hasPredTrans
@@ -5358,15 +5387,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     if baseType != sanitizedBaseType then
       candidates := candidates.push sanitizedBaseType
     if needsWpReduction then
-      try
-        let reduced ← runMetaBounded 20000 (reducePredTrans baseType)
-        let cleaned := stripLogicalImplicationMarkers reduced
-        let candidate ← runMetaBounded 5000 (markLogicalImplicationsCore 512 cleaned)
-        if (Kernel.isDefEq env {} baseType candidate).toOption == some true then
-          candidates := #[candidate, baseType]
-          if baseType != sanitizedBaseType then
-            candidates := candidates.push sanitizedBaseType
-      catch _ => pure ()
+      let candidate? ← try
+          attemptMetaBounded 20000 do
+            let reduced ← reducePredTrans baseType
+            let cleaned := stripLogicalImplicationMarkers reduced
+            let candidate ← markLogicalImplicationsCore 512 cleaned
+            if (Kernel.isDefEq env {} baseType candidate).toOption == some true then
+              pure (some candidate)
+            else pure none
+        catch _ => pure none
+      if let some (some candidate) := candidate? then
+        candidates := #[candidate, baseType]
+        if baseType != sanitizedBaseType then
+          candidates := candidates.push sanitizedBaseType
     let mut original : Except String (String × Array (List String × String)) :=
       if !tripleMappingVerified then
         match deriv with
@@ -5394,23 +5427,26 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           break
     if needsWpReduction then
       if let .error _ := ordinary then
-        try
-          let reduced ← runMetaBounded 20000 (reducePredTransWhnf 512 baseType)
-          let cleaned := stripLogicalImplicationMarkers reduced
-          let fallback ← runMetaBounded 5000 (markLogicalImplicationsCore 512 cleaned)
-
-          if (Kernel.isDefEq env {} baseType fallback).toOption == some true then
-            let direct := match deriv with
-              | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])
-              | none => translateType env ds fallback
-            let relaxed := match direct with
-              | .ok _ => direct
-              | .error _ => translateType env ds fallback true
-            if let .ok _ := relaxed then
-              if let .error _ := original then original := direct
-              ordinary := relaxed
-              translationType := fallback
-        catch _ => pure ()
+        let fallback? ← try
+            attemptMetaBounded 20000 do
+              let reduced ← reducePredTransWhnf 512 baseType
+              let cleaned := stripLogicalImplicationMarkers reduced
+              let fallback ← markLogicalImplicationsCore 512 cleaned
+              if (Kernel.isDefEq env {} baseType fallback).toOption == some true then
+                pure (some fallback)
+              else pure none
+          catch _ => pure none
+        if let some (some fallback) := fallback? then
+          let direct := match deriv with
+            | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])
+            | none => translateType env ds fallback
+          let relaxed := match direct with
+            | .ok _ => direct
+            | .error _ => translateType env ds fallback true
+          if let .ok _ := relaxed then
+            if let .error _ := original then original := direct
+            ordinary := relaxed
+            translationType := fallback
     let translated := match ordinary with
       | .ok _ => ordinary
       | .error _ => match tagObligation? env translationType with
