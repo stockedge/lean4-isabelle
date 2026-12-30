@@ -122,3 +122,63 @@ test('report credits only reachable declarations and checks the pinned exit line
   const forged = runReport(root, forgedOut)
   assert.notEqual(forged.status, 0)
 })
+
+test('report verifies diagnostic exclusions without crediting their declarations', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'survey-report-guarded-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const root = join(dir, 'run'), cwd = join(dir, 'out')
+  mkdirSync(root); mkdirSync(cwd)
+  setup(root, 16)
+  const diagnostics = [
+    { line: 5, kind: 'theorem', guardedBy: 4, outcome: 'expected-error', expectedError: 'reserved name' },
+    { line: 6, kind: 'example', guardedBy: 5, outcome: 'guarded-unverified', guardMode: '#guard_msgs (drop error) in' }
+  ]
+  for (let shard = 0; shard < 16; shard++) {
+    const path = join(root, `survey-${shard}`, 'inventory.json')
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    value.rows[0].candidates = [[4, 'theorem'], [5, 'theorem'], [6, 'example']]
+    value.rows[0].guardedDiagnostics = diagnostics
+    writeFileSync(path, JSON.stringify(value))
+  }
+  const resultPath = join(root, 'survey-0', 'survey', 'results.jsonl')
+  const records = readFileSync(resultPath, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const record = records.find(item => item.file === 'a.lean')
+  record.status = 'partial-checked'
+  record.theory = 'Survey0'
+  record.possibleDeclarations = 3
+  record.sources = [[4, 'sample']]
+  record.mapping = ['l0 sample #[] true']
+  record.guardedDiagnostics = diagnostics
+  record.unresolvedDiagnostics = diagnostics
+  const surveyDir = join(root, 'survey-0', 'survey')
+  const block = `lemma l0: True by simp\nML \\<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\\<close>\n`
+  const header = 'theory Survey0 imports Main\n\n'
+  writeFileSync(join(surveyDir, 'Survey0.thy'), header + block + 'end\n')
+  writeFileSync(join(surveyDir, 'Survey0P0.thy'), 'theory Survey0P0 imports Main\n\n' + block + 'end\n')
+  record.parts = [{ name: 'Survey0P0', status: 'batch-checked', map: record.mapping }]
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(root, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'partial-checked': 1 }))
+  const valid = runReport(root, cwd)
+  assert.equal(valid.status, 0, valid.stderr || valid.stdout)
+  const coverage = JSON.parse(readFileSync(join(cwd, 'coverage.json'), 'utf8'))
+  const item = coverage.files.find(row => row.file === 'a.lean')
+  assert.equal(item.proofGuided, 1)
+  assert.equal(item.expectedDiagnosticFailureCount, 1)
+  assert.equal(item.unverifiedDiagnosticCount, 1)
+
+  record.status = 'batch-checked'
+  writeFileSync(resultPath, records.map(value => JSON.stringify(value)).join('\n') + '\n')
+  writeFileSync(join(root, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'batch-checked': 1 }))
+  const falseFullDir = join(dir, 'false-full-out')
+  mkdirSync(falseFullDir)
+  const falseFull = runReport(root, falseFullDir)
+  assert.notEqual(falseFull.status, 0)
+
+  record.status = 'partial-checked'
+  record.unresolvedDiagnostics = [diagnostics[0]]
+  writeFileSync(resultPath, records.map(value => JSON.stringify(value)).join('\n') + '\n')
+  const forgedDir = join(dir, 'forged-out')
+  mkdirSync(forgedDir)
+  const forged = runReport(root, forgedDir)
+  assert.notEqual(forged.status, 0)
+})

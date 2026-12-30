@@ -28,12 +28,50 @@ test('keeps guarded expected-error examples as diagnostic cases instead of proof
   const source = '/--\nerror: Unknown constant `MyBool.true`\n-/\n#guard_msgs in\nexample := MyBool.true\n'
   const line = source.split('\n').length - 1
   assert.deepEqual(guardedDiagnosticCases(source, [[line, 'example']]), [{ line, kind: 'example',
-    guardedBy: line - 1, expectedError: 'Unknown constant `MyBool.true`' }])
+    guardedBy: line - 1, outcome: 'expected-error', expectedError: 'Unknown constant `MyBool.true`' }])
   assert.deepEqual(guardedDiagnosticCases('example : True := True.intro\n', [[1, 'example']]), [])
   const mixed = '/--\nerror: Invalid field `every`\n-/\n#guard_msgs in\nexample := x.every\n#guard_msgs in example := x.all\n'
   assert.deepEqual(guardedDiagnosticCases(mixed, [[5, 'example'], [6, 'example']]), [
-    { line: 5, kind: 'example', guardedBy: 4, expectedError: 'Invalid field `every`' }
+    { line: 5, kind: 'example', guardedBy: 4, outcome: 'expected-error', expectedError: 'Invalid field `every`' }
   ])
+})
+
+test('associates expected errors through contiguous Lean command wrappers', () => {
+  const source = [
+    '/-- error: cannot omit referenced section variable `α` -/',
+    '#guard_msgs in',
+    'variable (α : Type) in',
+    'omit α in',
+    'theorem t12 (a : α) : True := trivial',
+    '',
+    '/-- error: type of theorem `g` is not a proposition -/',
+    '#guard_msgs (error) in',
+    'mutual',
+    'theorem f (x : Nat) : x = x := rfl',
+    'theorem g (x : Nat) : Nat := x + 1',
+    'end'
+  ].join('\n')
+  assert.deepEqual(guardedDiagnosticCases(source, [[5, 'theorem'], [10, 'theorem'], [11, 'theorem']]), [
+    { line: 5, kind: 'theorem', guardedBy: 2, outcome: 'expected-error',
+      expectedError: 'cannot omit referenced section variable `α`' },
+    { line: 10, kind: 'theorem', guardedBy: 8, outcome: 'guarded-sibling-unverified',
+      diagnosticTarget: 'g', expectedError: 'type of theorem `g` is not a proposition' },
+    { line: 11, kind: 'theorem', guardedBy: 8, outcome: 'expected-error',
+      expectedError: 'type of theorem `g` is not a proposition' }
+  ])
+  const unrelated = '#guard_msgs in set_option trace.foo true in\ntheorem after : True := True.intro\n'
+  assert.deepEqual(guardedDiagnosticCases(unrelated, [[2, 'theorem']]), [])
+})
+
+test('keeps drop-error declarations explicitly unverified and does not infer success', () => {
+  const source = [
+    '-- upstream drops errors and trace output for this command',
+    '#guard_msgs (drop error, trace) in',
+    'set_option trace.grind.split true in',
+    'example : True := by trivial'
+  ].join('\n')
+  assert.deepEqual(guardedDiagnosticCases(source, [[4, 'example']]), [{ line: 4, kind: 'example',
+    guardedBy: 2, outcome: 'guarded-unverified', guardMode: '#guard_msgs (drop error, trace) in' }])
 })
 
 test('records only same-line ext_iff declarations as generated attribute companions', () => {

@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 import {writeFileSync,mkdirSync} from 'node:fs'
 import {readFixture} from './fixture.mjs'
 import {codeLines,exitLine} from './declaration-audit.mjs'
+import {guardedDiagnosticCases} from './survey-provenance.mjs'
 const root=process.argv[2]
 if(!root) throw Error('usage: node audit.mjs /path/to/lean4')
 const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',maxBuffer:16*1024*1024})
@@ -18,7 +19,7 @@ for(const file of files){
     const match=line.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|local|unsafe)\s+)*(theorem|lemma|example)\b/)
     if(match) candidates.push([i+1,match[1]])
   }
-  rows.push({file,candidates,exitLine:exitLine(text),
+  rows.push({file,candidates,exitLine:exitLine(text),guardedDiagnostics:guardedDiagnosticCases(text,candidates),
     possibleHole:/\b(sorry|admit)\b/.test(text),possibleAxiom:/^\s*axiom\b/m.test(text)})
 }
 const count=rs=>({files:rs.length,withCandidates:rs.filter(r=>r.candidates.length).length,

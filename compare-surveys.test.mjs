@@ -225,6 +225,66 @@ test('all-post-#exit files remain explicit and receive no proof credit', t => {
   assert.equal(forged.left.counts.error, 1)
 })
 
+test('checked records separate expected-error and unresolved guarded candidates', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-guarded-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run)
+  const diagnostics = [
+    { line: 5, kind: 'theorem', guardedBy: 4, outcome: 'expected-error', expectedError: 'reserved name' },
+    { line: 6, kind: 'example', guardedBy: 5, outcome: 'guarded-unverified', guardMode: '#guard_msgs (drop error) in' }
+  ]
+  for (let shard = 0; shard < 4; shard++) {
+    const path = join(run, `survey-${shard}`, 'inventory.json')
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    value.rows[0].candidates = [[4, 'theorem'], [5, 'theorem'], [6, 'example']]
+    value.rows[0].guardedDiagnostics = diagnostics
+    writeFileSync(path, JSON.stringify(value))
+  }
+  const resultPath = join(run, 'survey-0', 'survey', 'results.jsonl')
+  const records = readFileSync(resultPath, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const record = records.find(item => item.file === 'a.lean')
+  record.status = 'partial-checked'
+  record.possibleDeclarations = 3
+  record.guardedDiagnostics = diagnostics
+  record.unresolvedDiagnostics = diagnostics
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(run, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'partial-checked': 1 }))
+  const valid = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(valid.left.counts.error || 0, 0, JSON.stringify(valid.left.issues))
+  assert.equal(valid.left.verifiedDeclarations, 4)
+  record.status = 'batch-checked'
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(run, 'survey-0', 'survey', 'summary.json'), JSON.stringify({ 'batch-checked': 1 }))
+  const falseFull = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(falseFull.left.counts.error, 1)
+  record.status = 'partial-checked'
+  record.unresolvedDiagnostics = [diagnostics[0]]
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  const forged = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(forged.left.counts.error, 1)
+})
+
+test('a guarded expected diagnostic does not suppress an emitted source', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-guarded-source-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  const diagnostics = [{ line: 4, kind: 'theorem', guardedBy: 3, outcome: 'expected-error', expectedError: 'upstream diagnostic' }]
+  const inventoryWithGuard = { ...inventory, rows: rows.map((row, index) => index === 0
+    ? { ...row, guardedDiagnostics: diagnostics } : row) }
+  setupRun(run, { inventoryOverride: inventoryWithGuard })
+  const resultPath = join(run, 'survey-0', 'survey', 'results.jsonl')
+  const records = readFileSync(resultPath, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const record = records.find(item => item.file === 'a.lean')
+  record.guardedDiagnostics = diagnostics
+  writeFileSync(resultPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  const valid = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.equal(valid.left.counts.error || 0, 0, JSON.stringify(valid.left.issues))
+  assert.equal(valid.left.verifiedDeclarations, 4)
+})
+
 test('four, eight, and sixteen shard runs compare with identical inventories', t => {
   const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
