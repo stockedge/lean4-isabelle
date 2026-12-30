@@ -333,7 +333,7 @@ def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
     let expected ← Meta.mkAppM ``Iff #[e, result]
     unless (← Meta.isDefEq (← Meta.inferType evidence) expected) do
       throwError "constructed Triple equivalence evidence has the wrong type"
-    return some (← Meta.instantiateMVars result, ← Meta.instantiateMVars evidence)
+    return some (← instantiateMVars result, ← instantiateMVars evidence)
 
 private def isCompleteLatticeOperator (e : Expr) : Bool :=
   let fn := e.getAppFn
@@ -5285,41 +5285,52 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         if (Kernel.isDefEq env {} baseType candidate).toOption == some true then
           candidates := #[candidate, baseType]
       catch _ => pure ()
-    let mut original : Except String (String × Array String) := .error "unsupported Triple/WP form"
+    let mut original : Except String (String × Array (List String × String)) :=
+      if !tripleMappingVerified then
+        match deriv with
+        | some (stmt, _) => .ok (stmt, #[])
+        | none => translateType env ds baseType
+      else translateType env ds baseType
     let mut translationType := baseType
     for candidate in candidates do
       let direct := match deriv with
         | some (stmt, _) => if tripleMappingVerified then translateType env ds candidate else .ok (stmt, #[])
         | none => translateType env ds candidate
-      if direct.isOk then
+      if let .ok _ := direct then
         original := direct
         translationType := candidate
         break
-    let mut ordinary := original
-    if ordinary.isError then
+    let mut ordinary := match original with
+      | .ok _ => original
+      | .error _ => translateType env ds translationType true
+    if let .error _ := ordinary then
       for candidate in candidates do
         let relaxed := translateType env ds candidate true
-        if relaxed.isOk then
+        if let .ok _ := relaxed then
           ordinary := relaxed
           translationType := candidate
           break
-    if needsWpReduction && ordinary.isError then
-      try
-        let fallback ← Meta.MetaM.run' (reducePredTransWhnf 4096 baseType)
-        if (Kernel.isDefEq env {} baseType fallback).toOption == some true then
-          let direct := match deriv with
-            | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])
-            | none => translateType env ds fallback
-          let relaxed := if direct.isOk then direct else translateType env ds fallback true
-          if relaxed.isOk then
-            if original.isError then original := direct
-            ordinary := relaxed
-            translationType := fallback
-      catch _ => pure ()
-    let translated := if ordinary.isOk then ordinary else
-      match tagObligation? env translationType with
-      | some obligation => translateType env ds obligation true
-      | none => ordinary
+    if needsWpReduction then
+      if let .error _ := ordinary then
+        try
+          let fallback ← Meta.MetaM.run' (reducePredTransWhnf 4096 baseType)
+          if (Kernel.isDefEq env {} baseType fallback).toOption == some true then
+            let direct := match deriv with
+              | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])
+              | none => translateType env ds fallback
+            let relaxed := match direct with
+              | .ok _ => direct
+              | .error _ => translateType env ds fallback true
+            if let .ok _ := relaxed then
+              if let .error _ := original then original := direct
+              ordinary := relaxed
+              translationType := fallback
+        catch _ => pure ()
+    let translated := match ordinary with
+      | .ok _ => ordinary
+      | .error _ => match tagObligation? env translationType with
+        | some obligation => translateType env ds obligation true
+        | none => ordinary
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
