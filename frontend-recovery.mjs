@@ -27,6 +27,14 @@ export function planFrontendRecovery({ file, source, parserRow }) {
     return { file, status: 'interactive-harness-required', sourceHash: sha256(source), sourceBytes: Buffer.byteLength(source), lines: [], candidates: [] }
 
   const diagnostics = guardedDiagnosticCases(source, candidates.map(c => [c.line, c.kind]))
+  const parseErrors = parserRow.parseErrors ?? []
+  const parseErrorCount = parserRow.parseErrorCount ?? parseErrors.length
+  const trustedStatus = (parserRow.status === 'parsed' && parseErrorCount === 0) ||
+    (parserRow.status === 'parse-error' && parseErrorCount > 0)
+  const diagnosticsComplete = trustedStatus && Number.isSafeInteger(parseErrorCount) &&
+    parseErrorCount === parseErrors.length && parseErrors.every(error =>
+      Number.isSafeInteger(error?.line) && error.line > 0 &&
+      Number.isSafeInteger(error?.column) && error.column >= 0)
   const diagnosticByLine = new Map(diagnostics.map(row => [row.line, row]))
   const counts = new Map()
   for (const c of candidates) counts.set(c.line, (counts.get(c.line) || 0) + 1)
@@ -38,31 +46,56 @@ export function planFrontendRecovery({ file, source, parserRow }) {
     const diagnosticsHere = diagnostics.filter(c => c.line === line)
     const kinds = [...new Set(sameLine.map(c => c.kind))]
     let reason
+    const candidate = sameLine[0]
     if (excludedAfterExit.has(line)) reason = 'after-exit-unreachable'
     else if (sameLine.length !== 1) reason = 'ambiguous-same-line-declarations'
-    else if (kinds[0] === 'example') reason = 'anonymous-example-needs-source-rewrite'
     else if (diagnosticByLine.has(line)) reason = diagnosticsHere[0]?.outcome === 'expected-error'
       ? 'guarded-expected-error' : 'guarded-outcome-unverified'
-    else if (!['theorem', 'lemma'].includes(kinds[0])) reason = 'unsupported-candidate-kind'
-    return { line, count: sameLine.length, kind: kinds[0], sourceLine: sourceLines[line - 1] ?? null,
+    else if (!trustedStatus) reason = 'parser-row-status-untrusted'
+    else if (!diagnosticsComplete) reason = 'parser-diagnostics-incomplete'
+    else if (!validCandidateSpan(candidate)) reason = 'parser-span-invalid'
+    else if (parseErrors.some(error => parserDiagnosticOverlaps(error, candidate))) reason = 'parser-diagnostic-overlap'
+    else if (!['theorem', 'lemma', 'example'].includes(kinds[0])) reason = 'unsupported-candidate-kind'
+    return { line, count: sameLine.length, kind: kinds[0], column: candidate?.column,
+      endLine: candidate?.endLine, endColumn: candidate?.endColumn,
+      sourceLine: sourceLines[line - 1] ?? null,
       eligible: !reason, ...(reason ? { reason } : {}) }
   })
-  return { file, status: parserRow.status === 'parsed' ? 'eligible-for-partial-frontend' : 'parser-row-has-errors',
+  return { file, status: parserRow.status === 'parsed' ? 'eligible-for-partial-frontend' : 'parser-errors-present',
     parserStatus: parserRow.status, exitLine: exit,
-    parseErrorCount: parserRow.parseErrorCount ?? parserRow.parseErrors?.length ?? 0,
-    parseErrors: parserRow.parseErrors ?? [], sourceHash: sha256(source), sourceBytes: Buffer.byteLength(source),
+    parseErrorCount,
+    parseErrors, sourceHash: sha256(source), sourceBytes: Buffer.byteLength(source),
     candidates: lineRows, lines: lineRows.filter(row => row.eligible).map(row => row.line) }
+}
+
+function validCandidateSpan(candidate) {
+  return Number.isSafeInteger(candidate?.line) && candidate.line > 0 &&
+    Number.isSafeInteger(candidate?.column) && candidate.column >= 0 &&
+    Number.isSafeInteger(candidate?.endLine) && candidate.endLine >= candidate.line &&
+    Number.isSafeInteger(candidate?.endColumn) && candidate.endColumn >= 0 &&
+    (candidate.endLine > candidate.line || candidate.endColumn >= candidate.column)
+}
+
+function parserDiagnosticOverlaps(error, candidate) {
+  if (!Number.isSafeInteger(error?.line) || !Number.isSafeInteger(error?.column)) return true
+  const start = [candidate.line, candidate.column ?? 0]
+  const end = [candidate.endLine, candidate.endColumn]
+  const point = [error.line, error.column]
+  const compare = (a, b) => a[0] - b[0] || a[1] - b[1]
+  return compare(point, start) >= 0 && compare(point, end) <= 0
 }
 
 export function verifiedRecoveryCount({ plan, frontend, sourceAccounting, sources, rejected = [],
   programs = [], unmapped = [], mapRows = [], oracle, isabelle }) {
-  if (!plan || !frontend?.frontendHasErrors || !frontend.environmentAvailable || !oracle?.ok || !isabelle?.passed)
+  if (!plan || typeof frontend?.frontendHasErrors !== 'boolean' || !frontend.environmentAvailable || !oracle?.ok ||
+      !(isabelle?.passed || (isabelle?.checkedLemmaIds?.length ?? 0) > 0))
     return 0
-  if (plan.status !== 'eligible-for-partial-frontend') return 0
+  if (!['eligible-for-partial-frontend', 'parser-errors-present'].includes(plan.status)) return 0
   const guarded = new Set(oracle.guarded || [])
   const byName = new Map()
   const sourceNameCounts = new Map()
   const idOwners = new Map()
+  const checkedIds = new Set(isabelle.checkedLemmaIds ?? (isabelle.passed ? oracle.guarded : []))
   for (const row of sources) sourceNameCounts.set(row.name, (sourceNameCounts.get(row.name) || 0) + 1)
   for (const row of mapRows) {
     if (!byName.has(row.name)) byName.set(row.name, [])
@@ -83,11 +116,85 @@ export function verifiedRecoveryCount({ plan, frontend, sourceAccounting, source
       const unmappedCount = unmapped.filter(item => item === name).length
       const categoryCount = mapped.length + rejectedCount + programCount + unmappedCount
       return mapped.length === 1 && guarded.has(mapped[0]) &&
-        categoryCount === 1 && sourceNameCounts.get(name) === 1 && idOwners.get(mapped[0]) === 1
+        checkedIds.has(mapped[0]) && categoryCount === 1 &&
+        sourceNameCounts.get(name) === 1 && idOwners.get(mapped[0]) === 1
     })
     if (lineGood) verified += expected
   }
   return verified
+}
+
+export function partitionRecoveryTheory(theory, width = 20) {
+  if (!Number.isSafeInteger(width) || width < 1) throw Error('recovery chunk width must be positive')
+  const pieces = theory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+  const header = pieces.shift()
+  if (!header?.startsWith('theory Replay imports ')) throw Error('recovery theory has an unexpected header')
+  const blocks = pieces.filter(block => /^lemma l\d+:/m.test(block))
+  if (blocks.length !== (theory.match(/^lemma l\d+:/gm) || []).length)
+    throw Error('recovery theory contains unaccounted material between lemma blocks')
+  return { header, blocks, chunks: Array.from({ length: Math.ceil(blocks.length / width) }, (_, index) =>
+    blocks.slice(index * width, (index + 1) * width)) }
+}
+
+function recoverySummary(results) {
+  return { files: results.length,
+    frontendErrors: results.filter(row => row.frontend?.frontendHasErrors).length,
+    parserDiagnostics: results.reduce((count, row) => count + (row.parseErrorCount || 0), 0),
+    parserCandidates: results.reduce((count, row) => count + row.candidates.reduce((n, candidate) => n + candidate.count, 0), 0),
+    eligibleCandidateLines: results.reduce((count, row) => count + row.candidates.filter(candidate => candidate.eligible).length, 0),
+    verifiedDeclarations: results.reduce((count, row) => count + (row.verifiedDeclarations || 0), 0),
+    failedIsabelleProofs: results.reduce((count, row) => count + (row.isabelle?.failedLemmaIds?.length || 0), 0),
+    isabelleUnconfirmedLemmas: results.reduce((count, row) => count + (row.isabelle?.unconfirmedLemmaIds?.length || 0), 0),
+    fullFileChecked: false }
+}
+
+export function isRecoveryProofFailure(log) {
+  return /\*\*\* Failed to finish proof|Failed to apply(?: method| this method)?|Failed to refine|proof failed|Unsolved goals/i.test(log)
+}
+
+function replayRecoveryTheory({ dir, theory, isabelle, timeoutMs, onProgress = () => {} }) {
+  const partition = partitionRecoveryTheory(theory, 20)
+  const outcomes = new Map()
+  const attemptLogs = []
+  let attempt = 0
+  const build = blocks => {
+    const name = `FrontendRecoveryPart${String(attempt++).padStart(4, '0')}`
+    const ids = blocks.map(block => block.match(/^lemma (l\d+):/m)?.[1])
+    if (ids.some(id => !id)) throw Error('recovery partition contains an unlabelled lemma')
+    const part = partition.header.replace('theory Replay ', `theory ${name} `) + blocks.join('') + 'end\n'
+    writeFileSync(resolve(dir, `${name}.thy`), part)
+    writeFileSync(resolve(dir, 'ROOT'), `session FrontendRecovery = HOL +\n  theories\n    ${name}\n`)
+    const proc = run(isabelle, ['build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=180', '-D', dir],
+      { cwd: dir, timeout: timeoutMs, env: { ...process.env,
+        _JAVA_OPTIONS: '-Xms64m -Xmx768m -XX:ActiveProcessorCount=2' } })
+    const log = `${proc.stdout || ''}\n${proc.stderr || ''}${proc.error ? `\n${proc.error.message}` : ''}`
+    writeFileSync(resolve(dir, `isabelle-part-${String(attempt - 1).padStart(4, '0')}.log`), log)
+    const proofFailure = isRecoveryProofFailure(log)
+    attemptLogs.push({ theory: name, statementCount: blocks.length, exitCode: proc.status,
+      runnerError: proc.error?.code ?? null, proofFailure })
+    if (proc.status === 0 && !proc.error) {
+      for (const id of ids) outcomes.set(id, 'checked')
+      onProgress({ currentTheory: name, outcomes: Object.fromEntries(outcomes), attempts: attemptLogs })
+      return
+    }
+    if (proofFailure && blocks.length > 1) {
+      onProgress({ currentTheory: name, currentStatus: 'failed-proof-splitting',
+        outcomes: Object.fromEntries(outcomes), attempts: attemptLogs })
+      const middle = Math.floor(blocks.length / 2)
+      build(blocks.slice(0, middle))
+      build(blocks.slice(middle))
+      return
+    }
+    for (const id of ids) outcomes.set(id, proofFailure ? 'failed-proof' : 'unconfirmed-runner-or-theory-error')
+    onProgress({ currentTheory: name, outcomes: Object.fromEntries(outcomes), attempts: attemptLogs })
+  }
+  for (const chunk of partition.chunks) build(chunk)
+  const allIds = partition.blocks.map(block => block.match(/^lemma (l\d+):/m)[1])
+  const checkedLemmaIds = allIds.filter(id => outcomes.get(id) === 'checked')
+  const failedLemmaIds = allIds.filter(id => outcomes.get(id) === 'failed-proof')
+  const unconfirmedLemmaIds = allIds.filter(id => outcomes.get(id) === 'unconfirmed-runner-or-theory-error')
+  return { passed: allIds.length > 0 && checkedLemmaIds.length === allIds.length,
+    checkedLemmaIds, failedLemmaIds, unconfirmedLemmaIds, attempts: attemptLogs }
 }
 
 function run(bin, args, opts = {}) {
@@ -188,20 +295,13 @@ export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
     try { theory = removeGeneratedSurveyLemmas(theory, mapLines, new Set(generatedNames)).theory }
     catch (error) { results.push({ ...plan, status: 'generated-proof-accounting-error', frontend, detail: error.message }); continue }
     const oracle = auditOracleGuards(theory)
-    let isabelleResult = { passed: false, status: 'not-run' }
-    if (proc.status === 0 && existsSync(output) && frontend.environmentAvailable && !frontend.frontendHasErrors) {
-      // Never treat a clean recovery path as recovery: only a true original
-      // frontend error reaches this condition, and it is deliberately false.
-      isabelleResult = { passed: false, status: 'file-frontend-error-retained' }
-    } else if (proc.status === 0 && existsSync(output) && frontend.environmentAvailable && oracle.ok) {
-      const rootPath = resolve(dir, 'ROOT')
-      writeFileSync(rootPath, 'session FrontendRecovery = HOL +\n  theories Replay\n')
+    let isabelleResult = { passed: false, status: 'not-run', checkedLemmaIds: [], failedLemmaIds: [], unconfirmedLemmaIds: [] }
+    if (proc.status === 0 && existsSync(output) && frontend.environmentAvailable && oracle.ok) {
       if (theory !== readFileSync(output, 'utf8')) writeFileSync(output, theory)
-      const built = run(isabelle, ['build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=180', '-D', dir],
-        { cwd: dir, timeout: timeoutMs })
-      writeFileSync(resolve(dir, 'isabelle.log'), `${built.stdout || ''}\n${built.stderr || ''}`)
-      isabelleResult = { passed: built.status === 0, exitCode: built.status,
-        error: built.error?.message || undefined }
+      isabelleResult = replayRecoveryTheory({ dir, theory, isabelle, timeoutMs,
+        onProgress: progress => writeFileSync(resolve(dir, 'replay-progress.json'), JSON.stringify({
+          file, frontend, sourceHash: plan.sourceHash, progress
+        }, null, 2) + '\n') })
     }
     const verifiedDeclarations = verifiedRecoveryCount({ plan, frontend, sourceAccounting,
       sources: generated.sources, rejected: rejectNames.filter(name => !generatedNamesSet.has(name)),
@@ -216,7 +316,7 @@ export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
       verifiedDeclarations,
       fullFileChecked: false })
   }
-  const report = { upstreamCommit: commit, bridgeSha256: bridgeHash, results }
+  const report = { upstreamCommit: commit, bridgeSha256: bridgeHash, totals: recoverySummary(results), results }
   writeFileSync(resolve(out, 'recovery-report.json'), JSON.stringify(report, null, 2) + '\n')
   return report
 }
