@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareSurveyRuns } from './compare-surveys.mjs'
@@ -96,6 +97,43 @@ test('a checked result with altered theory text is an error, not coverage', t =>
   assert.equal(result.right.counts.error, 1)
   assert.equal(result.right.verifiedDeclarations, 3)
   assert.match(result.right.issues.find(issue => issue.includes('a.lean')), /checked mapping differs/)
+})
+
+test('legacy recovery-source fallback requires explicit opt-in and exact recorded hash', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-legacy-recovery-source-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run)
+  const shard = join(run, 'survey-0', 'survey')
+  const resultsPath = join(shard, 'results.jsonl')
+  const records = readFileSync(resultsPath, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const record = records.find(item => item.file === 'a.lean')
+  const sourceTheory = 'Survey0Recovery0'
+  const sourceArtifact = `${sourceTheory}.recovery-source`
+  const text = `theory ${sourceTheory} imports Main\n\nlemma l0: True by simp\n${oracleGuard('l0')}\nend\n`
+  const sourceHash = createHash('sha256').update(text).digest('hex')
+  const map = ['l0 sample #[propext] false']
+  writeFileSync(join(shard, `${sourceTheory}.thy`), text)
+  Object.assign(record, {
+    status: 'manifest-recovery-checked', theory: 'Survey0',
+    sources: [[4, 'sample']], mapping: map, missing: [], rejected: [], programs: [],
+    parts: [{ name: sourceTheory, sourceTheory, sourceArtifact, sourceHash, manifestLines: [4],
+      status: 'batch-checked', map }],
+    recovery: { outcomes: [{ lines: [4], status: 'ok', theory: sourceTheory, sourceArtifact, sourceHash }] }
+  })
+  writeFileSync(resultsPath, records.map(item => JSON.stringify(item)).join('\n') + '\n')
+  writeFileSync(join(shard, 'summary.json'), JSON.stringify({ 'manifest-recovery-checked': 1 }))
+
+  const strict = compareSurveyRuns(run, run, { allowTestInventory: true })
+  assert.ok(strict.left.issues.some(issue => issue.includes('missing independent recovery source snapshot')))
+  const legacy = compareSurveyRuns(run, run, { allowTestInventory: true, allowLegacyRecoverySource: true })
+  assert.equal(legacy.left.issues.length, 0, JSON.stringify(legacy.left.issues))
+  assert.equal(legacy.right.verifiedDeclarations, 4)
+
+  writeFileSync(join(shard, `${sourceTheory}.thy`), text + '\n')
+  const tampered = compareSurveyRuns(run, run, { allowTestInventory: true, allowLegacyRecoverySource: true })
+  assert.ok(tampered.left.issues.some(issue => issue.includes('recovery source snapshot hash mismatch')))
 })
 
 test('malformed lines and mismatched inventory are reported', t => {

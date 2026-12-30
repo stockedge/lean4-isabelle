@@ -16,7 +16,8 @@ function theoryParts(text) {
 
 export function verifyRecoveryEvidence({ theory, status, recovery, parts = [], mapping = [],
   sources = [], missing = [], unresolvedDiagnostics = [], rejected = [], expectedLines,
-  programs = [], readTheory, readArtifact, requireOracles = false }) {
+  programs = [], readTheory, readArtifact, requireOracles = false,
+  allowLegacyRecoverySource = false }) {
   if (!recovery || !Array.isArray(recovery.outcomes) || typeof readTheory !== 'function')
     fail('recovery report is missing replay evidence')
   const expected = [...expectedLines].sort((a, b) => a - b)
@@ -64,9 +65,18 @@ export function verifyRecoveryEvidence({ theory, status, recovery, parts = [], m
       fail('recovery part is outside its successful manifest chunk')
     const outcome = recovery.outcomes.find(item => item.theory === part.sourceTheory)
     if (!outcome || !part.sourceArtifact || part.sourceArtifact !== outcome.sourceArtifact ||
+        part.sourceArtifact !== `${part.sourceTheory}.recovery-source` ||
         typeof part.sourceHash !== 'string' || part.sourceHash !== outcome.sourceHash || typeof readArtifact !== 'function')
       fail('recovery part lacks an independent original output snapshot')
-    const sourceText = readArtifact(part.sourceArtifact)
+    let sourceText
+    try { sourceText = readArtifact(part.sourceArtifact) }
+    catch (error) {
+      if (!allowLegacyRecoverySource || error?.code !== 'ENOENT')
+        fail(error?.code === 'ENOENT' ? 'missing independent recovery source snapshot' : `cannot read recovery source snapshot: ${error.message}`)
+      if (typeof readTheory !== 'function') fail('legacy recovery source fallback has no theory reader')
+      sourceText = readTheory(part.sourceTheory)
+    }
+    if (typeof sourceText !== 'string') fail('missing independent recovery source snapshot')
     if (createHash('sha256').update(sourceText).digest('hex') !== part.sourceHash)
       fail('recovery source snapshot hash mismatch')
     const source = theoryParts(sourceText)

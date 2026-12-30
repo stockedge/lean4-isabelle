@@ -10,17 +10,35 @@ const replay = theory.replace(`theory ${sourceName} `, `theory ${name} `)
 const sourceArtifact = 'Survey7Recovery0.recovery-source'
 const sourceHash = createHash('sha256').update(theory).digest('hex')
 const map = ['l0 Demo.ok #[propext] false']
-const files = new Map([[name, replay], [sourceArtifact, theory]])
+const files = new Map([[name, replay], [sourceName, theory], [sourceArtifact, theory]])
+const readFile = key => {
+  if (!files.has(key)) throw Object.assign(new Error(`missing ${key}`), { code: 'ENOENT' })
+  return files.get(key)
+}
 const base = {
   theory: 'Survey7', status: 'manifest-recovery-checked',
   recovery: { outcomes: [{ lines: [4], status: 'ok', theory: sourceName, sourceArtifact, sourceHash }] },
   parts: [{ name, sourceTheory: sourceName, sourceArtifact, sourceHash, manifestLines: [4], status: 'batch-checked', map }],
   mapping: map, sources: [[4, 'Demo.ok']], missing: [], unresolvedDiagnostics: [], rejected: [],
-  expectedLines: [4], readTheory: key => files.get(key), readArtifact: key => files.get(key)
+  expectedLines: [4], readTheory: readFile, readArtifact: readFile
 }
 
 test('complete recovery validates exact per-chunk source and replay files', () => {
   assert.doesNotThrow(() => verifyRecoveryEvidence(base))
+})
+
+test('legacy recovery theory fallback is explicit and hash pinned', () => {
+  files.delete(sourceArtifact)
+  assert.throws(() => verifyRecoveryEvidence(base), /missing independent recovery source snapshot/)
+  assert.doesNotThrow(() => verifyRecoveryEvidence({ ...base, allowLegacyRecoverySource: true }))
+  files.set(sourceName, theory + '\n')
+  assert.throws(() => verifyRecoveryEvidence({ ...base, allowLegacyRecoverySource: true }), /snapshot hash mismatch/)
+  files.set(sourceName, theory)
+  assert.throws(() => verifyRecoveryEvidence({ ...base, allowLegacyRecoverySource: true,
+    parts: [{ ...base.parts[0], sourceArtifact: `${sourceName}Other.recovery-source` }],
+    recovery: { outcomes: [{ lines: [4], status: 'ok', theory: sourceName,
+      sourceArtifact: `${sourceName}Other.recovery-source`, sourceHash }] } }), /independent original output snapshot/)
+  files.set(sourceArtifact, theory)
 })
 
 test('partial recovery keeps a failed manifest leaf unconfirmed and out of mapping', () => {
