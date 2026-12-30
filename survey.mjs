@@ -144,7 +144,10 @@ for (const [i,r] of candidates.entries()){
   if(p.status!==0 || !existsSync(output)){
     const status=surveyFailureStatus({candidateCount:lines.length,programs:r.programs,missing:r.missing,
       sources:r.sources,log,error:p.error})
+    const diagnosticLog=`${i}-${r.file.replace(/[^A-Za-z0-9._-]/g,'_')}.log`
+    writeFileSync(base+'/'+diagnosticLog,log)
     report(r,status,{detail:log.slice(-350),exitStatus:p.status,signal:p.signal,
+      diagnosticLog,
       spawnError:p.error?{code:p.error.code,message:p.error.message}:undefined})
     continue
   }

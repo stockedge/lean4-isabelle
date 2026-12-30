@@ -6,6 +6,8 @@ jobs:
   parser-additive:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    env:
+      PARSER_AUDIT_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,9 +39,10 @@ jobs:
         run: |
           lean --version
           isabelle version
-          node --test parser-inventory.test.mjs parser-survey.test.mjs
+          node --test parser-inventory.test.mjs parser-survey.test.mjs parser-coverage.test.mjs
           node --check parser-inventory.mjs
           node --check parser-survey.mjs
+          node --check parser-coverage.mjs
       - name: Scan pinned parser corpus
         run: |
           node audit.mjs upstream
@@ -59,10 +62,14 @@ jobs:
           node parser-survey.mjs upstream build/parser-inventory/additions.json --cohort partial --output-dir build/parser-survey-partial || partial_status=$?
           test -s build/parser-survey/results.json
           test -s build/parser-survey-partial/results.json
-          echo "additive inventory exit=$inventory_status; baseline survey exit=$baseline_status; partial survey exit=$partial_status"
+          coverage_status=0
+          node parser-coverage.mjs build/inventory.json build/declaration-audit/report.json build/parser-inventory/additions.json build/parser-survey/results.json build/parser-survey-partial/results.json build/parser-coverage.json || coverage_status=$?
+          test -s build/parser-coverage.json
+          echo "additive inventory exit=$inventory_status; baseline survey exit=$baseline_status; partial survey exit=$partial_status; same-run coverage exit=$coverage_status"
           test "$inventory_status" -eq 0
           test "$baseline_status" -eq 0
           test "$partial_status" -eq 0
+          test "$coverage_status" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -73,4 +80,5 @@ jobs:
             build/parser-inventory/**
             build/parser-survey/**
             build/parser-survey-partial/**
+            build/parser-coverage.json
           if-no-files-found: ignore

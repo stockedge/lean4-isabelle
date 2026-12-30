@@ -69,6 +69,23 @@ workflow runs the parser comparison, additive inventory, Lean translation, and
 Isabelle replay. It uploads unresolved entries and failed translation artifacts
 even when the final coverage gate fails.
 
+The workflow also writes `build/parser-coverage.json` from both cohort reports.
+It checks SHA-256 links from the legacy inventory and parser audit to the
+additive inventory, and from that exact additive inventory to both survey
+reports, then verifies each
+candidate ID and line group once. The workflow ID and attempt travel with the
+inventory and both reports, so matching bytes from different workflow attempts
+cannot be combined. It also checks parser-versus-legacy multiplicity and keeps
+parse errors, recovered partial rows, and exclusions in the report. Its total covers additive candidates only;
+legacy `SurveyN` results from another run are intentionally not added to that
+number. The last recorded run verified 23 of 29 partial additions, including
+the guided-let `simpUnusedArgs.lean` cases; six remained unverified because
+their emitted Lean sources were rejected. The baseline cohort verified 13 of
+85 additions. Within that baseline, `defeqAttrib.lean` verified 9 of 15
+additions; its six rejected lines were not credited. Taken together, that
+earlier run verified 36 of 114 additive candidates. These are earlier
+workflow results, not current run totals.
+
 This is flight-lane evidence about the statements translated by the pinned
 bridge and checked by Isabelle. Parser recovery failures, unsupported
 declarations, expected negative fixtures, and post-`#exit` text remain outside
