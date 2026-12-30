@@ -123,6 +123,12 @@ theorem abstractPiOfPropRegression (p : Prop) :
   funext i
   exact CompleteLattice.ofProp_apply p i
 
+theorem abstractPredicateSupRegression (c : l → Prop) :
+    Lean.Order.CompleteLattice.sup c = Lean.Order.CompleteLattice.sup c := rfl
+
+theorem abstractPredicateInfRegression (c : l → Prop) :
+    Lean.Order.inf c = Lean.Order.inf c := rfl
+
 theorem abstractOfPropRegression (p q : Prop) (r : Nat → Prop) (x y : l) :
     (⌜True⌝ ⊓ x ⊔ (⨆ _ : Nat, ⊥) ⊔ ⌜False⌝ ⊓ y : l) = x ⊓ (⨅ _ : Nat, ⊤) ∧
       (⌜p⌝ ⊓ ⌜q⌝ ⊔ ⨆ i, ⌜r i⌝ : l) = ⌜(p ∧ q) ∨ ∃ i, r i⌝ := by
@@ -168,6 +174,8 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits abstractPiMeetRegression "inf"
 #assert_abstract_lattice_emits abstractPiJoinRegression "sup"
 #assert_abstract_lattice_emits abstractPiOfPropRegression "if"
+#assert_abstract_lattice_emits abstractPredicateSupRegression "Sup {"
+#assert_abstract_lattice_emits abstractPredicateInfRegression "Inf {"
 #assert_abstract_lattice_emits abstractOfPropRegression "if"
 #assert_abstract_lattice_emits abstractOfPropRegression "top::'a0::complete_lattice"
 #assert_abstract_lattice_emits abstractOfPropRegression "bot::'a0::complete_lattice"
@@ -186,3 +194,15 @@ elab "#assert_lattice_not_lowered " target:ident : command => do
     throwError "lattice helper lowered a partially applied operator"
 
 #assert_lattice_not_lowered singletonPartialJoin
+
+open Lean Elab Command in
+elab "#assert_noncanonical_complete_sup_rejected" : command => do
+  let fakeDictionary := mkFVar ⟨`fakeCompleteLattice⟩
+  let predicate := mkLambda `x .default (mkConst ``Nat) (mkConst ``True)
+  let application := mkAppN (mkConst ``Lean.Order.CompleteLattice.sup [Level.zero])
+    #[mkConst ``Nat, fakeDictionary, predicate]
+  match Bridge.emit application with
+  | .error _ => pure ()
+  | .ok output => throwError "accepted a noncanonical complete-lattice dictionary: {output}"
+
+#assert_noncanonical_complete_sup_rejected

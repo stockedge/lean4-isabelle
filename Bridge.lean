@@ -1,6 +1,6 @@
 import Lean.Elab.Frontend
 import Lean.Util.CollectAxioms
-import Lean.Meta.Reduce
+import Lean.Meta.Tactic.Simp
 import Std.WP
 import Lean.AutoDecl
 open Lean
@@ -285,48 +285,18 @@ end Bridge.PointwiseLattice
 
 namespace Bridge
 
-private def isCompleteLatticeOperator (e : Expr) : Bool :=
-  let fn := e.getAppFn
-  [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
-    ``Lean.Order.top, ``Lean.Order.bot, ``Lean.Order.CompleteLattice.ofProp,
-    ``Lean.Order.CompleteLattice.sup, ``Lean.Order.inf, ``Lean.Order.himp].any
-      (fun n => fn.isConstOf n)
-
--- Reduce predicate-transformer applications to expose their state computation,
--- while leaving complete-lattice operations intact for the pointwise lowering
--- pass. Reducing an entire proposition eagerly can unfold those operations to
--- their `Classical.choice` implementations and lose the abstract lattice head.
-private partial def reducePredTrans (fuel : Nat) (e : Expr) : MetaM Expr := do
-  if fuel == 0 || isCompleteLatticeOperator e then return e
-  let e ← Meta.whnf e
-  if isCompleteLatticeOperator e then return e
-  let fuel := fuel - 1
-  match e with
-  | .app .. =>
-    let f ← reducePredTrans fuel e.getAppFn
-    let mut args := e.getAppArgs
-    let finfo? ← try
-      some <$> Meta.getFunInfoNArgs f args.size
-    catch _ => pure none
-    if let some finfo := finfo? then
-      for i in [:args.size] do
-        if let some info := finfo.paramInfo[i]? then
-          if info.isExplicit then
-            let arg := args[i]!
-            unless (← Meta.isProof arg) do
-              args := args.set! i (← reducePredTrans fuel arg)
-        else
-          let arg := args[i]!
-          unless (← Meta.isProof arg) do
-            args := args.set! i (← reducePredTrans fuel arg)
-    return mkAppN f args
-  | .lam .. => Meta.lambdaTelescope e fun xs body => do
-    Meta.mkLambdaFVars xs (← reducePredTrans fuel body)
-  | .forallE .. => Meta.forallTelescope e fun xs body => do
-    Meta.mkForallFVars xs (← reducePredTrans fuel body)
-  | .mdata md b => return .mdata md (← reducePredTrans fuel b)
-  | .proj n i b => return .proj n i (← reducePredTrans fuel b)
-  | _ => return e
+-- Apply only the pinned WP/monad apply equations to expose predicate-transformer
+-- semantics. In particular, do not use the ambient simp set: source declarations
+-- may add rules that change the proposition being translated.
+private def reducePredTrans (e : Expr) : MetaM Expr := do
+  let mut theorems : Meta.SimpTheoremsArray := #[{}]
+  for name in [``Std.WP.WP.trans_apply_eq, ``Std.WP.Id.wp_apply_eq,
+      ``Std.WP.StateT.wp_apply_eq] do
+    let proof ← Meta.mkConstWithFreshMVarLevels name
+    theorems ← theorems.addTheorem (.decl name) proof
+  let ctx ← Meta.Simp.mkContext (simpTheorems := theorems)
+  let (result, _) ← Meta.simp e ctx
+  return result.expr
 
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
@@ -552,6 +522,24 @@ partial def carrier? (a : Expr) : Option (String × String) := do
     return (set, s!"({s} \\<Rightarrow> {t})")
   let .fvar ⟨.num .anonymous i⟩ := a | none
   return (s!"A{i}", s!"'a{i}")
+
+partial def hasSupportedCompleteLattice (type dictionary : Expr) : Bool := Id.run do
+  let type := type.consumeMData
+  let dictionary := dictionary.consumeMData
+  if (abstractCompletePairIndex? type dictionary).isSome then return true
+  if type == .sort .zero && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
+    return true
+  if type.isConstOf ``Unit && dictionary.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+    return true
+  if let some (α, β, leftDictionary, rightDictionary) :=
+      Bridge.PointwiseLattice.productParts? type dictionary then
+    return hasSupportedCompleteLattice α leftDictionary &&
+      hasSupportedCompleteLattice β rightDictionary
+  if let some (_, _, codomain, _, pointwise) := Bridge.PointwiseLattice.piParts? type dictionary then
+    let .lam _ _ childDictionary _ := pointwise.consumeMData | return false
+    if codomain.hasLooseBVars || childDictionary.hasLooseBVars then return false
+    return hasSupportedCompleteLattice codomain childDictionary
+  return false
 
 -- A Vector is represented by its elements, with both its length index and
 -- any abstract element carrier enforced at the quantifier.
@@ -1563,12 +1551,17 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if let some i := abstractCompleteCCPOIndex? args[0]! args[1]! then
         return s!"(bot::'a{i}::complete_lattice)"
     if (fn == ``Lean.Order.CompleteLattice.sup || fn == ``Lean.Order.inf) && args.size == 3 then
+      unless hasSupportedCompleteLattice args[0]! args[1]! do
+        throw "unsupported complete lattice predicate dictionary"
       let kind ← ty args[0]!
+      let carrier := match carrier? args[0]! with
+        | some (domain, _) => domain
+        | none => "UNIV"
       let predicate ← emit args[2]! ctx
       let value := s!"latticeValue{ctx.length}"
       let operation := if fn == ``Lean.Order.CompleteLattice.sup then "Sup" else "Inf"
-      return "(" ++ operation ++ " {" ++ value ++ "::" ++ kind ++ ". (" ++
-        predicate ++ " " ++ value ++ ")})"
+      return "(" ++ operation ++ " {" ++ value ++ "::" ++ kind ++ ". " ++ value ++
+        " \\<in> " ++ carrier ++ " \\<and> (" ++ predicate ++ " " ++ value ++ ")})"
     if args.size >= 2 && (abstractCompletePairIndex? args[0]! args[1]!).isSome then
       let kind ← ty args[0]!
       if fn == ``Lean.Order.join && args.size == 4 then
@@ -5202,7 +5195,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     let translationType ← if (info.type.find? fun e =>
         e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome then
       try
-        let candidate ← Meta.MetaM.run' (reducePredTrans 4096 info.type)
+        let candidate ← Meta.MetaM.run' (reducePredTrans info.type)
         if (Kernel.isDefEq env {} info.type candidate).toOption == some true then
           pure candidate
         else pure info.type
