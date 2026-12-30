@@ -258,6 +258,9 @@ jobs:
             node survey.mjs upstream "/$src.lean" || rc=$?
             test "$rc" = 1
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const a=require('assert/strict');a.equal(r.file,'tests/elab/$src.lean');a.equal(r.status,'partial-checked');a.equal(r.sources.length,$count);a.equal(r.mapping.length,$verified);a.equal(r.rejected.length,$count-$verified);a.ok(r.rejected.every(x=>x.endsWith('forbidden axiom $axiom')))"
+            if [[ "$src" == grind_norm_sym_option ]]; then
+              node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const a=require('assert/strict');for(const [line,name] of [[1,'SurveyExample10'],[2,'SurveyExample11']])a.ok(r.mapping.some(x=>x.startsWith('l'+line+' '+name+' ')&&x.endsWith(' true')),name+' must replay its source proof')"
+            fi
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
       - name: Replay constructor indices and disjoint sums

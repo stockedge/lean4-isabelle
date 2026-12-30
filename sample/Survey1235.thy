@@ -2,14 +2,48 @@ theory Survey1235 imports Main "HOL.Rat" begin
 unbundle bit_operations_syntax
 lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x :: nat
   by (metis mod_mod_cancel mod_less_eq_dividend)
+lemma bridge_eq_true: "P \<Longrightarrow> P = True" for P
+  by blast
+lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
+  by blast
 lemma l0: "(\<forall>x0::bool. (\<forall>x1::bool. ((\<not> (x0 \<or> x1)) \<longrightarrow> (\<not> x0))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\<close>
 lemma l1: "(\<forall>x0::nat. x0 \<in> {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)} \<longrightarrow> ((x0 = (97::nat)) \<longrightarrow> (x0 = (97::nat))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule impI)
+  apply (rule ccontr)
+  apply (rule iffD1)
+  apply (rule HOL.trans)
+  apply (rule HOL.sym)
+  apply (rule bridge_eq_true)
+  apply (rule HOL.trans)
+  apply (rule arg_cong)
+  apply (assumption | simp)
+  apply (rule refl | simp)
+  apply (rule bridge_eq_false)
+  apply (assumption | simp)
+  apply (rule TrueI)
+  done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l1}) then () else error "oracle dependency: l1"\<close>
 lemma l2: "(\<forall>x0::(nat list). x0 \<in> (lists {c::nat. c < 55296 \<or> (57344 \<le> c \<and> c < 1114112)}) \<longrightarrow> ((x0 = (([97,98]::nat list) @ ([99]::nat list))) \<longrightarrow> (x0 = ([97,98,99]::nat list))))"
-  by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule impI)
+  apply (rule ccontr)
+  apply (rule iffD1)
+  apply (rule HOL.trans)
+  apply (rule HOL.sym)
+  apply (rule bridge_eq_true)
+  apply (rule iffD1)
+  apply (rule arg_cong)
+  apply (rule refl | simp)
+  apply (assumption | simp)
+  apply (rule bridge_eq_false)
+  apply (assumption | simp)
+  apply (rule TrueI)
+  done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l2}) then () else error "oracle dependency: l2"\<close>
 lemma l3: "(\<forall>x0::nat. x0 < 2 ^ (8::nat) \<longrightarrow> ((x0 = ((((3::nat) mod (2 ^ (8::nat))) + ((5::nat) mod (2 ^ (8::nat)))) mod (2 ^ (8::nat)))) \<longrightarrow> (x0 = ((8::nat) mod (2 ^ (8::nat))))))"
   by ((simp add: mod_mult_left_eq div_mult2_eq[symmetric] mult.assoc; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
