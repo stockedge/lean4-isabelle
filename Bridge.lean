@@ -6310,6 +6310,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
+          let divisorCount := if prop.contains "::int" && containsDvd info.type then (intLinearAtomCounts info.type).2 else 0
           if hasBitVecAllOnesToIntConclusion info.type then
             "  by (((rule allI)+; simp only: Let_def bridge_signed_nat_all_ones; fail) | (" ++ standard ++ "))"
           else if hasBitVecGetLsbDOfNatConclusion info.type then
@@ -6334,16 +6335,17 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
+          else if prop.contains "::int" && !prop.contains "::nat" &&
+              containsDvd info.type && divisorCount >= 2 &&
+              isCooperLinearContradiction info.type &&
+              !hasUnsupportedPresburgerOp info.type then
+            "  by ((intro allI impI; presburger; fail) | (" ++ standard ++ "))"
           else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
               prop.contains "::int" && !prop.contains "::nat" &&
               !prop.contains "::ring_1" && !prop.contains "::comm_ring_1" &&
               !prop.contains "::semiring_1" && !prop.contains "::comm_semiring_1" &&
               !prop.contains "::field" && !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
-          else if prop.contains "::int" && !prop.contains "::nat" &&
-              containsDvd info.type && isCooperLinearContradiction info.type &&
-              !hasUnsupportedPresburgerOp info.type then
-            "  by ((intro allI impI; presburger; fail) | (" ++ standard ++ "))"
           else if prop.contains "::rat" && prop.contains " / (" && prop.contains " * " &&
               !prop.contains "inverse " && hasOnlyPositiveRatDivisors info.type then
             "  by ((" ++ standard ++ "; fail) | (intro allI; simp add: field_simps; algebra))"
