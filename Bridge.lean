@@ -4878,6 +4878,9 @@ lemma bridge_lexD:
             else candidate k handle TERM _ => find_candidate (k + 1)
                               | ERROR _ => find_candidate (k + 1)
           val (scale,scaled,cert) = find_candidate 1
+          val scaledZero = HOLogic.mk_Trueprop (HOLogic.mk_eq (scaled,HOLogic.mk_number T 0))
+          val scaledFact = Goal.prove c [] [] scaledZero
+            (fn {context,...} => Method.insert_tac context (cert :: prems) 1 THEN asm_full_simp_tac context 1)
           fun nnd_prem th =
             let
               val p = HOLogic.dest_Trueprop (Thm.prop_of th)
@@ -4888,20 +4891,20 @@ lemma bridge_lexD:
                | _ => false
             end
             handle TERM _ => false
-          val cancel = if scale = 1 then cert else
+          val goalEq = HOLogic.mk_Trueprop (HOLogic.mk_eq (lhs,rhs))
+          val cancel = if scale = 1 then
+            Goal.prove c [] [] goalEq
+              (fn {context,...} => Method.insert_tac context [scaledFact] 1 THEN asm_full_simp_tac context 1)
+          else
             let
               val SOME nnd = get_first (fn th => if nnd_prem th then SOME th else NONE) prems
-              val scaledZero = HOLogic.mk_Trueprop (HOLogic.mk_eq (scaled,HOLogic.mk_number T 0))
-              val scaledFact = Goal.prove c [] [] scaledZero
-                (fn {context,...} => Method.insert_tac context (cert :: prems) 1 THEN asm_full_simp_tac context 1)
-              val goalEq = HOLogic.mk_Trueprop (HOLogic.mk_eq (lhs,rhs))
+              fun specialize th t =
+                Drule.infer_instantiate' c [NONE, SOME (Thm.cterm_of c t)] @{thm spec} OF [th]
+              val nndAt = specialize (specialize nnd (HOLogic.mk_number HOLogic.natT scale)) target
             in Goal.prove c [] [] goalEq (fn {context,...} =>
-              Method.insert_tac context [nnd,scaledFact] 1 THEN
-              asm_full_simp_tac context 1 THEN
-              Metis_Tactic.metis_tac [] ATP_Problem_Generate.combsN context [] 1) end
+              Method.insert_tac context [nndAt,scaledFact] 1 THEN asm_full_simp_tac context 1) end
           in Method.insert_tac c (cancel :: prems) 1 THEN
-            asm_full_simp_tac c 1 THEN
-            Metis_Tactic.metis_tac [] ATP_Problem_Generate.combsN c [] 1
+            asm_full_simp_tac c 1
           end
         end
     in SIMPLE_METHOD' (Subgoal.FOCUS prove ctxt) end)
