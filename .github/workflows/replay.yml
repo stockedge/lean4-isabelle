@@ -201,6 +201,10 @@ jobs:
             node -e "const r=JSON.parse(require('fs').readFileSync('build/survey/results.jsonl','utf8'));const a=require('assert/strict');a.equal(r.file,'tests/$src.lean');a.equal(r.status,$total===$checked?'batch-checked':'partial-checked');a.equal(r.sources.length,$total);a.equal(r.mapping.length,$checked);a.equal(r.rejected.length,$total-$checked)"
             diff -u "sample/Survey$theory.thy" "build/survey/Survey$theory.thy"
           done
+      - name: Replay omega arithmetic and default proof binders
+        run: |
+          node survey.mjs upstream /grind_cutsat_omega.lean
+          node -e "const fs=require('fs'),a=require('assert/strict'),r=JSON.parse(fs.readFileSync('build/survey/results.jsonl','utf8'));a.equal(r.file,'tests/elab/grind_cutsat_omega.lean');a.equal(r.status,'batch-checked');a.equal(r.sources.length,169);a.equal(r.mapping.length,168);a.equal(r.rejected.length,0);a.deepEqual(r.programs,['PROGRAM _private.ReplayInput.0.SurveyExample137']);a.ok(r.mapping.some(x=>x.startsWith('l35 _private.ReplayInput.0.SurveyExample130 ')));const t=fs.readFileSync('build/survey/Survey1021.thy','utf8'),b=String.fromCharCode(92);a.ok(t.includes('(x0 '+b+'<le> x1) '+b+'<longrightarrow> (x0 < (x1 + (1::nat)))'))"
       - name: Replay arithmetic congruence and Option normalization
         run: |
           for case in grind_cutsat_nat_eq:42:39:1019:sorryAx grind_norm_sym_option:22:21:1235:g_ax; do
