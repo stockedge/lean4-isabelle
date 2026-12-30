@@ -1,5 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {spawnSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+import {createHash} from 'node:crypto'
 import {buildParserCoverage} from './parser-coverage.mjs'
 
 const commit='6be762c4573d467cf3159beda61a8e74cc269a36'
@@ -67,4 +73,24 @@ test('coverage rejects stale inventories, duplicate sites, overlap, and forged o
   const repeated=input();repeated.baselineReport.results[0].oracleGuards.guarded=['l0','l0']
   repeated.baselineReport.results[0].statementCount=2
   assert.throws(()=>buildParserCoverage(repeated),/lacks whole-theory Isabelle oracle evidence/)
+})
+
+test('coverage CLI accepts six file paths and writes a same-run report',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'parser-coverage-cli-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const data=input(),hash=bytes=>createHash('sha256').update(bytes).digest('hex')
+  const legacyBytes=Buffer.from(JSON.stringify(data.legacyInventory)),auditBytes=Buffer.from(JSON.stringify({commit}))
+  data.additionsInventory.legacyInventorySha256=hash(legacyBytes)
+  data.additionsInventory.parserAuditSha256=hash(auditBytes)
+  const additionsBytes=Buffer.from(JSON.stringify(data.additionsInventory))
+  data.baselineReport.inventorySha256=hash(additionsBytes)
+  data.partialReport.inventorySha256=hash(additionsBytes)
+  const files=[['legacy.json',legacyBytes],['audit.json',auditBytes],['additions.json',additionsBytes],
+    ['baseline.json',Buffer.from(JSON.stringify(data.baselineReport))],['partial.json',Buffer.from(JSON.stringify(data.partialReport))]]
+  for(const [name,bytes] of files)writeFileSync(join(dir,name),bytes)
+  const output=join(dir,'coverage.json')
+  const cli=spawnSync(process.execPath,[fileURLToPath(new URL('./parser-coverage.mjs',import.meta.url)),
+    ...files.map(([name])=>join(dir,name)),output],{encoding:'utf8'})
+  assert.equal(cli.status,0,cli.stderr||cli.stdout)
+  assert.equal(JSON.parse(readFileSync(output,'utf8')).additive.verified,2)
 })

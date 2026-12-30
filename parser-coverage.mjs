@@ -189,7 +189,7 @@ export function buildParserCoverage({ legacyInventory, additionsInventory, basel
 
 function main(args) {
   if (args.length !== 6) throw Error('usage: node parser-coverage.mjs legacy-inventory.json parser-audit.json additions.json baseline-results.json partial-results.json output.json')
-  const [legacyPath, parserAuditPath, additionsPath, baselinePath, partialPath, outputPath] = args.map(resolve)
+  const [legacyPath, parserAuditPath, additionsPath, baselinePath, partialPath, outputPath] = args.map(arg => resolve(arg))
   const legacyBytes = readFileSync(legacyPath), parserAuditBytes = readFileSync(parserAuditPath), additionsBytes = readFileSync(additionsPath)
   const coverage = buildParserCoverage({ legacyInventory: JSON.parse(legacyBytes.toString('utf8')),
     additionsInventory: JSON.parse(additionsBytes.toString('utf8')),
