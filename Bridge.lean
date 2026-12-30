@@ -2799,6 +2799,34 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``id 2 then return ← steps e.appArg!
     none
 
+def isProofDeclaration (env : Environment) (type : Expr) : Bool :=
+  match Kernel.check env {} type with
+  | .ok sort => (Kernel.isDefEq env {} sort (mkSort .zero)).toOption == some true
+  | .error _ => false
+
+-- Inline only safe proof definitions nested under the current source owner.
+-- This exposes Lean-generated `_proof_*` helpers without unfolding imported
+-- library declarations or unrelated user definitions. The fuel bounds every
+-- path; Isabelle still checks the resulting tactic against the original goal.
+partial def expandProofHelpers (env : Environment) (owner : Name) (e : Expr) (fuel : Nat) : Expr := Id.run do
+  if fuel == 0 then return e
+  let fn := e.getAppFn
+  if let some name := fn.constName? then
+    if name.toString.startsWith (owner.toString ++ ".") then
+      if let some (.defnInfo info) := env.constants.map₂.find? name then
+        if info.safety == .safe && isProofDeclaration env info.type then
+          let body := (mkAppN info.value e.getAppArgs).headBeta
+          if body != e then return expandProofHelpers env owner body (fuel - 1)
+  match e with
+  | .app f a => return mkApp (expandProofHelpers env owner f (fuel - 1)) (expandProofHelpers env owner a (fuel - 1))
+  | .forallE n t b bi => return .forallE n (expandProofHelpers env owner t (fuel - 1)) (expandProofHelpers env owner b (fuel - 1)) bi
+  | .lam n t b bi => return .lam n (expandProofHelpers env owner t (fuel - 1)) (expandProofHelpers env owner b (fuel - 1)) bi
+  | .letE n t v b nondep => return .letE n (expandProofHelpers env owner t (fuel - 1))
+      (expandProofHelpers env owner v (fuel - 1)) (expandProofHelpers env owner b (fuel - 1)) nondep
+  | .mdata md b => return .mdata md (expandProofHelpers env owner b (fuel - 1))
+  | .proj n i b => return .proj n i (expandProofHelpers env owner b (fuel - 1))
+  | _ => return e
+
 -- An unparameterized data type with nullary constructors is in bijection
 -- with the initial segment of the naturals indexed by constructor order.
 def enumSize? (env : Environment) (n : Name) : Option Nat := do
@@ -4715,7 +4743,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps value
+    let sourceProof := expandProofHelpers env n value 64
+    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then

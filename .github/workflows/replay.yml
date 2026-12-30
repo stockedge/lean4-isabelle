@@ -33,13 +33,13 @@ jobs:
           const log = fs.readFileSync('build/source-steps/bridge.log', 'utf8')
           const theory = fs.readFileSync('build/source-steps/Replay.thy', 'utf8')
           const lines = log.split(/\r?\n/).filter(line => /^l\d+ proofsteps_/.test(line))
-          a.equal(lines.length, 4)
+          a.equal(lines.length, 6)
           const blocks = theory.split(/(?=^lemma l\d+:)/m)
           const blockFor = line => {
             const id = line.split(' ')[0]
             return blocks.find(block => block.startsWith(`lemma ${id}:`))
           }
-          for (const name of ['proofsteps_ccontr_assumption', 'proofsteps_ccontr_apply', 'proofsteps_ccontr_parametric']) {
+          for (const name of ['proofsteps_ccontr_assumption', 'proofsteps_ccontr_apply', 'proofsteps_ccontr_parametric', 'proofsteps_helper_use']) {
             const line = lines.find(value => value.includes(` ${name} `))
             a.ok(line && line.endsWith(' true'), `source proof was not guided: ${name}`)
             a.match(blockFor(line), /apply \(rule ccontr\)/)
@@ -49,6 +49,8 @@ jobs:
           const ordinary = lines.find(value => value.includes(' proofsteps_true_intro '))
           a.ok(ordinary && ordinary.endsWith(' true'))
           a.doesNotMatch(blockFor(ordinary), /rule ccontr/)
+          const external = lines.find(value => value.includes(' proofsteps_external_use '))
+          a.ok(external && external.endsWith(' false'), 'unrelated helper was unexpectedly unfolded')
           JS
           echo 'session SourceProofSteps = HOL + theories Replay' > build/source-steps/ROOT
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/source-steps
