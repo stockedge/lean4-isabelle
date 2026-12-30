@@ -26,4 +26,7 @@ jobs:
       - name: Build generated signed-bit goals
         run: |
           node signed-bits-short.mjs
-          isabelle build -o threads=1 -o quick_and_dirty=false -D build/signed-bits-short
+          if ! isabelle build -o threads=1 -o quick_and_dirty=false -D build/signed-bits-short; then
+            isabelle build_log -H Error SignedBitsShort
+            exit 1
+          fi

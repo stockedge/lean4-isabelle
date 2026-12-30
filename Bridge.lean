@@ -3782,7 +3782,7 @@ lemma bridge_bit_at:
 lemma bridge_bit_top:
   "2^k \<le> x \<longleftrightarrow> bit x k" if "x < 2^(Suc k)" for x k :: nat
 proof -
-  have qpos: "0 < 2^k" by simp
+  have qpos: "0 < (2::nat)^k" by simp
   have qbound: "x div 2^k < 2" using that by (simp add: div_less_iff_less_mult)
   have threshold: "2^k \<le> x \<longleftrightarrow> 1 \<le> x div 2^k"
     using qpos by (simp add: less_eq_div_iff_mult_less_eq)
