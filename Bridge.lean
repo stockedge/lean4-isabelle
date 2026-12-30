@@ -5559,7 +5559,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             translationType := fallback
     let translated := match ordinary with
       | .ok _ => ordinary
-      | .error _ => match tagObligation? env translationType with
+      | .error _ =>
+        let tagInput := if needsWpReduction then translationType else sanitizedBaseType
+        match tagObligation? env tagInput with
         | some obligation => translateType env ds obligation true
         | none => ordinary
     let .ok (prop,bounds) := translated | do
