@@ -3823,13 +3823,13 @@ next
 qed
 lemma bridge_bit_reverse_index:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow>
-    (i < w \<and> (w - Suc 0 - i < w \<and>
-      ((x div 2^(w - Suc 0 - (w - Suc 0 - i))) mod 2 = 1)))"
+    (i < w \<and> (w - 1 - i < w \<and>
+      ((x div 2^(w - 1 - (w - 1 - i))) mod 2 = 1)))"
     if "x < 2^w" for x i w :: nat
 proof (cases "i < w")
   case True
-  have inner: "w - Suc 0 - (w - Suc 0 - i) = i" using True by arith
-  have bound: "w - Suc 0 - i < w" using True by arith
+  have inner: "w - 1 - (w - 1 - i) = i" using True by arith
+  have bound: "w - 1 - i < w" using True by arith
   show ?thesis using True inner bound by simp
 next
   case False
@@ -5073,7 +5073,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_abs_nat bridge_signed_abs_nat_mod; fail) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" &&
               (prop.splitOn "mod 2 = (1::nat)").length >= 3 then
-            "  by (((rule allI | rule impI)+; (simp only: One_nat_def)?; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if prop.contains "mod 2 = (1::nat)" && prop.contains "2 ^" then
             if prop.contains "2 *" then
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (" ++ standard ++ "))"
