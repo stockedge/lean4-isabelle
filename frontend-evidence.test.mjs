@@ -74,6 +74,9 @@ test('report is bound to baseline run, parser audit digest, and exact zero-credi
   const overCredit = structuredClone(report)
   overCredit.results[0].verifiedDeclarations = 1
   assert.throws(() => validateFrontendEvidenceReport(overCredit, manifest), /invalid or duplicate per-file/)
+  const missingScope = structuredClone(report)
+  delete missingScope.results[0].fullFileChecked
+  assert.throws(() => validateFrontendEvidenceReport(missingScope, manifest), /invalid or duplicate per-file/)
   const duplicate = structuredClone(report)
   duplicate.results[1] = structuredClone(duplicate.results[0])
   assert.throws(() => validateFrontendEvidenceReport(duplicate, manifest), /invalid or duplicate per-file/)

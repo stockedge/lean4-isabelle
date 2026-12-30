@@ -226,6 +226,7 @@ export function runFrontendEvidence({ upstreamRoot, manifest, outDir, lean = 'le
       parserOnlyCandidates: matching.parserOnly.length, parserOnly: matching.parserOnly,
       artifactDirectory: baseline.file.replaceAll('/', '__'),
       verifiedDeclarations: result.verifiedDeclarations || 0,
+      fullFileChecked: false,
       bridgeSha256: recovery.bridgeSha256,
       eligibleBaselineLines: result.candidates.filter(candidate => candidate.eligible).length }
     if (record.verifiedDeclarations > 0) verifyFrontendRecoveryArtifacts(record, join(out, 'recovery'))
