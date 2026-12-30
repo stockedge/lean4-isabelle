@@ -3811,32 +3811,41 @@ partial def maxNumeral (e : Expr) : Nat := Id.run do
   | .mdata _ b | .proj _ _ b => return maxNumeral b
   | _ => return 0
 
-partial def countExprHead (head : Name) (e : Expr) : Nat := Id.run do
-  let here := if e.isAppOf head then 1 else 0
+def ceilSqrt (n : Nat) : Nat := Id.run do
+  let mut bound := 1
+  while bound * bound < n do
+    bound := bound + 1
+  return bound
+
+partial def countExprHead (head : Name) (arity : Nat) (e : Expr) : Nat := Id.run do
+  if e.isAppOfArity head arity then return 1
   match e with
-  | .app f a => return here + countExprHead head f + countExprHead head a
-  | .forallE _ t b _ | .lam _ t b _ => return here + countExprHead head t + countExprHead head b
-  | .letE _ t v b _ => return here + countExprHead head t + countExprHead head v + countExprHead head b
-  | .mdata _ b | .proj _ _ b => return here + countExprHead head b
-  | _ => return here
+  | .app f a => return countExprHead head arity f + countExprHead head arity a
+  | .forallE _ t b _ | .lam _ t b _ => return countExprHead head arity t + countExprHead head arity b
+  | .letE _ t v b _ => return countExprHead head arity t + countExprHead head arity v + countExprHead head arity b
+  | .mdata _ b | .proj _ _ b => return countExprHead head arity b
+  | _ => return 0
 
 def boundedLinearContradiction (e : Expr) : Bool := Id.run do
   let mut body := e.consumeMData
   let mut binders := 0
   for _ in [0:2] do
-    if body.isForall then
-      let (_, ty, next) := body.forallE!
+    match body with
+    | .forallE _ ty next _ =>
       if ty.isConstOf ``Int then
         binders := binders + 1
         body := next
+    | _ => pure ()
   if binders != 2 then return false
   let mut implications := 0
   while body.isForall do
-    body := body.forallE!.3
+    match body with
+    | .forallE _ _ next _ => body := next
+    | _ => break
     implications := implications + 1
   return implications >= 4 && body.isConstOf ``False &&
-    countExprHead ``LE.le e >= 4 && countExprHead ``HMul.hMul e >= 2 &&
-    countExprHead ``HAdd.hAdd e + countExprHead ``HSub.hSub e >= 2
+    countExprHead ``LE.le 4 e >= 4 && countExprHead ``HMul.hMul 6 e >= 2 &&
+    countExprHead ``HAdd.hAdd 6 e + countExprHead ``HSub.hSub 6 e >= 2
 
 partial def hasOnlyNumeralDivisors (e : Expr) : Bool := Id.run do
   if e.isAppOfArity ``Dvd.dvd 4 then
@@ -5033,11 +5042,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if boundedLinearContradiction info.type && maxNumeral info.type ≤ 100 then
-            let mut bound := 1
-            while bound * bound < maxNumeral info.type do
-              bound := bound + 1
-            let k := toString bound
-            "  by (((rule allI | rule impI)+; subgoal_tac \"(-" ++ k ++ "::int) \\<le> x0\" \"x0 \\<le> (" ++ k ++ "::int)\" \"(-" ++ k ++ "::int) \\<le> x1\" \"x1 \\<le> (" ++ k ++ "::int)\"; linarith; interval_cases x0; interval_cases x1; presburger; fail) | (" ++ standard ++ "))"
+            let k := toString (ceilSqrt (maxNumeral info.type))
+            "  by (((rule allI | rule impI)+; subgoal_tac \"(-" ++ k ++ "::int) \\<le> x0\" \"x0 \\<le> (" ++ k ++ "::int)\" \"(-" ++ k ++ "::int) \\<le> x1\" \"x1 \\<le> (" ++ k ++ "::int)\"; (linarith)?; presburger; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
