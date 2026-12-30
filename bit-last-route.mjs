@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {delimiter, resolve} from 'node:path'
 
@@ -16,9 +16,13 @@ const env = {...process.env, LEAN_PATH: [driver, process.env.LEAN_PATH].filter(B
 function renderFixture(file, dir, session) {
   mkdirSync(dir, {recursive: true})
   const theoryPath = resolve(dir, 'Replay.thy')
+  const logPath = resolve(dir, 'bridge.log')
+  // Never let a previous run satisfy assertions if Lean fails before writing.
+  rmSync(logPath, {force: true})
   const render = spawnSync('lean', ['--run', launcher, '--survey', file, theoryPath], {
     env, encoding: 'utf8', maxBuffer: 4_000_000
   })
+  writeFileSync(logPath, `${render.stdout ?? ''}${render.stderr ?? ''}`, 'utf8')
   if (render.error) throw render.error
   assert.equal(render.status, 0, render.stderr || `Bridge fixture must render: ${file}`)
   const theory = readFileSync(theoryPath, 'utf8')
