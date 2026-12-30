@@ -216,6 +216,32 @@ def lower? (expression : Expr) : Option Expr := do
     return ← lowerImplication args[0]! args[1]! args[2]! args[3]!
   none
 
+def diagnostic? (expression : Expr) : Option String := do
+  let expression := expression.consumeMData
+  let fn := expression.getAppFn
+  let op := fn.constName?
+  unless [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
+      ``Lean.Order.top, ``Lean.Order.bot].contains op.getD .anonymous do none
+  let args := expression.getAppArgs
+  let some type := args[0]? | none
+  let some dictionary := args[1]? | none
+  let dictionary := dictionary.consumeMData
+  let dictionaryName := dictionary.getAppFn.constName?.getD .anonymous
+  let pi := piParts? type dictionary
+  let product := productParts? type dictionary
+  let child := match type.consumeMData with
+    | .forallE _ _ _ _ =>
+      if dictionary.isAppOfArity ``Lean.Order.instCompleteLatticePi 3 ||
+          dictionary.isAppOfArity ``Lean.Order.instCCPOPi 3 then
+        let ds := dictionary.getAppArgs
+        some ((mkApp (ds[2]!.liftLooseBVars 0 1) (mkBVar 0)).headBeta)
+      else none
+    | _ => none
+  let childName := child.bind (fun d => d.consumeMData.getAppFn.constName?) |>.getD .anonymous
+  let childCount := child.map (fun d => d.consumeMData.getAppArgs.size) |>.getD 0
+  let childProp := child.any (fun d => (d.consumeMData).isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
+  return s!"LATTICE-DIAG op={op.getD .anonymous} argc={args.size} typeForall={type.isForall} dict={dictionaryName} dictArgs={dictionary.getAppArgs.size} pi={pi.isSome} product={product.isSome} child={childName} childArgs={childCount} childProp={childProp} lowerNone={((lower? expression).isNone)}"
+
 end Bridge.PointwiseLattice
 
 namespace Bridge
@@ -2648,7 +2674,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           let _ ← ty t
         let op := if fn == ``Eq then "=" else "\\<noteq>"
         return s!"({← emit a ctx} {op} {← emit b ctx})"
-    throw s!"unsupported expression {e}"
+    throw (Bridge.PointwiseLattice.diagnostic? e).getD s!"unsupported expression {e}"
 
 partial def steps (e : Expr) : Option (List String) := do
   match e with
