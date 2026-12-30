@@ -39,6 +39,11 @@ jobs:
           sparse-checkout: |
             tests
             doc/examples
+      - name: Compile Bridge and check lattice regressions
+        run: |
+          mkdir -p build/driver
+          lean -o build/driver/Bridge.olean Bridge.lean
+          LEAN_PATH=build/driver lean PointwiseLatticeRegression.lean
       - name: Audit and replay exact fixtures
         env:
           FOCUSED_FIXTURE_PATHS: ${{ inputs.fixtures }}
