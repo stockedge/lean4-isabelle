@@ -3850,7 +3850,6 @@ next
     show ?thesis using middle Suc midpoint abs_mod abs_nat
     apply (simp only: Suc midpoint abs_mod abs_nat)
     apply (simp only: bridge_signed_nat_def)
-    apply (rule middle)
     done
   qed
 qed
