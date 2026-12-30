@@ -8,7 +8,7 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
-import {explicitNoTheoremCoverage,manifestRecoveryAccounting,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
+import {explicitNoTheoremCoverage,manifestRecoveryAccounting,manifestRecoveryLimits,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {hasLiteralStringPosGetCandidate} from './literal-string-pos-timeout.mjs'
 import {exitPosition} from './parser-inventory.mjs'
@@ -133,8 +133,7 @@ for (const [i,r] of candidates.entries()){
         return {ok:true,value:{noTheory:true,log:attemptLog,logPath}}
       return {timedOut:attemptResult.error?.code==='ETIMEDOUT',
         error:attemptResult.error?.message||attemptLog.slice(-350),value:{logPath}}
-    },{maxAttempts:9,maxDurationMs:180000,
-      perAttemptTimeoutMs:process.platform==='win32'?300000:45000})
+    },manifestRecoveryLimits({lineCount:lines.length,source:raw}))
     const accounting=manifestRecoveryAccounting(lines,recovered.outcomes)
     r.rejected=[];r.programs=[];r.sources=[];r.unmapped=[];r.generated=[]
     r.missing=[];r.unresolvedDiagnostics=[]
