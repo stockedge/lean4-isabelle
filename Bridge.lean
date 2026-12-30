@@ -3947,8 +3947,9 @@ proof -
     proof (rule ccontr)
       assume nz: "int a - int b \<noteq> 0"
       have dvd_abs: "int m dvd abs (int a - int b)" using dvd by simp
+      have nz_abs: "abs (int a - int b) \<noteq> 0" using nz by simp
       have le': "abs (int m) \<le> abs (abs (int a - int b))"
-        using nz dvd_abs by (rule dvd_imp_le_int)
+        using dvd_imp_le_int[OF nz_abs dvd_abs] .
       have le: "int m \<le> abs (int a - int b)" using le' mpos by simp
       with small show False by linarith
     qed
