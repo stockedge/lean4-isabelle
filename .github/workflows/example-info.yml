@@ -1,0 +1,53 @@
+name: Lean anonymous example info probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify-example-info]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned Lean
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+      - name: Probe exact example info locations
+        run: |
+          mkdir -p build/example-info
+          lean --version
+          lean --run ExampleInfoProbe.lean > build/example-info/probe.log 2>&1
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const lines=readFileSync("build/example-info/probe.log","utf8").split(/\r?\n/);
+            const records=lines.filter(line=>line.startsWith("EXAMPLE_INFO_PROBE\t"));
+            if(records.length!==1) throw Error("expected one EXAMPLE_INFO_PROBE record, got "+records.length);
+            const text=records[0];
+            const r=JSON.parse(text.slice("EXAMPLE_INFO_PROBE\t".length));
+            const has=(rows,line,pred=()=>true)=>rows.some(row=>row.line===line && pred(row));
+            if(!r.frontendHasErrors) throw Error("intentional failed example did not leave a frontend error");
+            if(!has(r.proofDeclarations,2) || !has(r.proofDeclarations,3) || !has(r.proofDeclarations,4) || !has(r.proofDeclarations,5))
+              throw Error("missing declaration info at expected example locations: "+JSON.stringify(r.proofDeclarations));
+            for(const line of [2,3,5]) if(!has(r.bodyValues,line,row=>row.hasValue))
+              throw Error("successful example lacks a saved body at line "+line);
+            if(has(r.bodyValues,4,row=>row.hasValue)) throw Error("failed example body was treated as successful");
+            for(const line of [2,3,5]) if(!has(r.termExpectedTypes,line,row=>row.hasExpectedType))
+              throw Error("example lacks expected-type context at line "+line);
+            console.log(JSON.stringify({frontendHasErrors:r.frontendHasErrors,proofLines:r.proofDeclarations.map(x=>x.line),savedBodyLines:r.bodyValues.filter(x=>x.hasValue).map(x=>x.line),typedLines:r.termExpectedTypes.map(x=>x.line)}));'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: example-info-probe
+          path: build/example-info/**
+          if-no-files-found: ignore

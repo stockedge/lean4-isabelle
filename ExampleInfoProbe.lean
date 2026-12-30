@@ -1,0 +1,83 @@
+import Lean
+
+open Lean
+
+private def commandInfoTrees (snap : Language.Lean.InitialSnapshot) : Array Elab.InfoTree :=
+  (Language.Lean.foldCmdSnaps? snap (#[] : Array Elab.InfoTree) fun trees command =>
+    match command.elabSnap.infoTreeSnap.get.infoTree? with
+    | some tree => trees.push tree
+    | none => trees).getD #[]
+
+unsafe def main (_ : List String) : IO Unit := do
+  enableInitializersExecution
+  initSearchPath (← findSysroot)
+  let input := """
+namespace ExampleInfoProbe
+example : True := by trivial
+example (n : Nat) : n = n := rfl
+example : False := by exact True.intro
+example : True := by trivial
+end ExampleInfoProbe
+"""
+  let inputCtx := Parser.mkInputContext input "ExampleInfoProbeInput.lean"
+  let opts := Lean.internal.cmdlineSnapshots.setIfNotSet ({} : Options) true
+  let opts := Elab.async.setIfNotSet opts true
+  let setup stx := do
+    return .ok {
+      imports := stx.imports
+      isModule := stx.isModule
+      mainModuleName := `ExampleInfoProbeInput
+      opts
+      trustLevel := 0
+      plugins := #[]
+    }
+  let snap ← Language.Lean.process setup none inputCtx
+  let frontendHasErrors ← (Language.toSnapshotTree snap).runAndReport opts false {}
+  let trees := commandInfoTrees snap
+  let mut proofDecls := #[]
+  let mut bodyValues := #[]
+  let mut expectedTypes := #[]
+  for tree in trees do
+    proofDecls ← tree.foldInfoM (init := proofDecls) fun context info rows => do
+      let pos := info.stx.getPos?.map context.fileMap.toPosition
+      let line := pos.map (·.line)
+      match info with
+      | .ofCustomInfo custom =>
+        if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
+          if decl.isProof then
+            pure <| rows.push <| Json.mkObj [
+              ("line", toJson line), ("name", toJson decl.declName.toString), ("isProof", toJson true)
+            ]
+          else pure rows
+        else pure rows
+      | _ => pure rows
+    bodyValues ← tree.foldInfoM (init := bodyValues) fun context info rows => do
+      let pos := info.stx.getPos?.map context.fileMap.toPosition
+      let line := pos.map (·.line)
+      match info with
+      | .ofCustomInfo custom =>
+        if let some body := custom.value.get? Elab.Term.BodyInfo then
+          pure <| rows.push <| Json.mkObj [
+            ("line", toJson line), ("hasValue", toJson body.value?.isSome)
+          ]
+        else pure rows
+      | _ => pure rows
+    expectedTypes ← tree.foldInfoM (init := expectedTypes) fun context info rows => do
+      let pos := info.stx.getPos?.map context.fileMap.toPosition
+      let line := pos.map (·.line)
+      match info with
+      | .ofTermInfo term =>
+        if term.expectedType?.isSome then
+          pure <| rows.push <| Json.mkObj [
+            ("line", toJson line), ("hasExpectedType", toJson true),
+            ("fvarCount", toJson term.lctx.getFVarIds.size)
+          ]
+        else pure rows
+      | _ => pure rows
+  let output := Json.mkObj [
+    ("frontendHasErrors", toJson frontendHasErrors),
+    ("proofDeclarations", toJson proofDecls),
+    ("bodyValues", toJson bodyValues),
+    ("termExpectedTypes", toJson expectedTypes)
+  ]
+  IO.println s!"EXAMPLE_INFO_PROBE\t{output.compress}"
