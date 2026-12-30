@@ -150,6 +150,7 @@ theorem singletonCompleteLatticeOpsRegression (x y : Unit) : x ⊓ y = (⊤ : Un
   simp
 
 theorem propositionHeytingImplicationRegression (P Q : Prop) (h : P → Q) : Lean.Order.himp P Q := by
+  rw [Std.Internal.Order.himp_prop_eq_imp]
   exact h
 
 noncomputable def singletonPartialJoin : Unit → Unit → Unit :=

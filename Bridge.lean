@@ -32,7 +32,9 @@ def abstractCompleteCCPOIndex? (type dictionary : Expr) : Option Nat := do
 private def pointwiseMarker (name : String) : Expr :=
   mkFVar ⟨.str .anonymous name⟩
 
+namespace Bridge
 def logicalImplicationKey : Name := `Bridge.logicalImplication
+end Bridge
 
 def abstractCompleteOrderIndex? (type dictionary : Expr) : Option Nat := do
   guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
