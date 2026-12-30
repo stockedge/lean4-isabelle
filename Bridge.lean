@@ -197,6 +197,14 @@ def applyTrailing (lowered : Expr) (args : Array Expr) (operatorArity : Nat) : E
 def lower? (expression : Expr) : Option Expr := do
   let args := expression.getAppArgs
   let fn := expression.getAppFn
+  if args.size >= 2 && args[0]!.isConstOf ``Unit then
+    if [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
+        ``Lean.Order.top, ``Lean.Order.CompleteLattice.ofProp, ``Lean.Order.himp].contains
+        (fn.constName?.getD .anonymous) &&
+        args[1]!.isConstOf ``Lean.Order.instCompleteLatticeUnit then
+      return mkConst ``Unit.unit
+    if fn.isConstOf ``Lean.Order.bot && args[1]!.isConstOf ``Lean.Order.instCCPOUnit then
+      return mkConst ``Unit.unit
   if fn.isConstOf ``Lean.Order.join && args.size >= 4 then
     return applyTrailing (← lowerBinary .join args[0]! args[1]! args[2]! args[3]!) args 4
   if fn.isConstOf ``Lean.Order.meet && args.size >= 4 then
@@ -220,6 +228,19 @@ def lower? (expression : Expr) : Option Expr := do
   none
 
 end Bridge.PointwiseLattice
+
+def abstractCompleteTypeIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteType"⟩ => some i
+  | _ => none
+
+def abstractCompleteDictIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "abstractCompleteDict"⟩ => some i
+  | _ => none
+
+def hasAbstractCompleteDict (e : Expr) : Bool :=
+  (e.find? fun node => (abstractCompleteDictIndex? node).isSome).isSome
 
 namespace Bridge
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
@@ -365,6 +386,8 @@ def fieldZeroChar (t law : Expr) : Bool := Id.run do
   return false
 
 partial def ty (e : Expr) : Except String String := do
+  if let some i := abstractCompleteTypeIndex? e then
+    return s!"'a{i}::complete_lattice"
   if let some (kind,trivial) := ringKind? e then
     if trivial then return "unit"
     return match kind with
@@ -402,6 +425,8 @@ def scalarSet := "{c::nat. c < 55296 \\<or> (57344 \\<le> c \\<and> c < 1114112)
 -- Fresh free variables replace Lean type binders during translation only.
 -- A HOL set can be empty even though the surrounding HOL type is inhabited.
 partial def carrier? (a : Expr) : Option (String × String) := do
+  if let some i := abstractCompleteTypeIndex? a then
+    return ("UNIV", s!"'a{i}::complete_lattice")
   if a.isConstOf ``Char then return (scalarSet, "nat")
   if a.isConstOf ``String then return ("(lists " ++ scalarSet ++ ")", "(nat list)")
   if a.isAppOfArity ``Option 1 then
@@ -1181,6 +1206,25 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    if carrierBinder a then
+      if let .forallE _ classType _ _ := b then
+        if classType.isAppOfArity ``Lean.Order.CompleteLattice 1 &&
+            classType.appArg! == mkBVar 0 then
+          let i := ctx.length
+          let typeTag := mkFVar ⟨.str (.num .anonymous i) "abstractCompleteType"⟩
+          let dictTag := mkFVar ⟨.str (.num .anonymous i) "abstractCompleteDict"⟩
+          let .forallE _ _ rest _ := b.instantiate1 typeTag | throw "missing complete-lattice dictionary"
+          let inner := (rest.instantiate1 dictTag).liftLooseBVars 0 2
+          -- A CompleteLattice instance makes its carrier nonempty, so use
+          -- the full Isabelle type with the matching class constraint.
+          return ← emit inner (none :: none :: ctx)
+    if a.isAppOfArity ``Lean.Order.Heyting 1 then
+      if let some i := abstractCompleteTypeIndex? a.appArg! then
+        let evidence := mkFVar ⟨.str (.num .anonymous (ctx.length)) "abstractHeytingEvidence"⟩
+        let inner := (b.instantiate1 evidence).liftLooseBVars 0 1
+        let kind := s!"'a{i}::complete_lattice"
+        let preserves := s!"(\\<forall>a::{kind}. (\\<forall>S::{kind} set. inf a (Sup S) = Sup (image (inf a) S)))"
+        return s!"({preserves} \\<longrightarrow> {← emit inner (none :: ctx)})"
     -- Keep the two ring hypotheses used by grind in the translated theorem.
     -- IsCharP α 0 says natural casts are injective at zero; NoNatZeroDivisors
     -- says multiplication by a nonzero natural is injective. Both remain
@@ -1387,6 +1431,40 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return "([" ++ String.intercalate "," codes ++ "]::nat list)"
   | .lit (.natVal n) => return s!"({n}::nat)"
   | _ =>
+    let args := e.getAppArgs
+    let fn := e.getAppFn.constName?.getD .anonymous
+    if args.size >= 2 && abstractCompleteDictIndex? args[1]!.isSome then
+      let kind ← ty args[0]!
+      if fn == ``Lean.Order.join && args.size >= 4 then
+        return s!"(sup {← emit args[2]! ctx} {← emit args[3]! ctx})"
+      if fn == ``Lean.Order.meet && args.size >= 4 then
+        return s!"(inf {← emit args[2]! ctx} {← emit args[3]! ctx})"
+      if fn == ``Lean.Order.top then return "top"
+      if fn == ``Lean.Order.bot then return "bot"
+      if fn == ``Lean.Order.CompleteLattice.ofProp && args.size >= 3 then
+        return s!"(if {← emit args[2]! ctx} then (top::{kind}) else (bot::{kind}))"
+      if fn == ``Lean.Order.iSup && args.size >= 4 then
+        let index := s!"latticeIndex{ctx.length}"
+        let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
+        let f ← emit args[3]! ctx
+        let set := match guard? with
+          | none => s!"range ({f})"
+          | some guard => "{x::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
+              ". " ++ guard ++ " \\<and> x = (" ++ f ++ " " ++ index ++ ") }"
+        return s!"(Sup {set})"
+      if fn == ``Lean.Order.iInf && args.size >= 4 then
+        let index := s!"latticeIndex{ctx.length}"
+        let (indexKind, guard?) ← domainGuard (fun v c => emit v c) args[2]! index ctx
+        let f ← emit args[3]! ctx
+        let set := match guard? with
+          | none => s!"range ({f})"
+          | some guard => "{x::" ++ kind ++ ". \\<exists>" ++ index ++ "::" ++ indexKind ++
+              ". " ++ guard ++ " \\<and> x = (" ++ f ++ " " ++ index ++ ") }"
+        return s!"(Inf {set})"
+      if fn == ``Lean.Order.himp && args.size >= 4 then
+        let left ← emit args[2]! ctx
+        let right ← emit args[3]! ctx
+        return "(Sup {x::" ++ kind ++ ". inf " ++ left ++ " x \\<le> " ++ right ++ "})"
     if let .fvar ⟨.str (.num .anonymous i) "propParam"⟩ := e then return s!"x{i}"
     if let .app (.fvar ⟨.str (.num .anonymous i) "proofValue"⟩) _ := e then
       return s!"choice{i}"
@@ -1726,6 +1804,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 && e.getAppArgs[0]! == mkSort .zero &&
         e.getAppArgs[1]!.isConstOf `Std.Internal.Order.instPartialOrderProp then
       return s!"({← emit e.appFn!.appArg! ctx} \\<longrightarrow> {← emit e.appArg! ctx})"
+    if e.isAppOfArity `Lean.Order.PartialOrder.rel 4 &&
+        hasAbstractCompleteDict e.getAppArgs[1]! then
+      return s!"({← emit e.getAppArgs[2]! ctx} \\<le> {← emit e.getAppArgs[3]! ctx})"
     if e.isAppOfArity ``PLift.down 2 || e.isAppOfArity ``PLift.up 2 then
       return ← emit e.appArg! ctx
     if e.isAppOfArity ``String.map 2 then

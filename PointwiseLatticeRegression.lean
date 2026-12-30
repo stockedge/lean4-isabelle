@@ -89,3 +89,43 @@ elab "#assert_lattice_rewrite " target:ident expected:ident op:ident arity:num :
 #assert_lattice_rewrite regressionJoin expectedJoin Lean.Order.join 6
 #assert_lattice_rewrite regressionISup expectedISup Lean.Order.iSup 6
 #assert_lattice_rewrite regressionBot expectedBot Lean.Order.bot 4
+
+section AbstractCompleteLattice
+
+variable {l : Type} [CompleteLattice l]
+
+theorem abstractCompleteLatticeRegression (x y : l) (Φ Ψ : Nat → l)
+    (h : x ⊔ (⨆ i, Φ i) ⊑ y ⊓ (⨅ j, Ψ j)) : Φ 3 ⊑ Ψ 5 ∧ x ⊑ y := by
+  grind
+
+theorem abstractOfPropRegression (p q : Prop) (r : Nat → Prop) (x y : l) :
+    (⌜True⌝ ⊓ x ⊔ (⨆ _ : Nat, ⊥) ⊔ ⌜False⌝ ⊓ y : l) = x ⊓ (⨅ _ : Nat, ⊤) ∧
+      (⌜p⌝ ⊓ ⌜q⌝ ⊔ ⨆ i, ⌜r i⌝ : l) = ⌜(p ∧ q) ∨ ∃ i, r i⌝ := by
+  grind
+
+theorem abstractHeytingRegression [Heyting l] (p q r : Prop) (x y z : l)
+    (h₁ : ⌜p⌝ ⊓ x ⊑ y ⊓ ⌜q⌝) (h₂ : (⊤ : l) ⊑ ⌜p⌝ ⇨ ⌜r⌝)
+    (h₃ : ⊤ ⊑ y ⇨ z ⊔ ⊥) (hp : p) :
+    x ⊑ y ∧ y ⊑ z ∧ ⊥ ⊑ z ∧ z ⊑ ⊤ ∧ (r ∨ (⊤ : l) ⊑ ⊥) := by
+  grind
+
+theorem singletonCompleteLatticeRegression (p : Prop) : (⌜p⌝ : Unit) = () := by
+  simp [Lean.Order.CompleteLattice.ofProp]
+
+end AbstractCompleteLattice
+
+open Lean Elab Command in
+elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
+  let constant ← getConstInfo target.getId
+  let emitted ← match Bridge.emit constant.type with
+    | .ok text => pure text
+    | .error reason => throwError "abstract lattice emission failed: {reason}"
+  unless emitted.contains expected.getString do
+    throwError "abstract lattice emission did not contain `{expected.getString}`"
+
+#assert_abstract_lattice_emits abstractCompleteLatticeRegression "complete_lattice"
+#assert_abstract_lattice_emits abstractCompleteLatticeRegression "Sup"
+#assert_abstract_lattice_emits abstractCompleteLatticeRegression "Inf"
+#assert_abstract_lattice_emits abstractOfPropRegression "if"
+#assert_abstract_lattice_emits abstractHeytingRegression "image (inf a) S"
+#assert_abstract_lattice_emits singletonCompleteLatticeRegression "()"
