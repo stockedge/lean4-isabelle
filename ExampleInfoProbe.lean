@@ -46,25 +46,25 @@ unsafe def main (_ : List String) : IO Unit := do
   let frontendHasErrors ← (Language.toSnapshotTree snap).runAndReport opts false {}
   let trees := commandInfoTrees snap
   let commandTheorems? := Language.Lean.foldCmdSnaps? snap (#[] : Array Json) fun rows command =>
-    let env := command.elabSnap.resultSnap.get.cmdState.env
-    let some tree := command.elabSnap.infoTreeSnap.get.infoTree? | rows
-    tree.foldInfo (init := rows) fun context info rows =>
-      match info with
-      | .ofCustomInfo custom =>
-        if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
-          if decl.isProof && decl.declName.toString.endsWith "_example" then
-            let line := info.stx.getPos?.map fun pos => (context.fileMap.toPosition pos).line
-            match line, env.find? decl.declName with
-            | some line, some (.thmInfo theoremInfo) =>
-              rows.push <| Json.mkObj [
-                ("line", toJson line), ("name", toJson decl.declName.toString),
-                ("type", toJson (reprStr theoremInfo.type)), ("hasSorry", toJson theoremInfo.value.hasSorry),
-                ("hasMVar", toJson theoremInfo.value.hasMVar), ("hasFVar", toJson theoremInfo.value.hasFVar)
-              ]
-            | _, _ => rows
+    match command.elabSnap.infoTreeSnap.get.infoTree? with
+    | none => rows
+    | some tree => tree.foldInfo (init := rows) fun context info rows =>
+        match info with
+        | .ofCustomInfo custom =>
+          if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
+            if decl.isProof && decl.declName.toString.endsWith "_example" then
+              let line := info.stx.getPos?.map fun pos => (context.fileMap.toPosition pos).line
+              match line, context.env.find? decl.declName with
+              | some line, some (.thmInfo theoremInfo) =>
+                rows.push <| Json.mkObj [
+                  ("line", toJson line), ("name", toJson decl.declName.toString),
+                  ("type", toJson (reprStr theoremInfo.type)), ("hasSorry", toJson theoremInfo.value.hasSorry),
+                  ("hasMVar", toJson theoremInfo.value.hasMVar), ("hasFVar", toJson theoremInfo.value.hasFVar)
+                ]
+              | _, _ => rows
+            else rows
           else rows
-        else rows
-      | _ => rows
+        | _ => rows
   let commandTheorems := commandTheorems?.getD #[]
   let mut proofDecls := #[]
   let mut bodyValues := #[]
