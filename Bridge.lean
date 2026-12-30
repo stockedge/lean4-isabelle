@@ -4948,6 +4948,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               "; simp_all add: rev_map rev_filter map_butlast split: if_splits; fail) | (" ++
               (proof.drop 5).toString ++ "))"
       return proof
+    -- Source-guided steps substitute Lean let-bound values, but the emitted
+    -- HOL statement keeps its exact let shape. Unfold the HOL wrapper before
+    -- applying those steps so rules such as disjI1 match the unchanged goal.
+    let proof := if rules?.isSome && prop.contains "(let " then
+        "  unfolding Let_def\n" ++ proof
+      else proof
     IO.println s!"l{count} {n} {axs} {rules?.isSome || deriv.isSome}"
     out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
     for h : j in [:bounds.size] do
