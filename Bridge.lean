@@ -897,6 +897,30 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
   | .forallE _ a b _ =>
+    -- Keep the two ring hypotheses used by grind in the translated theorem.
+    -- IsCharP α 0 says natural casts are injective at zero; NoNatZeroDivisors
+    -- says multiplication by a nonzero natural is injective. Both remain
+    -- explicit assumptions, so the HOL ring is not strengthened to a domain.
+    if a.isAppOfArity `Lean.Grind.IsCharP 3 &&
+        fieldZeroChar a.getAppArgs[0]! a then
+      let t := a.getAppArgs[0]!
+      let i := ctx.length
+      let tag := mkFVar ⟨.str (.num .anonymous i) "bridgeCharZero"⟩
+      let inner := (b.instantiate1 tag).liftLooseBVars 0 1
+      let some (_,trivial) := ringKind? t | throw "unsupported characteristic carrier"
+      if trivial then return s!"(False \\<longrightarrow> {← emit inner (none :: ctx)})"
+      let kind ← ty t
+      return s!"((\\<forall>n::nat. ((of_nat n::{kind}) = (0::{kind}) \\<longrightarrow> n = 0)) \\<longrightarrow> {← emit inner (none :: ctx)})"
+    if a.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2 &&
+        fieldZeroChar a.getAppArgs[0]! a then
+      let t := a.getAppArgs[0]!
+      let i := ctx.length
+      let tag := mkFVar ⟨.str (.num .anonymous i) "bridgeNoNatZeroDivisors"⟩
+      let inner := (b.instantiate1 tag).liftLooseBVars 0 1
+      let some (_,trivial) := ringKind? t | throw "unsupported natural zero-divisor carrier"
+      if trivial then return s!"(True \\<longrightarrow> {← emit inner (none :: ctx)})"
+      let kind ← ty t
+      return s!"((\\<forall>n::nat. (\\<forall>x::{kind}. n \\<noteq> 0 \\<longrightarrow> ((of_nat n::{kind}) * x = (0::{kind}) \\<longrightarrow> x = (0::{kind})))) \\<longrightarrow> {← emit inner (none :: ctx)})"
     -- PLift is a one-field wrapper. Retain the carrier guard of its field.
     if a.isAppOfArity ``PLift 1 then
       return ← emit (mkForall .anonymous .default a.appArg! b) ctx
@@ -4210,6 +4234,17 @@ partial def intPolynomialEq (term : Expr) : Bool := Id.run do
   return e.isAppOfArity ``Eq 3 && e.getAppArgs[0]!.isConstOf ``Int &&
     intPolynomial e.appFn!.appArg! && intPolynomial e.appArg!
 
+partial def hasRingIdealClass (e : Expr) : Bool := Id.run do
+  if e.isAppOfArity `Lean.Grind.IsCharP 3 || e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2 then
+    return true
+  match e with
+  | .app f a => return hasRingIdealClass f || hasRingIdealClass a
+  | .forallE _ t b _ | .lam _ t b _ => return hasRingIdealClass t || hasRingIdealClass b
+  | .letE _ t v b _ => return hasRingIdealClass t || hasRingIdealClass v || hasRingIdealClass b
+  | .mdata _ b => return hasRingIdealClass b
+  | .proj _ _ b => return hasRingIdealClass b
+  | _ => return false
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -4356,6 +4391,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by blast"
         else if prop.contains "::rat" && prop.contains "inverse " && prop.contains " ^ " then
           "  by (auto simp: field_simps algebra_simps power2_eq_square; simp add: field_simps power_Suc[symmetric])"
+        else if prop.contains "::comm_ring_1" && prop.contains "\\<longrightarrow>" &&
+            (!prop.contains "of_nat " || hasRingIdealClass info.type) &&
+            !prop.contains "of_int " && !prop.contains " dvd " then
+          "  by (rule conjI; (intro allI impI; (simp | bridge_ideal)))"
         else if prop.contains "::comm_ring_1" && !prop.contains "\\<longrightarrow>" &&
             !prop.contains "of_nat " && !prop.contains "of_int " then
           "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
@@ -4584,6 +4623,82 @@ lemma bridge_lexD:
 \<close>
 "#
     out := out.replace "lemma l0:" (poly ++ "lemma l0:")
+  if out.contains "bridge_ideal" then
+    -- Search over integer multipliers, then verify the certificate with
+    -- equality conversions at the original ring type. This stays valid in
+    -- rings with zero divisors and assumes no cancellation law.
+    let ideal := r#"method_setup bridge_ideal = \<open>
+  Scan.succeed (fn ctxt =>
+    let
+      fun prove {context = c, prems, concl, ...} =
+        let
+          val (lhs,rhs) = HOLogic.dest_eq (HOLogic.dest_Trueprop (Thm.term_of concl))
+          val T = fastype_of lhs
+        in
+          if T = HOLogic.unitT then no_tac
+          else let
+          fun bin n = Const (n,T --> T --> T)
+          fun diff (x,y) = bin @{const_name minus} $ x $ y
+          fun premise th =
+            let val pair = HOLogic.dest_eq (HOLogic.dest_Trueprop (Thm.prop_of th))
+            in if fastype_of (fst pair) = T then SOME (diff pair) else NONE end
+            handle TERM _ => NONE
+          val ps = map_filter premise prems
+          val target = diff (lhs,rhs)
+          fun subst A B U = if U = A then B else
+            (case U of Type (n,ts) => Type (n,map (subst A B) ts) | _ => U)
+          fun change A B = Term.map_types (subst A B)
+          val lift = Thm.cterm_of c o change T HOLogic.intT
+          val tm = lift target
+          val SOME (entry as (thy,{dest_const,mk_const,conv,...})) = Semiring_Normalizer.match c tm
+          val search = Groebner.ring_and_ideal_conv thy dest_const (mk_const (Thm.ctyp_of_cterm tm))
+            (conv c) (Semiring_Normalizer.semiring_normalize_wrapper c entry)
+          val norm = Semiring_Normalizer.semiring_normalize_conv c
+          val sides = Conv.combination_conv (Conv.arg_conv norm) norm
+          fun candidate k =
+            let
+              val scaled = bin @{const_name times} $ HOLogic.mk_number T k $ target
+              val scaled_tm = lift scaled
+              val coeffs = map (change HOLogic.intT T o Thm.term_of)
+                (#simple_ideal search (map lift ps) scaled_tm Thm.term_ord)
+              val sum = fold (fn (q,p) => fn z => bin @{const_name plus} $
+                (bin @{const_name times} $ q $ p) $ z) (coeffs ~~ ps) (HOLogic.mk_number T 0)
+              val eq = HOLogic.mk_Trueprop (HOLogic.mk_eq (scaled,sum))
+              val cert = Goal.prove c [] [] eq (fn {context,...} =>
+                CONVERSION (Conv.arg_conv sides) 1 THEN resolve_tac context [@{thm refl}] 1)
+            in (k,scaled,cert) end
+          fun find_candidate k =
+            if k > 16 then error "no integer ideal certificate"
+            else candidate k handle exn =>
+              if Exn.is_interrupt exn then Exn.reraise exn else find_candidate (k + 1)
+          val (scale,scaled,cert) = find_candidate 1
+          fun nnd_prem th =
+            let
+              val p = HOLogic.dest_Trueprop (Thm.prop_of th)
+            in case p of
+                 Const (@{const_name All}, _) $ Abs (_, nt, body) =>
+                   nt = HOLogic.natT andalso
+                   (case body of Const (@{const_name All}, _) $ Abs (_, xt, _) => xt = T | _ => false)
+               | _ => false
+            end
+            handle TERM _ => false
+          val cancel = if scale = 1 then cert else
+            let
+              val SOME nnd = get_first (fn th => if nnd_prem th then SOME th else NONE) prems
+              val scaledZero = HOLogic.mk_Trueprop (HOLogic.mk_eq (scaled,HOLogic.mk_number T 0))
+              val scaledFact = Goal.prove c [] [] scaledZero
+                (fn {context,...} => Method.insert_tac context (cert :: prems) 1 THEN asm_full_simp_tac context 1)
+              val goalEq = HOLogic.mk_Trueprop (HOLogic.mk_eq (lhs,rhs))
+            in Goal.prove c [] [] goalEq (fn {context,...} =>
+              Method.insert_tac context [nnd,scaledFact] 1 THEN
+              asm_full_simp_tac context 1 THEN blast_tac context 1) end
+          in Method.insert_tac c (cancel :: prems) 1 THEN asm_full_simp_tac c 1
+          end
+        end
+    in SIMPLE_METHOD' (Subgoal.FOCUS prove ctxt) end)
+\<close>
+"#
+    out := out.replace "lemma l0:" (ideal ++ "lemma l0:")
   if out.contains "(rec_list " && out.contains "(lists A" then
     let equations := r#"lemma bridge_rev_acc [simp]:
   "xs \<in> lists A \<Longrightarrow> ys \<in> lists A \<Longrightarrow>
