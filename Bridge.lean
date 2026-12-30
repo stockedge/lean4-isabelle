@@ -355,7 +355,7 @@ def lowerRelationApp? (e : Expr) : Option Expr := do
   let e := e.consumeMData
   unless e.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do none
   let args := e.getAppArgs
-  lowerRelation? args[0]! args[1]! args[2]! args[3]! e.appFn!.appFn!.appFn!.constLevels!
+  lowerRelation? args[0]! args[1]! args[2]! args[3]! e.getAppFn.constLevels!
 
 end PointwiseLattice
 
@@ -1224,6 +1224,7 @@ private def emitArrayLowering (op : ArrayLowering) (ctx : List (Option String))
     let input := s!"(drop {← emitExpr start ctx} (take {← emitExpr stop ctx} {← emitExpr xs ctx}))"
     return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {← emitExpr f ctx} {input})))"
 
+set_option maxHeartbeats 1000000 in
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   let e := (Bridge.PointwiseLattice.lowerRelationApp? e).getD e
   let e := (Bridge.PointwiseLattice.lower? e).getD e

@@ -118,7 +118,7 @@ theorem singletonCompleteLatticeOrderRegression (x y : Unit) : x ⊑ y := by
 theorem singletonCompleteLatticeOpsRegression (x y : Unit) : x ⊓ y = (⊤ : Unit) := by
   simp
 
-def singletonPartialJoin : Unit → Unit → Unit :=
+noncomputable def singletonPartialJoin : Unit → Unit → Unit :=
   @Lean.Order.join Unit Lean.Order.instCompleteLatticeUnit
 
 end AbstractCompleteLattice
