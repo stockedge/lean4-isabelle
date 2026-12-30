@@ -1,11 +1,7 @@
 # Parser-based declaration audit
 
 `declaration-audit.mjs` compares the existing line-oriented theorem inventory
-with Lean 4.37.1's command parser on an explicit, bounded list of tracked
-fixtures. It does not edit `audit.mjs` or imply that every upstream file has
-been scanned.
-
-Run it from this repository root with the pinned Lean checkout and executable:
+with Lean 4.37.1's command parser. Focused runs take explicit fixture paths:
 
 ```sh
 node declaration-audit.mjs upstream \
@@ -13,30 +9,44 @@ node declaration-audit.mjs upstream \
   tests/elab/grind_option.lean
 ```
 
-The runner invokes `DeclarationAudit.lean`, which loads Lean's parser
-extensions and obtains source positions from parser syntax nodes. It counts
-theorem and example commands after parsing, so comment and string contents do
-not count. It reports line and column for each syntax candidate, preserving
-multiple declarations on one source line. The comparison reports per-line
-count differences from the current regex inventory, including regex-only
-matches and parser-only declarations.
+Full-corpus mode processes all tracked `.lean` files under `tests` and
+`doc/examples`, in bounded Lean processes:
 
-The parser tool intentionally does not elaborate theorem bodies. It parses
-against the standard `Lean` parser environment. If a fixture uses additional
-syntax unavailable there, that file is marked `parse-error`; the report keeps
-any candidates parsed before recovery and includes the parser diagnostics.
-Those files are not silently counted as complete. A parser error makes the
-command exit nonzero. This is the explicit unsupported-file accounting for
-this audit.
+```sh
+node declaration-audit.mjs upstream --all \
+  --batch-size 750 \
+  --output build/declaration-audit
+```
 
-The regression suite has a synthetic source fixture with nested comments,
-string decoys, multiline attributes, modifiers, and two declarations on one
-line. It also checks `tests/elab/match_lit_issues.lean`, whose 30 examples are
-present in the existing inventory. Run:
+Each batch starts one Lean process, loads Lean's parser extensions once, then
+parses every file in that batch. The report records the pinned source commit,
+Lean version, batch exit information, regex counts, parser counts, source
+locations, and per-line differences. It writes `report.json`,
+`results.jsonl`, and `unresolved.jsonl` for download. Parser errors, missing
+rows, duplicate rows, and process failures remain in the report and make the
+command exit nonzero; they are not silently excluded from the denominator.
+The helper retains the first 25 diagnostics per file and records the full
+diagnostic count so parser failures do not overwhelm a batch's output buffer.
+
+`DeclarationAudit.lean` uses parser syntax nodes rather than elaborating proof
+bodies. It excludes theorem-looking text in comments and strings, reports
+columns, and preserves multiple declarations on one line. The parser starts
+with Lean's standard parser environment. Syntax supplied only by a target
+file's imports can therefore produce a reported `parse-error`; the diagnostics
+and any candidates parsed before recovery remain visible. The audit does not
+claim that such files were fully counted.
+
+The regression suite checks nested comments, string decoys, multiline
+attributes, modifiers, same-line declarations, batching, and unresolved-row
+preservation. It also checks all 30 examples in the pinned upstream
+`tests/elab/match_lit_issues.lean` fixture:
 
 ```sh
 node --test declaration-audit.test.mjs
 ```
 
-The integration test needs the pinned Lean executable and the upstream checkout
-at `upstream/`. Set `LEAN_BIN` or `UPSTREAM_ROOT` to use another local path.
+The [full-corpus workflow](../.github/workflows/declaration-audit.yml) uploads
+the JSON and JSONL report artifacts even when unresolved files make the job
+fail. For local use through an elan shim, set `LEAN_BIN` to the direct pinned
+Lean executable so a source checkout's own `lean-toolchain` cannot select a
+different toolchain.

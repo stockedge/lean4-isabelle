@@ -49,8 +49,9 @@ private def parseFile (env : Environment) (file : String) : IO Json := do
     if steps > source.length + 1 then
       throw <| IO.userError s!"parser did not advance while reading {file}"
     state := nextState
+  let allMessages := messages.unreported.toArray
   let mut diagnostics : Array Json := #[]
-  for msg in messages.unreported do
+  for msg in allMessages[:min 25 allMessages.size] do
     diagnostics := diagnostics.push <| Json.mkObj [
       ("line", toJson msg.pos.line),
       ("column", toJson msg.pos.column),
@@ -58,8 +59,9 @@ private def parseFile (env : Environment) (file : String) : IO Json := do
     ]
   return Json.mkObj [
     ("file", toJson file),
-    ("status", toJson (if diagnostics.isEmpty then "parsed" else "parse-error")),
+    ("status", toJson (if allMessages.isEmpty then "parsed" else "parse-error")),
     ("candidates", toJson candidates),
+    ("parseErrorCount", toJson allMessages.size),
     ("parseErrors", toJson diagnostics)
   ]
 
@@ -78,6 +80,7 @@ unsafe def main (files : List String) : IO Unit := do
         ("file", toJson file),
         ("status", toJson "parse-error"),
         ("candidates", toJson (#[] : Array Json)),
+        ("parseErrorCount", toJson 1),
         ("parseErrors", toJson #[e.toString])
       ]
       IO.println s!"DECL_AUDIT\t{row.compress}"

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { compareCandidateLines, codeLines, parseLeanOutput, regexCandidates, validFixturePath } from './declaration-audit.mjs'
+import { compareCandidateLines, codeLines, makeBatches, parseLeanOutput, regexCandidates, validFixturePath } from './declaration-audit.mjs'
 
 test('Lean-style source masking ignores nested comments and quoted declaration text', () => {
   const src = `-- theorem line_comment : True := by trivial
@@ -28,6 +28,16 @@ test('accepts only tracked upstream Lean fixture paths', () => {
   assert.equal(validFixturePath('doc/examples/demo.lean'), true)
   assert.equal(validFixturePath('tests/../outside.lean'), false)
   assert.equal(validFixturePath('tests/elab/example.txt'), false)
+})
+
+test('bounds full-corpus subprocesses into ordered, non-overlapping batches', () => {
+  assert.deepEqual(makeBatches(['a', 'b', 'c', 'd', 'e'], 2), [['a', 'b'], ['c', 'd'], ['e']])
+  assert.throws(() => makeBatches(['a'], 0), /positive integer/)
+})
+
+test('preserves file-level parser failures in the machine-readable output', () => {
+  const row = { file: 'tests/elab/a.lean', status: 'parse-error', candidates: [], parseErrors: [{ line: 9, message: 'unsupported syntax' }] }
+  assert.deepEqual(parseLeanOutput(`compiler startup\nDECL_AUDIT\t${JSON.stringify(row)}\n`), [row])
 })
 
 test('parses Lean syntax and compares representative declarations', { timeout: 600_000 }, () => {

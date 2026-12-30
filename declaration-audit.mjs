@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Bounded comparison between Lean's command parser and the existing line
-// inventory. Keep file selection explicit; this is not a full upstream scan.
+// Parser-based corpus comparison. Full-corpus mode runs the Lean parser once
+// per bounded batch; selected-file mode is intended for focused investigations.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readFixture } from './fixture.mjs'
 
 export const PINNED_COMMIT = '6be762c4573d467cf3159beda61a8e74cc269a36'
 const here = dirname(fileURLToPath(import.meta.url))
@@ -18,10 +19,22 @@ export function validFixturePath(file) {
     file.endsWith('.lean') && !file.includes('..') && !file.includes('\\') && !file.startsWith('/')
 }
 
+export function makeBatches(files, batchSize) {
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw Error('batch size must be a positive integer')
+  const batches = []
+  for (let i = 0; i < files.length; i += batchSize) batches.push(files.slice(i, i + batchSize))
+  return batches
+}
+
+export function trackedLeanFiles(root) {
+  return git(root, 'ls-files', '-z', 'tests', 'doc/examples').split('\0')
+    .filter(file => file.endsWith('.lean')).sort()
+}
+
 // Same comment/string-aware line pass as audit.mjs, retained here so the
 // parser comparison is independent of an existing generated inventory.
 export function codeLines(text) {
-  let depth = 0, quote = '', hashes = ''
+  let depth = 0, quote = ''
   return text.split(/\r?\n/).map(line => {
     let code = ''
     for (let i = 0; i < line.length;) {
@@ -38,7 +51,7 @@ export function codeLines(text) {
       }
       if (pair === '--') break
       const raw = c === 'r' && line.slice(i).match(/^r(#+)"/)
-      if (raw) { hashes = raw[1]; quote = '"' + hashes; i += raw[0].length; code += 'X'; continue }
+      if (raw) { quote = '"' + raw[1]; i += raw[0].length; code += 'X'; continue }
       if (c === '"' || c === '«') { quote = c === '«' ? '»' : '"'; code += 'X'; i++; continue }
       if (c === "'" && line[i + 2] === "'") { code += 'X'; i += 3; continue }
       code += c; i++
@@ -79,68 +92,143 @@ export function parseLeanOutput(output) {
   return rows
 }
 
-export function auditFiles({ root, files, lean = 'lean', timeoutMs = 600_000 }) {
+function checkCheckout(root, lean) {
   const commit = git(root, 'rev-parse', 'HEAD')
   if (commit !== PINNED_COMMIT) throw Error(`expected pinned Lean ${PINNED_COMMIT}, got ${commit}`)
-  if (!Array.isArray(files) || files.length === 0) throw Error('select one or more fixture paths explicitly')
-  const unique = [...new Set(files)]
-  if (unique.length !== files.length) throw Error('fixture paths must be unique')
-  for (const file of files) {
-    if (!validFixturePath(file)) throw Error(`invalid repository-relative fixture path: ${file}`)
-    if (!git(root, 'ls-files', '--error-unmatch', file)) throw Error(`not tracked at pinned commit: ${file}`)
-  }
   const version = execFileSync(lean, ['--version'], { encoding: 'utf8', timeout: 30_000 }).trim()
   if (!version.includes('version 4.37.1') || !version.includes(PINNED_COMMIT.slice(0, 12)))
     throw Error(`expected pinned Lean 4.37.1, got: ${version}`)
+  return { commit, version }
+}
 
+function runParserBatches({ root, files, lean, batchSize, timeoutMs }) {
   const helper = resolve(here, 'DeclarationAudit.lean')
-  const run = spawnSync(lean, ['--run', helper, ...files], {
-    cwd: root, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024
-  })
-  if (run.error) throw Error(`Lean parser runner failed (${run.error.code || run.error.message})`)
-  const parsedRows = parseLeanOutput(run.stdout || '')
-  if (parsedRows.length !== files.length) {
-    throw Error(`Lean parser emitted ${parsedRows.length} rows for ${files.length} files; exit=${run.status}; stderr=${(run.stderr || '').slice(-1200)}`)
-  }
-  const parsedByFile = new Map(parsedRows.map(row => [row.file.replaceAll('\\', '/'), row]))
-  const results = files.map(file => {
-    const parsed = parsedByFile.get(file)
-    if (!parsed) throw Error(`Lean parser omitted ${file}`)
-    const source = readFileSync(resolve(root, file), 'utf8')
-    const parserCandidates = parsed.candidates.map(c => ({ line: c.line, column: c.column, kind: c.kind }))
-    return {
-      file,
-      status: parsed.status,
-      regexCount: regexCandidates(source).length,
-      parserCount: parserCandidates.length,
-      parseErrorCount: parsed.parseErrors.length,
-      parseErrors: parsed.parseErrors,
-      parserCandidates,
-      lineDifferences: compareCandidateLines(regexCandidates(source), parserCandidates)
+  const results = []
+  const batches = makeBatches(files, batchSize)
+  const batchLogs = []
+  for (const [batchIndex, batch] of batches.entries()) {
+    const run = spawnSync(lean, ['--run', helper, ...batch], {
+      cwd: root, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024
+    })
+    const parsedRows = run.error ? [] : parseLeanOutput(run.stdout || '')
+    const rowsByFile = new Map()
+    const duplicates = new Set()
+    for (const row of parsedRows) {
+      const file = row.file.replaceAll('\\', '/')
+      if (rowsByFile.has(file)) duplicates.add(file)
+      rowsByFile.set(file, row)
     }
-  })
+    const runnerDetail = run.error?.code || run.error?.message || (run.status !== 0 ? (run.stderr || run.stdout || `exit ${run.status}`).slice(-2000) : '')
+    const batchFailed = Boolean(run.error) || run.status !== 0
+    batchLogs.push({ batch: batchIndex, files: batch.length, exitCode: run.status,
+      runnerError: run.error?.code || null, stderr: (run.stderr || '').slice(-2000) })
+
+    for (const file of batch) {
+      const parsed = rowsByFile.get(file)
+      if (!parsed || duplicates.has(file)) {
+        results.push({ file, status: 'runner-error', regexCount: null, parserCount: null,
+          parseErrorCount: 1, parseErrors: [duplicates.has(file) ? 'duplicate Lean parser row' : (runnerDetail || 'Lean parser emitted no row')],
+          parserCandidates: [], lineDifferences: [], batch: batchIndex })
+        continue
+      }
+      let source
+      try { source = readFixture(root, file) }
+      catch (error) {
+        results.push({ file, status: 'source-read-error', regexCount: null,
+          parserCount: parsed.candidates.length, parseErrorCount: (parsed.parseErrorCount ?? parsed.parseErrors.length) + 1,
+          parseErrors: [...parsed.parseErrors, error instanceof Error ? error.message : String(error)],
+          parserCandidates: parsed.candidates, lineDifferences: [], batch: batchIndex })
+        continue
+      }
+      const regex = regexCandidates(source)
+      const parserCandidates = parsed.candidates.map(c => ({ line: c.line, column: c.column, kind: c.kind }))
+      results.push({
+        file, status: batchFailed ? 'runner-error' : parsed.status,
+        regexCount: regex.length, parserCount: parserCandidates.length,
+        parseErrorCount: (parsed.parseErrorCount ?? parsed.parseErrors.length) + (batchFailed ? 1 : 0),
+        parseErrors: batchFailed ? [...parsed.parseErrors, `Lean process failed: ${runnerDetail}`] : parsed.parseErrors,
+        parserCandidates, lineDifferences: compareCandidateLines(regex, parserCandidates), batch: batchIndex
+      })
+    }
+  }
+  return { results, batches: batchLogs }
+}
+
+function summarize({ commit, leanVersion, source, batchSize, batchLogs, results }) {
+  const statusCounts = Object.fromEntries([...new Set(results.map(r => r.status))].sort()
+    .map(status => [status, results.filter(r => r.status === status).length]))
+  const unresolved = results.filter(r => r.status !== 'parsed').map(r => ({
+    file: r.file, status: r.status, parseErrors: r.parseErrors
+  }))
   return {
-    commit, leanVersion: version,
-    parserExitCode: run.status,
+    commit, leanVersion, source, batchSize,
     totals: {
       files: results.length,
-      parsed: results.filter(r => r.status === 'parsed').length,
-      parseError: results.filter(r => r.status === 'parse-error').length,
-      regexCandidates: results.reduce((n, r) => n + r.regexCount, 0),
-      parserCandidates: results.reduce((n, r) => n + r.parserCount, 0),
-      filesWithDifferences: results.filter(r => r.lineDifferences.length).length
+      statusCounts,
+      parsed: statusCounts.parsed || 0,
+      unresolved: unresolved.length,
+      parserDiagnostics: results.reduce((n, r) => n + r.parseErrorCount, 0),
+      regexCandidates: results.reduce((n, r) => n + (r.regexCount || 0), 0),
+      parserCandidates: results.reduce((n, r) => n + (r.parserCount || 0), 0),
+      filesWithDifferences: results.filter(r => r.lineDifferences.length).length,
+      parserOnlyDeclarations: results.reduce((n, r) => n + r.lineDifferences.filter(d => d.difference === 'parser-only').reduce((a, d) => a + d.parserCount - d.regexCount, 0), 0),
+      regexOnlyDeclarations: results.reduce((n, r) => n + r.lineDifferences.filter(d => d.difference === 'regex-only').reduce((a, d) => a + d.regexCount - d.parserCount, 0), 0)
     },
+    batchLogs,
+    unresolved,
     results
   }
 }
 
+export function auditFiles({ root, files, lean = 'lean', batchSize = 750, timeoutMs = 900_000 }) {
+  if (!Array.isArray(files) || files.length === 0) throw Error('select one or more fixture paths explicitly')
+  const unique = [...new Set(files)]
+  if (unique.length !== files.length) throw Error('fixture paths must be unique')
+  const tracked = new Set(trackedLeanFiles(root))
+  for (const file of files) {
+    if (!validFixturePath(file)) throw Error(`invalid repository-relative fixture path: ${file}`)
+    if (!tracked.has(file)) throw Error(`not tracked at pinned commit: ${file}`)
+  }
+  const { commit, version } = checkCheckout(root, lean)
+  const ran = runParserBatches({ root, files, lean, batchSize, timeoutMs })
+  return summarize({ commit, leanVersion: version, source: 'selected-fixtures', batchSize,
+    batchLogs: ran.batches, results: ran.results })
+}
+
+export function auditCorpus({ root, lean = 'lean', batchSize = 750, timeoutMs = 900_000, outputDir = 'build/declaration-audit' }) {
+  const { commit, version } = checkCheckout(root, lean)
+  const files = trackedLeanFiles(root)
+  if (!files.length) throw Error('pinned checkout has no tracked Lean source files')
+  const ran = runParserBatches({ root, files, lean, batchSize, timeoutMs })
+  const report = summarize({ commit, leanVersion: version, source: 'tracked tests and doc/examples',
+    batchSize, batchLogs: ran.batches, results: ran.results })
+  const outDir = resolve(outputDir)
+  mkdirSync(outDir, { recursive: true })
+  writeFileSync(resolve(outDir, 'report.json'), JSON.stringify(report, null, 2) + '\n')
+  writeFileSync(resolve(outDir, 'results.jsonl'), report.results.map(row => JSON.stringify(row)).join('\n') + '\n')
+  writeFileSync(resolve(outDir, 'unresolved.jsonl'), report.unresolved.map(row => JSON.stringify(row)).join('\n') + (report.unresolved.length ? '\n' : ''))
+  return report
+}
+
 function main(args) {
-  const [root, ...files] = args
-  if (!root || !files.length)
-    throw Error('usage: node declaration-audit.mjs /path/to/pinned/lean4 tests/path.lean [tests/other.lean ...]')
-  const report = auditFiles({ root, files })
+  const [root, ...rest] = args
+  const lean = process.env.LEAN_BIN || 'lean'
+  if (!root) throw Error('usage: node declaration-audit.mjs <pinned Lean checkout> --all [--batch-size N] [--output DIR] | <fixture.lean> ...')
+  if (rest[0] === '--all') {
+    let batchSize = 750, outputDir = 'build/declaration-audit'
+    for (let i = 1; i < rest.length; i++) {
+      if (rest[i] === '--batch-size') batchSize = Number(rest[++i])
+      else if (rest[i] === '--output') outputDir = rest[++i]
+      else throw Error(`unknown option: ${rest[i]}`)
+    }
+    const report = auditCorpus({ root, lean, batchSize, outputDir })
+    console.log(JSON.stringify({ ...report.totals, outputDir: resolve(outputDir) }, null, 2))
+    if (report.unresolved.length) process.exitCode = 1
+    return
+  }
+  const report = auditFiles({ root, files: rest, lean })
   process.stdout.write(JSON.stringify(report, null, 2) + '\n')
-  if (report.totals.parseError > 0) process.exitCode = 1
+  if (report.unresolved.length) process.exitCode = 1
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
