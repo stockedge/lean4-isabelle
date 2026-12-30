@@ -9,7 +9,7 @@ import { verifyRecoveryEvidence } from './survey-recovery-report.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const focusedWorkspaceFiles = [
-  'survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'survey-provenance.mjs',
+  'survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'literal-string-pos-timeout.mjs', 'survey-provenance.mjs',
   'survey-manifest-recovery.mjs', 'survey-recovery-report.mjs', 'survey-large-arithmetic.mjs',
   'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs',
   'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'
