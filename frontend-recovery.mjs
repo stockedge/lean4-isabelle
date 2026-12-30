@@ -49,14 +49,13 @@ export function planFrontendRecovery({ file, source, parserRow }) {
     const candidate = sameLine[0]
     if (excludedAfterExit.has(line)) reason = 'after-exit-unreachable'
     else if (sameLine.length !== 1) reason = 'ambiguous-same-line-declarations'
-    else if (kinds[0] === 'example') reason = 'anonymous-example-needs-source-rewrite'
     else if (diagnosticByLine.has(line)) reason = diagnosticsHere[0]?.outcome === 'expected-error'
       ? 'guarded-expected-error' : 'guarded-outcome-unverified'
     else if (!trustedStatus) reason = 'parser-row-status-untrusted'
     else if (!diagnosticsComplete) reason = 'parser-diagnostics-incomplete'
     else if (!validCandidateSpan(candidate)) reason = 'parser-span-invalid'
     else if (parseErrors.some(error => parserDiagnosticOverlaps(error, candidate))) reason = 'parser-diagnostic-overlap'
-    else if (!['theorem', 'lemma'].includes(kinds[0])) reason = 'unsupported-candidate-kind'
+    else if (!['theorem', 'lemma', 'example'].includes(kinds[0])) reason = 'unsupported-candidate-kind'
     return { line, count: sameLine.length, kind: kinds[0], column: candidate?.column,
       endLine: candidate?.endLine, endColumn: candidate?.endColumn,
       sourceLine: sourceLines[line - 1] ?? null,

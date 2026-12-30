@@ -45,6 +45,27 @@ unsafe def main (_ : List String) : IO Unit := do
   let snap ← Language.Lean.process setup none ctx
   let frontendHasErrors ← (Language.toSnapshotTree snap).runAndReport opts false {}
   let trees := commandInfoTrees snap
+  let commandTheorems? ← Language.Lean.foldCmdSnaps? snap (#[] : Array Json) fun rows command => do
+    let env := command.elabSnap.resultSnap.get.cmdState.env
+    let some tree := command.elabSnap.infoTreeSnap.get.infoTree? | pure rows
+    tree.foldInfoM (init := rows) fun context info rows => do
+      match info with
+      | .ofCustomInfo custom =>
+        if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
+          if decl.isProof && decl.declName.toString.endsWith "_example" then
+            let line := info.stx.getPos?.map fun pos => (context.fileMap.toPosition pos).line
+            match line, env.find? decl.declName with
+            | some line, some (.thmInfo theoremInfo) =>
+              pure <| rows.push <| Json.mkObj [
+                ("line", toJson line), ("name", toJson decl.declName.toString),
+                ("type", toJson (reprStr theoremInfo.type)), ("hasSorry", toJson theoremInfo.value.hasSorry),
+                ("hasMVar", toJson theoremInfo.value.hasMVar), ("hasFVar", toJson theoremInfo.value.hasFVar)
+              ]
+            | _, _ => pure rows
+          else pure rows
+        else pure rows
+      | _ => pure rows
+  let commandTheorems := commandTheorems?.getD #[]
   let mut proofDecls := #[]
   let mut bodyValues := #[]
   let mut expectedTypes := #[]
@@ -87,8 +108,11 @@ unsafe def main (_ : List String) : IO Unit := do
         let termInfos := rows.2.push <| Json.mkObj [
           ("line", toJson line),
           ("expr", toJson (reprStr term.expr)),
+          ("instantiatedExpr", toJson (reprStr (instantiateMVarsCore context.mctx term.expr).1)),
+          ("instantiatedHasMVar", toJson ((instantiateMVarsCore context.mctx term.expr).1.hasMVar)),
           ("expectedType", toJson (term.expectedType?.map reprStr)),
           ("fvarCount", toJson term.lctx.getFVarIds.size),
+          ("fvars", toJson (term.lctx.getFVarIds.toList.map toString)),
           ("span", syntaxSpanJson context.fileMap info.stx)
         ]
         if term.expectedType?.isSome then
@@ -106,6 +130,7 @@ unsafe def main (_ : List String) : IO Unit := do
     ("proofDeclarations", toJson proofDecls),
     ("bodyValues", toJson bodyValues),
     ("termExpectedTypes", toJson expectedTypes),
-    ("termInfos", toJson termInfos)
+    ("termInfos", toJson termInfos),
+    ("commandTheorems", toJson commandTheorems)
   ]
   IO.println s!"EXAMPLE_INFO_PROBE\t{output.compress}"

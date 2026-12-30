@@ -4692,7 +4692,13 @@ partial def hasRingIdealClass (e : Expr) : Bool := Id.run do
   | .proj _ _ b => return hasRingIdealClass b
   | _ => return false
 
-def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
+private def anonymousExampleName (name : Name) : Bool :=
+  match name with
+  | .str _ "_example" => true
+  | _ => false
+
+def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
+    (recoveredExamples : Array (Name × Nat) := #[]) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
@@ -4742,20 +4748,29 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
   out := out ++ ds.declarations
   for n in names.mergeSort Name.lt do
     let some info := env.find? n | continue
+    let recoveredExampleLine? := (recoveredExamples.find? (·.1 == n)).map (·.2)
     let namedExample := wanted.isSome && info.isDefinition &&
       (match n with | .str _ s => s.startsWith "SurveyExample" | _ => false)
     unless info.isTheorem || namedExample do continue
+    if anonymousExampleName n then continue
     let some value := info.value? true | continue
     if let some lines := wanted then
-      let some ranges ← findDeclarationRangesCore? n | do
+      let line? ← match recoveredExampleLine? with
+        | some line => pure (some line)
+        | none => do
+          let some ranges ← findDeclarationRangesCore? n | pure none
+          let selection := ranges.selectionRange.pos.line
+          let start := ranges.range.pos.line
+          if lines.contains selection then pure (some selection)
+          else if lines.contains start then pure (some start)
+          else pure none
+      let some line := line? | do
         IO.println s!"UNMAPPED {n}"
         continue
-      let line := ranges.selectionRange.pos.line
-      let start := ranges.range.pos.line
-      unless lines.contains line || lines.contains start do
+      unless lines.contains line do
         IO.println s!"UNMAPPED {n}"
         continue
-      IO.println s!"SOURCE {if lines.contains line then line else start} {n}"
+      IO.println s!"SOURCE {line} {n}"
     else if n.isInternal then continue
     let mut deriv := none
     if namedExample then
@@ -5494,7 +5509,118 @@ lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
   return out ++ "end\n"
 end Bridge
 
-private def runFrontendForRecovery (input : String) (opts : Options) (fileName : String) : IO (Option Environment × Bool) := do
+private structure RecoveredExample where
+  line : Nat
+  type : Expr
+  value : Expr
+  levelParams : List Name
+
+private structure RecoverySourceSpan where
+  startLine : Nat
+  startColumn : Nat
+  endLine : Nat
+  endColumn : Nat
+
+private structure RecoveryDeclaration where
+  line : Nat
+  info : Elab.Term.DeclValueInfo
+  valueSpan : RecoverySourceSpan
+
+private structure RecoveryBody where
+  value : Expr
+  span : RecoverySourceSpan
+
+private def recoverySpan? (fileMap : FileMap) (stx : Syntax) : Option RecoverySourceSpan := do
+  let start := fileMap.toPosition (← stx.getPos?)
+  let stop := fileMap.toPosition (← stx.getTailPos?)
+  pure { startLine := start.line, startColumn := start.column,
+    endLine := stop.line, endColumn := stop.column }
+
+private def sourcePositionLE (left right : Nat × Nat) : Bool :=
+  left.1 < right.1 || (left.1 == right.1 && left.2 <= right.2)
+
+private def recoverySpanContains (outer inner : RecoverySourceSpan) : Bool :=
+  sourcePositionLE (outer.startLine, outer.startColumn) (inner.startLine, inner.startColumn) &&
+  sourcePositionLE (inner.endLine, inner.endColumn) (outer.endLine, outer.endColumn)
+
+private partial def dependsOnSorryFrom (env : Environment) (seen : Std.HashSet Name) : List Name → Bool
+  | [] => false
+  | name :: rest =>
+    if name == ``sorryAx then true
+    else if seen.contains name then dependsOnSorryFrom env seen rest
+    else
+      let seen := seen.insert name
+      match env.find? name with
+      | none => dependsOnSorryFrom env seen rest
+      | some info =>
+        if info.type.hasSorry then true
+        else
+          let deps := info.type.getUsedConstants.toList ++
+            (info.value? true).toList.flatMap fun value =>
+              if value.hasSorry then [``sorryAx] else value.getUsedConstants.toList
+          dependsOnSorryFrom env seen (deps ++ rest)
+
+private def dependsOnSorry (env : Environment) (exprs : Array Expr) : Bool :=
+  exprs.any Expr.hasSorry || dependsOnSorryFrom env {} (exprs.toList.flatMap fun expr => expr.getUsedConstants.toList)
+
+private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Array Nat) : IO (Array RecoveredExample) := do
+  let recovered? ← Language.Lean.foldCmdSnaps? snap (#[] : Array RecoveredExample) fun recovered command => do
+    let env := command.elabSnap.resultSnap.get.cmdState.env
+    let some tree := command.elabSnap.infoTreeSnap.get.infoTree? | pure recovered
+    let (decls, bodies) ← tree.foldInfoM (init := (#[] : Array RecoveryDeclaration, #[] : Array RecoveryBody)) fun context info rows => do
+      match info with
+      | .ofCustomInfo custom =>
+        if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
+          if decl.isProof && Bridge.anonymousExampleName decl.declName then
+            match recoverySpan? context.fileMap decl.headerRef, recoverySpan? context.fileMap info.stx with
+            | some header, some valueSpan =>
+              pure (rows.1.push { line := header.startLine, info := decl, valueSpan }, rows.2)
+            | _, _ => pure rows
+          else pure rows
+        else if let some body := custom.value.get? Elab.Term.BodyInfo then
+          match body.value?, recoverySpan? context.fileMap info.stx with
+          | some value, some bodySpan =>
+            let value := (instantiateMVarsCore context.mctx value).1
+            pure (rows.1, rows.2.push { value, span := bodySpan })
+          | _, _ => pure rows
+        else pure rows
+      | _ => pure rows
+    if decls.size != 1 || bodies.size != 1 then pure recovered else do
+      let decl := decls[0]!
+      let line := decl.line
+      if !wanted.contains line then pure recovered else do
+        let body := bodies[0]!
+        if !recoverySpanContains decl.valueSpan body.span then
+          IO.println s!"EXAMPLE-REJECT {line} body-span-mismatch"
+          pure recovered
+        else if body.hasSorry || body.hasMVar then
+          IO.println s!"EXAMPLE-REJECT {line} body-not-closed-or-sorry"
+          pure recovered
+        else
+          match env.find? decl.info.declName with
+          | some (.thmInfo theoremInfo) =>
+            if theoremInfo.value.hasSorry || theoremInfo.value.hasMVar || theoremInfo.value.hasFVar ||
+                dependsOnSorry env #[theoremInfo.value, theoremInfo.type] then
+              IO.println s!"EXAMPLE-REJECT {line} declaration-not-closed-or-sorry"
+              pure recovered
+            else
+              match Kernel.check env {} theoremInfo.value with
+              | .error _ =>
+                IO.println s!"EXAMPLE-REJECT {line} kernel-check-failed"
+                pure recovered
+              | .ok inferred =>
+                match Kernel.isDefEq env {} inferred theoremInfo.type with
+                | .ok true =>
+                  pure <| recovered.push { line, type := theoremInfo.type, value := theoremInfo.value, levelParams := theoremInfo.levelParams }
+                | _ =>
+                  IO.println s!"EXAMPLE-REJECT {line} target-type-mismatch"
+                  pure recovered
+          | _ =>
+            IO.println s!"EXAMPLE-REJECT {line} declaration-not-theorem"
+            pure recovered
+  pure recovered?.getD #[]
+
+private def runFrontendForRecovery (input : String) (opts : Options) (fileName : String) (wanted : Array Nat) : IO (Option Environment × Bool × Array RecoveredExample) := do
   let inputCtx := Parser.mkInputContext input fileName
   let opts := Lean.internal.cmdlineSnapshots.setIfNotSet opts true
   let opts := Elab.async.setIfNotSet opts true
@@ -5512,8 +5638,9 @@ private def runFrontendForRecovery (input : String) (opts : Options) (fileName :
   let snaps := Language.toSnapshotTree snap
   let hasErrors ← snaps.runAndReport opts false {}
   let some cmdState := Language.Lean.waitForFinalCmdState? snap
-    | return (none, true)
-  return (some cmdState.env, hasErrors)
+    | return (none, true, #[])
+  let examples ← recoverExamples snap wanted
+  return (some cmdState.env, hasErrors, examples)
 
 unsafe def main (args : List String) : IO Unit := do
   let recovery := args.head? == some "--survey-recovery"
@@ -5540,20 +5667,37 @@ unsafe def main (args : List String) : IO Unit := do
   -- adding a defProp warning inside the fixture's #guard_msgs block.
   let opts : Options := if wanted.isSome && !recovery then ({} : Options).setBool `linter.defProp false else {}
   let source ← IO.FS.readFile file
-  let env? ← if recovery then do
-    let (env?, hasErrors) ← runFrontendForRecovery source opts file
+  let (env?, recoveredExamples) ← if recovery then do
+    let (env?, hasErrors, examples) ← runFrontendForRecovery source opts file (wanted.getD #[])
     let status := Json.mkObj [
       ("frontendHasErrors", toJson hasErrors),
       ("environmentAvailable", toJson env?.isSome),
-      ("sourceBytes", toJson source.utf8ByteSize)
+      ("sourceBytes", toJson source.utf8ByteSize),
+      ("recoveredExamples", toJson (examples.map (·.line)))
     ]
     IO.FS.writeFile statusFile (status.compress ++ "\n")
-    pure env?
+    pure (env?, examples)
   else do
     let some env ← Elab.runFrontend source opts file `ReplayInput
       | throw (IO.userError "Lean rejected input")
-    pure (some env)
+    pure (some env, #[])
   if recovery && env?.isNone then return
   let some env := env? | throw (IO.userError "Lean rejected input header")
-  let (result,_) ← (Bridge.render env survey wanted).toIO {fileName := file, fileMap := default} {env}
+  let (result,_) ← (do
+    let mut recoveredMappings := #[]
+    for recovered in recoveredExamples do
+      let name := Name.str `SurveyRecoveredExample (toString recovered.line)
+      let current ← getEnv
+      if (current.find? name).isSome then
+        IO.println s!"EXAMPLE-REJECT {recovered.line} synthetic-name-collision"
+      else
+        try
+          let theoremVal : TheoremVal := {
+            name, levelParams := recovered.levelParams, type := recovered.type, value := recovered.value
+          }
+          addDecl (.thmDecl theoremVal)
+          recoveredMappings := recoveredMappings.push (name, recovered.line)
+        catch _ => IO.println s!"EXAMPLE-REJECT {recovered.line} synthetic-declaration-rejected"
+    let env ← getEnv
+    Bridge.render env survey wanted recoveredMappings).toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result

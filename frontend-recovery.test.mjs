@@ -49,6 +49,25 @@ test('parser diagnostics exclude overlapping declaration spans but retain clean 
   assert.equal(plan.status, 'parser-errors-present')
 })
 
+test('clean anonymous examples are eligible, while diagnostics on their own command still exclude them', () => {
+  const source = [
+    'example : True := by trivial',
+    'example : False := by exact True.intro',
+    'example (n : Nat) : n = n := rfl', ''
+  ].join('\n')
+  const file = 'tests/lean/recovery-examples.lean'
+  const row = { file, status: 'parse-error', parseErrorCount: 1,
+    parseErrors: [{ line: 2, column: 27, message: 'type mismatch' }], candidates: [
+      { line: 1, column: 0, endLine: 1, endColumn: 28, kind: 'example' },
+      { line: 2, column: 0, endLine: 2, endColumn: 42, kind: 'example' },
+      { line: 3, column: 0, endLine: 3, endColumn: 32, kind: 'example' }
+    ] }
+  const plan = planFrontendRecovery({ file, source, parserRow: row })
+  assert.deepEqual(plan.lines, [1, 3])
+  assert.equal(plan.candidates.find(candidate => candidate.line === 2).reason, 'parser-diagnostic-overlap')
+  assert.equal(plan.candidates.find(candidate => candidate.line === 3).kind, 'example')
+})
+
 test('truncated, coordinate-less, or runner-error parser rows cannot authorize recovery', () => {
   const file = 'tests/lean/incomplete-parser-row.lean'
   const source = 'theorem clean : True := by trivial\n'

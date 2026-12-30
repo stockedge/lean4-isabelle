@@ -36,12 +36,30 @@ jobs:
             const text=records[0];
             const r=JSON.parse(text.slice("EXAMPLE_INFO_PROBE\t".length));
             const has=(rows,line,pred=()=>true)=>rows.some(row=>row.line===line && pred(row));
+            const posLE=(a,b)=>a.startLine<b.startLine || (a.startLine===b.startLine && a.startColumn<=b.startColumn);
+            const endLE=(a,b)=>a.endLine<b.endLine || (a.endLine===b.endLine && a.endColumn<=b.endColumn);
+            const spanInside=(outer,inner)=>posLE(outer,inner) && endLE(inner,outer);
             if(!r.frontendHasErrors) throw Error("intentional failed example did not leave a frontend error");
             if(!has(r.proofDeclarations,2) || !has(r.proofDeclarations,3) || !has(r.proofDeclarations,4) ||
               !has(r.proofDeclarations,5) || !has(r.proofDeclarations,6))
               throw Error("missing declaration info at expected example locations: "+JSON.stringify(r.proofDeclarations));
             if(new Set(r.proofDeclarations.map(row=>row.name)).size===r.proofDeclarations.length)
               throw Error("fixture no longer checks repeated anonymous example names");
+            if(r.commandTheorems.length!==5 || new Set(r.commandTheorems.map(row=>row.line)).size!==5)
+              throw Error("command snapshots did not preserve one anonymous theorem per source line: "+JSON.stringify(r.commandTheorems));
+            const byLine=new Map(r.commandTheorems.map(row=>[row.line,row]));
+            for(const [line,needle] of [[2,"True"],[3,"Eq"],[4,"False"],[5,"True"],[6,"True"]])
+              if(!byLine.get(line)?.type.includes(needle)) throw Error("command snapshot type was paired with wrong example at line "+line+": "+JSON.stringify(byLine.get(line)));
+            for(const line of [2,3,6]) if(byLine.get(line).hasSorry || byLine.get(line).hasMVar || byLine.get(line).hasFVar)
+              throw Error("valid command snapshot is not a closed kernel declaration at line "+line);
+            for(const line of [4,5]) if(!byLine.get(line).hasSorry)
+              throw Error("expected failed/explicit sorry declaration did not preserve synthetic sorry at line "+line);
+            for(const line of [2,3,4,5,6]) {
+              const decl=r.proofDeclarations.find(row=>row.line===line);
+              const body=r.bodyValues.find(row=>row.line===line);
+              if(!decl || !body || !spanInside(decl.bodySpan,body.span))
+                throw Error("saved body is not source-contained in the declaration command at line "+line);
+            }
             for(const line of [2,3,6]) if(!has(r.bodyValues,line,row=>row.hasValue && !row.hasSorry && !row.hasMVar))
               throw Error("successful example lacks a closed saved body at line "+line);
             for(const line of [4,5]) if(has(r.bodyValues,line,row=>row.hasValue && !row.hasSorry && !row.hasMVar))
