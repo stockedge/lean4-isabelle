@@ -4640,6 +4640,35 @@ proof -
 qed
 "#
 
+private def completeLatticeRangeBoundLemma : String := r#"lemma bridge_complete_lattice_range_bound:
+  fixes x y :: "'a::complete_lattice" and f g :: "'i \<Rightarrow> 'a" and i j
+  assumes h: "sup x (Sup (range f)) \<le> inf y (Inf (range g))"
+  shows "f i \<le> g j \<and> x \<le> y"
+proof
+  have ranges: "Sup (range f) \<le> Inf (range g)"
+  proof -
+    have "Sup (range f) \<le> sup x (Sup (range f))" by (rule sup_ge2)
+    also have "... \<le> inf y (Inf (range g))" by (rule h)
+    also have "... \<le> Inf (range g)" by (rule inf_le2)
+    finally show ?thesis .
+  qed
+  show "f i \<le> g j"
+  proof -
+    have "f i \<le> Sup (range f)" by (rule Sup_upper) (rule rangeI)
+    also have "... \<le> Inf (range g)" by (rule ranges)
+    also have "... \<le> g j" by (rule Inf_lower) (rule rangeI)
+    finally show ?thesis .
+  qed
+  show "x \<le> y"
+  proof -
+    have "x \<le> sup x (Sup (range f))" by simp
+    also have "... \<le> inf y (Inf (range g))" by (rule h)
+    also have "... \<le> y" by simp
+    finally show ?thesis .
+  qed
+qed
+"#
+
 -- Reconstruct a closed value of an indexed derivation family as a proof
 -- of inhabitation. Every use of a constructor is replayed separately.
 private partial def derivationSteps (ds : DataEnv) (env : Environment) (owner : Name)
@@ -4978,9 +5007,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "else f z = undefined" then
           if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
               prop.contains "Inf (range " then
-            -- Pointwise bounds follow from the complete lattice bounds of the
-            -- image sets. Keep this selector limited to goals with both bounds.
-            "  by (metis Sup_upper Inf_lower rangeI order_trans sup_ge1 sup_ge2 inf_le1 inf_le2)"
+            -- Use explicit generic complete-lattice bounds for the two image sets.
+            "  by ((rule allI | rule impI)+; erule bridge_complete_lattice_range_bound)"
           else if prop.contains "::int" || prop.contains "::nat" || prop.contains "Rightarrow> int" || prop.contains "Rightarrow> nat" then
             -- Try cheap closed proofs before splitting irrelevant disjunctions.
             -- The fail combinator backtracks if simplification leaves any goal.
@@ -5506,6 +5534,8 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
   if out.contains "bridge_log " || out.contains "bridge_tz " then
     out := out.replace "lemma l0:" (zeroCountLemmas ++ "lemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
+  if out.contains "bridge_complete_lattice_range_bound" then
+    out := out.replace "lemma l0:" (completeLatticeRangeBoundLemma ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"
 end Bridge
