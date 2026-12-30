@@ -4668,8 +4668,9 @@ lemma bridge_lexD:
                 CONVERSION (Conv.arg_conv sides) 1 THEN resolve_tac context [@{thm refl}] 1)
             in (k,scaled,cert) end
           fun find_candidate k =
-            if k > 16 then error "no integer ideal certificate"
+            if k > 2 then error "no integer ideal certificate"
             else candidate k handle TERM _ => find_candidate (k + 1)
+                              | ERROR _ => find_candidate (k + 1)
           val (scale,scaled,cert) = find_candidate 1
           fun nnd_prem th =
             let
