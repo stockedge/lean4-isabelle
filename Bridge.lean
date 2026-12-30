@@ -4943,7 +4943,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains "(min " && prop.contains "(max " && prop.contains "::nat" &&
+          if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
+              prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
           else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
