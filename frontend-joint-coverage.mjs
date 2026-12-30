@@ -190,6 +190,7 @@ function candidateMultiset(candidates) {
 export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
   if (!normal?.metadata || !normal?.coverage || !normal?.inventory || !(normal.results instanceof Map))
     throw Error('joint coverage requires validated ordinary survey artifacts')
+  const surveyedFiles = validateSurveyCandidateFiles(normal)
   const baseline = validateFrontendEvidenceManifest(manifest)
   const meta = normal.metadata
   if (meta.upstreamCommit !== PINNED_COMMIT || frontend?.upstreamCommit !== PINNED_COMMIT ||
@@ -249,7 +250,8 @@ export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
       frontendShardAttempts: frontend.execution.shardAttempts ??
         [{ shard: null, attempt: frontend.execution.workflowAttempt }] },
     hashes: { inventorySha256: normal.inventorySha256, bridgeSha256: meta.bridgeSha256 },
-    scope: { officialFiles: normal.inventory.rows.length, frontendRecoveryFiles: frontByFile.size,
+    scope: { inventoryFiles: normal.inventory.rows.length, officialFiles: surveyedFiles.size,
+      surveyedCandidateFiles: surveyedFiles.size, frontendRecoveryFiles: frontByFile.size,
       allOfficialSurveyFilesRetained: true, fullFileCheckedByFrontendRecovery: false },
     totals: { officialCandidates: total, ordinaryVerified: normalVerified,
       frontendSupplementalVerified: recovered, combinedVerified: normalVerified + recovered,
@@ -258,9 +260,37 @@ export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
     files: fileRows }
 }
 
+function validateSurveyCandidateFiles(normal) {
+  if (!Array.isArray(normal.inventory.rows) || !Array.isArray(normal.coverage.files))
+    throw Error('ordinary survey inventory or coverage file list is invalid')
+  const candidateFiles = new Set()
+  const inventoryFiles = new Set()
+  for (const row of normal.inventory.rows) {
+    if (!row || typeof row.file !== 'string' || !row.file || inventoryFiles.has(row.file) ||
+        !Array.isArray(row.candidates)) throw Error('ordinary inventory has invalid or duplicate file rows')
+    inventoryFiles.add(row.file)
+    if (row.candidates.length) candidateFiles.add(row.file)
+  }
+  if (normal.results.size !== candidateFiles.size || normal.coverage.files.length !== candidateFiles.size ||
+      [...candidateFiles].some(file => !normal.results.has(file)))
+    throw Error('ordinary results and coverage must contain exactly the candidate-bearing inventory files')
+  const summaryFiles = new Set()
+  for (const row of normal.coverage.files) {
+    if (!row || typeof row.file !== 'string' || summaryFiles.has(row.file) || !candidateFiles.has(row.file))
+      throw Error('ordinary coverage contains a duplicate or non-candidate file')
+    summaryFiles.add(row.file)
+  }
+  for (const [file, result] of normal.results) {
+    if (!candidateFiles.has(file) || !result || result.file !== file)
+      throw Error('ordinary results contain a non-candidate or mismatched file')
+  }
+  return candidateFiles
+}
+
 export function selectCurrentFrontendFailures(normal, pinnedManifest) {
   if (!normal?.metadata || !normal?.inventory || !(normal.results instanceof Map))
     throw Error('frontend selection requires validated current ordinary survey artifacts')
+  validateSurveyCandidateFiles(normal)
   validateFrontendEvidenceManifest(pinnedManifest)
   const pinnedByFile = new Map(pinnedManifest.files.map(row => [row.file, row]))
   const files = []

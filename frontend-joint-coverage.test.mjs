@@ -43,6 +43,9 @@ test('joint coverage adds frontend proofs once while retaining original failure 
   const result = buildFrontendJointCoverage(input)
   assert.deepEqual(result.totals, { officialCandidates: 1, ordinaryVerified: 0,
     frontendSupplementalVerified: 1, combinedVerified: 1, unverified: 0 })
+  assert.equal(result.scope.inventoryFiles, 1)
+  assert.equal(result.scope.officialFiles, 1)
+  assert.equal(result.scope.surveyedCandidateFiles, 1)
   assert.equal(result.scope.allOfficialSurveyFilesRetained, true)
   assert.equal(result.scope.fullFileCheckedByFrontendRecovery, false)
   assert.deepEqual(result.files[0].normal.rejected, ['REJECT unsupported Hidden.sample sorryAx'])
@@ -84,6 +87,7 @@ test('recovery selection includes a newly failing official file outside the hist
   const input = sample()
   const newFile = 'tests/elab/new_frontend_error.lean'
   input.normal.inventory.rows.push({ file: newFile, candidates: [[9, 'theorem'], [14, 'example']] })
+  input.normal.coverage.files.push({ file: newFile, status: 'frontend-or-driver-error', proofGuided: 0, reproved: 0 })
   input.normal.results.set(newFile, { file: newFile, status: 'frontend-or-driver-error', mapping: [], sources: [] })
   const selected = selectCurrentFrontendFailures(input.normal, input.manifest)
   assert.deepEqual(selected.files.map(row => row.file), [file, newFile])
@@ -97,12 +101,15 @@ test('selection covers the historical cohort plus newly failing files, excluding
   const input = sample()
   input.normal.inventory.rows = historicalManifest.files.map(row => ({ file: row.file,
     candidates: row.candidates.map(candidate => [candidate.line, candidate.kind]) }))
+  input.normal.coverage.files = historicalManifest.files.map(row => ({ file: row.file,
+    status: 'frontend-or-driver-error', proofGuided: 0, reproved: 0 }))
   input.normal.results = new Map(historicalManifest.files.map((row, index) => [row.file, {
     file: row.file, status: index % 3 === 0 ? 'batch-checked' : 'frontend-or-driver-error',
     mapping: index % 3 === 0 ? ['l0 previously checked'] : [], sources: []
   }]))
   const newFile = 'tests/elab/new_frontend_error.lean'
   input.normal.inventory.rows.push({ file: newFile, candidates: [[9, 'theorem']] })
+  input.normal.coverage.files.push({ file: newFile, status: 'frontend-or-driver-error', proofGuided: 0, reproved: 0 })
   input.normal.results.set(newFile, { file: newFile, status: 'frontend-or-driver-error', mapping: [], sources: [] })
   const selected = selectCurrentFrontendFailures(input.normal, historicalManifest)
   assert.ok(selected.files.some(row => row.file === newFile))
@@ -123,6 +130,24 @@ test('empty current failure set yields a valid zero-supplement report', () => {
   assert.deepEqual(result.totals, { officialCandidates: 1, ordinaryVerified: 0,
     frontendSupplementalVerified: 0, combinedVerified: 0, unverified: 1 })
   assert.equal(result.scope.frontendRecoveryFiles, 0)
+})
+
+test('inventory rows without declarations are excluded from surveyed candidate files', () => {
+  const input = sample()
+  input.normal.inventory.rows.push({ file: 'tests/elab/no_declarations.lean', candidates: [] })
+  const result = buildFrontendJointCoverage(input)
+  assert.equal(result.scope.inventoryFiles, 2)
+  assert.equal(result.scope.officialFiles, 1)
+  assert.equal(result.scope.surveyedCandidateFiles, 1)
+})
+
+test('ordinary result and coverage file sets must exactly match candidate-bearing inventory rows', () => {
+  const input = sample()
+  input.normal.inventory.rows.push({ file: 'tests/elab/unreported.lean', candidates: [[8, 'theorem']] })
+  assert.throws(() => buildFrontendJointCoverage(input), /exactly the candidate-bearing inventory files/)
+  const duplicate = sample()
+  duplicate.normal.inventory.rows.push(duplicate.normal.inventory.rows[0])
+  assert.throws(() => buildFrontendJointCoverage(duplicate), /invalid or duplicate file rows/)
 })
 
 test('ordinary shard identity permits retry attempts but rejects mixed source or Bridge hashes', () => {
