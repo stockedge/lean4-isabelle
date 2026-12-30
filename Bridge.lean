@@ -3221,7 +3221,7 @@ def typeEquation? (env : Environment) (e : Expr) : Option String := do
 -- the proposition as an ordinary premise for the independent HOL proof.
 partial def stripAutoParams (e : Expr) : Expr :=
   e.replace fun sub =>
-    if sub.isAppOfArity ``Lean.autoParam 2 then some sub.getAppArgs[0]!
+    if sub.isAppOfArity ``autoParam 2 then some sub.getAppArgs[0]!
     else none
 
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
