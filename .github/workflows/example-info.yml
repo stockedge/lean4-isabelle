@@ -16,6 +16,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: tests
       - name: Install pinned Lean
         working-directory: ${{ runner.temp }}
         run: |
@@ -106,7 +113,7 @@ jobs:
               row.file=file; results.push(row); sourceOverrides[file]=readFileSync(path,"utf8");
             }
             writeFileSync("build/example-info/e2e/parser-report.json",JSON.stringify({commit,source:"repository-recovery-fixtures",sourceOverrides,results},null,2)+"\n");'
-          node frontend-recovery.mjs . build/example-info/e2e/parser-report.json build/example-info/e2e/recovery \
+          node frontend-recovery.mjs upstream build/example-info/e2e/parser-report.json build/example-info/e2e/recovery \
             tests/elab/ExampleRecoveryFixture.lean tests/elab/ExampleCollisionFixture.lean tests/elab/ExampleMultilineFixture.lean
           node --input-type=module -e '
             import {readFileSync} from "node:fs";
@@ -114,7 +121,7 @@ jobs:
             const report=JSON.parse(readFileSync(root+"recovery-report.json","utf8"));
             const main=report.results.find(row=>row.file.endsWith("ExampleRecoveryFixture.lean"));
             const names=main.sources.filter(row=>[2,3,6].includes(row.line)).map(row=>row.name);
-            if(main.verifiedDeclarations!==3 || JSON.stringify(names)!==JSON.stringify(["SurveyRecoveredExample.2","SurveyRecoveredExample.3","SurveyRecoveredExample.6"]) || !main.oracle.ok)
+            if(main.verifiedDeclarations!==3 || JSON.stringify(names)!==JSON.stringify(["SurveyRecoveredExample.«2»","SurveyRecoveredExample.«3»","SurveyRecoveredExample.«6»"]) || !main.oracle.ok)
               throw Error("three-example replay failed: "+JSON.stringify(main));
             const theory=readFileSync(root+"tests__elab__ExampleRecoveryFixture.lean/Replay.thy","utf8");
             const lemmas=[...theory.matchAll(/^lemma (l\d+): (.*)$/gm)];
