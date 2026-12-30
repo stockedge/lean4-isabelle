@@ -46,7 +46,7 @@ export function guardedDiagnosticCases(source, candidates) {
   for (const [line, kind] of candidates) {
     if (!['theorem', 'lemma', 'example'].includes(kind)) continue
     const sameLine = lines[line - 1] || ''
-    const ownGuard = /^\s*#guard_msgs\b.*\bin\b.*\b(?:theorem|lemma|example)\b/.test(sameLine)
+    const ownGuard = /^\s*#guard_msgs(?:\s*\([^)]*\))?\s+in\b.*\b(?:theorem|lemma|example)\b/.test(sameLine)
       ? { line: line - 1, text: sameLine } : undefined
     const directGuard = ownGuard || guardForCommand(lines, line - 1)
     const mutualGuard = directGuard ? undefined : guardForMutualMember(lines, line - 1)
@@ -65,7 +65,7 @@ export function guardedDiagnosticCases(source, candidates) {
     }
     if (expectedError) {
       cases.push({ line, kind, guardedBy: guard.line + 1, outcome: 'expected-error', expectedError })
-    } else if (/\bdrop\s+error\b/.test(guard.text)) {
+    } else {
       cases.push({ line, kind, guardedBy: guard.line + 1, outcome: 'guarded-unverified',
         guardMode: guard.text.trim() })
     }
@@ -78,7 +78,7 @@ function guardForCommand(lines, commandIndex) {
   while (index >= 0) {
     const text = lines[index].trim()
     if (!text) { index--; continue }
-    if (/^#guard_msgs\b.*\bin\s*$/.test(text)) return { line: index, text }
+    if (/^#guard_msgs(?:\s*\([^)]*\))?\s+in\s*$/.test(text)) return { line: index, text }
     if (/^(?:(?:variable|omit|include|set_option|open)\b.*\bin)\s*$/.test(text)) { index--; continue }
     return undefined
   }
@@ -91,7 +91,7 @@ function guardForMutualMember(lines, commandIndex) {
     for (let prior = index - 1; prior >= 0; prior--) {
       const text = lines[prior].trim()
       if (!text) continue
-      if (/^#guard_msgs\b.*\bin\s*$/.test(text)) return { line: prior, text }
+      if (/^#guard_msgs(?:\s*\([^)]*\))?\s+in\s*$/.test(text)) return { line: prior, text }
       if (/^(?:(?:variable|omit|include|set_option|open)\b.*\bin)\s*$/.test(text)) continue
       return undefined
     }

@@ -162,9 +162,13 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
     throw Error(`expected pinned Lean 4.37.1, got: ${leanVersion}`)
   const isabelleVersion = execFileSync(isabelle, ['version'], { encoding: 'utf8', timeout: 30_000 }).trim()
   if (!isabelleVersion.includes('Isabelle2025-2')) throw Error(`expected Isabelle2025-2, got: ${isabelleVersion}`)
-  const inventory = JSON.parse(readFileSync(additionsPath, 'utf8'))
+  const inventoryBytes = readFileSync(additionsPath)
+  const inventorySha256 = createHash('sha256').update(inventoryBytes).digest('hex')
+  const inventory = JSON.parse(inventoryBytes.toString('utf8'))
   if (inventory.commit !== PINNED_COMMIT || inventory.source !== 'additive-parser-inventory')
     throw Error('invalid or unpinned parser additive inventory')
+  if (typeof inventory.runId !== 'string' || !inventory.runId)
+    throw Error('additive inventory has no execution identifier')
   const candidateRows = additionsForCohort(inventory, cohort)
   const theoryPrefix = cohort === 'baseline' ? 'ParserAdd' : 'ParserPartialAdd'
   const out = resolve(outputDir)
@@ -308,7 +312,7 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
   const verifiedAdditions = results.reduce((sum, result) => sum + (result.lineGroups || [])
     .filter(group => group.lineGroupStatus === 'oracle-checked').reduce((n, group) => n + group.additiveCount, 0), 0)
   const totalAdditions = [...groups.values()].reduce((sum, rows) => sum + rows.length, 0)
-  const report = { commit, cohort, leanVersion, isabelleVersion, isabellePassed, isabelleLog: isabelleLog.slice(-5000), results,
+  const report = { commit, cohort, runId: inventory.runId, inventorySha256, leanVersion, isabelleVersion, isabellePassed, isabelleLog: isabelleLog.slice(-5000), results,
     totals: { files: results.length, additions: totalAdditions,
       verifiedFiles: results.filter(row => row.status === 'batch-checked').length,
       verifiedAdditions,

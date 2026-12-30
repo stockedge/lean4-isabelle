@@ -2,6 +2,7 @@
 // Build a separate, parser-backed supplement. The legacy inventory is read
 // only; additive IDs never reuse or shift SurveyN identifiers.
 import { execFileSync } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -143,12 +144,17 @@ export function buildParserInventory({ inventory, parserRows, readSource }) {
 }
 
 export function writeParserInventory({ inventoryPath, parserPath, upstreamRoot, outputDir }) {
-  const inventory = JSON.parse(readFileSync(inventoryPath, 'utf8'))
-  const parserRows = parserRowsFromText(readFileSync(parserPath, 'utf8'))
+  const inventoryBytes = readFileSync(inventoryPath)
+  const parserBytes = readFileSync(parserPath)
+  const inventory = JSON.parse(inventoryBytes.toString('utf8'))
+  const parserRows = parserRowsFromText(parserBytes.toString('utf8'))
   const commit = git(upstreamRoot, 'rev-parse', 'HEAD')
   if (commit !== PINNED_COMMIT) throw Error(`expected pinned Lean ${PINNED_COMMIT}, got ${commit}`)
   const report = buildParserInventory({ inventory, parserRows,
     readSource: file => readFixture(upstreamRoot, file) })
+  report.legacyInventorySha256 = createHash('sha256').update(inventoryBytes).digest('hex')
+  report.parserAuditSha256 = createHash('sha256').update(parserBytes).digest('hex')
+  report.runId = process.env.PARSER_AUDIT_RUN_ID || randomUUID()
   const dest = resolve(outputDir)
   mkdirSync(dest, { recursive: true })
   writeFileSync(resolve(dest, 'additions.json'), JSON.stringify(report, null, 2) + '\n')

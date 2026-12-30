@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareSurveyRuns } from './compare-surveys.mjs'
+import { surveyShardAssignments, balancedSurveyLayout } from './survey-sharding.mjs'
 
 const rows = [
   { file: 'a.lean', candidates: [[4, 'theorem']] },
@@ -14,13 +15,15 @@ const rows = [
 const inventory = { summary: { commit: 'synthetic' }, rows }
 const oracleGuard = id => `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
 
-function setupRun(root, { missing = [], badTheory = false, malformed = false, summaries = true, inventoryOverride = inventory, shards = 4 } = {}) {
+function setupRun(root, { missing = [], badTheory = false, malformed = false, summaries = true, inventoryOverride = inventory, shards = 4, layout = 'modulo' } = {}) {
   const candidates = rows.filter(row => row.candidates.length)
+  const assignments = surveyShardAssignments(candidates,shards,layout)
   for (let shard = 0; shard < shards; shard++) {
     const dir = join(root, `survey-${shard}`)
     mkdirSync(join(dir, 'survey'), { recursive: true })
     writeFileSync(join(dir, 'inventory.json'), JSON.stringify(inventoryOverride))
-    const assigned = candidates.filter((_, index) => index % shards === shard)
+    if(layout===balancedSurveyLayout)writeFileSync(join(dir,'survey','partition.json'),JSON.stringify({layout,shardCount:shards,shard}))
+    const assigned = candidates.filter((row,index) => (layout==='modulo'?index%shards:assignments.get(row.file))===shard)
     const records = []
     for (const [index, resultFile] of assigned.entries()) {
       if (missing.includes(resultFile.file)) continue
@@ -51,6 +54,21 @@ function setupRun(root, { missing = [], badTheory = false, malformed = false, su
     }
   }
 }
+
+test('compare accepts only a complete balanced-v1 partition for twenty shards', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-balanced-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run,{shards:20,layout:balancedSurveyLayout})
+  const good=compareSurveyRuns(run,run,{leftShards:20,rightShards:20,allowTestInventory:true})
+  assert.equal(good.left.issues.length,0,JSON.stringify(good.left.issues))
+  assert.equal(good.left.verifiedDeclarations,4)
+  const marker=join(run,'survey-0','survey','partition.json')
+  writeFileSync(marker,JSON.stringify({layout:balancedSurveyLayout,shardCount:20,shard:1}))
+  const forged=compareSurveyRuns(run,run,{leftShards:20,rightShards:20,allowTestInventory:true})
+  assert.ok(forged.left.issues.some(issue=>issue.includes('invalid balanced shard metadata')))
+})
 
 test('verified artifacts and missing results stay distinct', t => {
   const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
@@ -283,6 +301,39 @@ test('a guarded expected diagnostic does not suppress an emitted source', t => {
   const valid = compareSurveyRuns(run, run, { allowTestInventory: true })
   assert.equal(valid.left.counts.error || 0, 0, JSON.stringify(valid.left.issues))
   assert.equal(valid.left.verifiedDeclarations, 4)
+})
+
+test('legacy and additive inventories compare only when candidates and pinned metadata agree', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-inventory-metadata-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const oldRun = join(dir, 'old'), newRun = join(dir, 'new')
+  mkdirSync(oldRun); mkdirSync(newRun)
+  setupRun(oldRun)
+  const newInventory = { ...inventory, rows: rows.map(row => ({ ...row, exitLine: null, guardedDiagnostics: [] })) }
+  setupRun(newRun, { inventoryOverride: newInventory })
+  const compatible = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.equal(compatible.left.counts.error || 0, 0, JSON.stringify(compatible.left.issues))
+  assert.equal(compatible.right.counts.error || 0, 0, JSON.stringify(compatible.right.issues))
+  assert.equal(compatible.left.verifiedDeclarations, 4)
+  assert.equal(compatible.right.verifiedDeclarations, 4)
+
+  const editInventory = (run, edit) => {
+    const path = join(run, 'survey-0', 'inventory.json')
+    const value = JSON.parse(readFileSync(path, 'utf8'))
+    edit(value)
+    for (let shard = 0; shard < 4; shard++) writeFileSync(join(run, `survey-${shard}`, 'inventory.json'), JSON.stringify(value))
+  }
+  editInventory(newRun, value => { delete value.rows[0].guardedDiagnostics })
+  const partialMetadata = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.ok(partialMetadata.right.issues.some(issue => issue.includes('partial guardedDiagnostics metadata')))
+  editInventory(newRun, value => { value.rows[0].guardedDiagnostics = [] })
+  editInventory(newRun, value => { value.rows[0].candidates.push([9, 'theorem']) })
+  const changedCandidate = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.ok(changedCandidate.right.issues.some(issue => issue.includes('candidate rows')))
+
+  editInventory(newRun, value => { value.rows[0].candidates.pop(); value.rows[0].possibleHole = true })
+  const changedLegacyMetadata = compareSurveyRuns(oldRun, newRun, { allowTestInventory: true })
+  assert.ok(changedLegacyMetadata.right.issues.some(issue => issue.includes('non-additive metadata')))
 })
 
 test('four, eight, and sixteen shard runs compare with identical inventories', t => {

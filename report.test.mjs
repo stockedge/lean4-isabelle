@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { surveyShardAssignments, balancedSurveyLayout } from './survey-sharding.mjs'
 
 const commit = '6be762c4573d467cf3159beda61a8e74cc269a36'
 const rows = [
@@ -14,13 +15,15 @@ const rows = [
   { file: 'd.lean', candidates: [[2, 'theorem']] }
 ]
 
-function setup(root, shards) {
+function setup(root, shards, layout = 'modulo') {
   const inventory = JSON.stringify({ summary: { commit }, rows })
+  const assignments = surveyShardAssignments(rows, shards, layout)
   for (let shard = 0; shard < shards; shard++) {
     const dir = join(root, `survey-${shard}`)
     mkdirSync(join(dir, 'survey'), { recursive: true })
     writeFileSync(join(dir, 'inventory.json'), inventory)
-    const records = rows.filter((_, index) => index % shards === shard).map(row => ({
+    if (layout === balancedSurveyLayout) writeFileSync(join(dir, 'survey', 'partition.json'), JSON.stringify({layout, shardCount:shards, shard}))
+    const records = rows.filter((row, index) => (layout === 'modulo' ? index % shards : assignments.get(row.file)) === shard).map(row => ({
       file: row.file, status: 'unsupported', possibleDeclarations: row.candidates.length,
       mapping: [], missing: [], rejected: [], sources: [], programs: []
     }))
@@ -47,6 +50,26 @@ test('report accepts complete four, eight, and sixteen shard artifacts', t => {
     assert.equal(result.status, 0, result.stderr || result.stdout)
     assert.match(result.stdout, /unsupported: 4/)
   }
+})
+
+test('report accepts balanced-v1 twenty-shard artifacts and rejects misplaced files', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'survey-report-balanced-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const root = join(dir, 'run'), cwd = join(dir, 'out')
+  mkdirSync(root); mkdirSync(cwd)
+  setup(root, 20, balancedSurveyLayout)
+  const result = runReport(root, cwd)
+  assert.equal(result.status, 0, result.stderr || result.stdout)
+  const assignments = surveyShardAssignments(rows, 20, balancedSurveyLayout)
+  const sourceShard = assignments.get('a.lean')
+  const targetShard = sourceShard === 19 ? 18 : 19
+  const source = join(root, `survey-${sourceShard}`, 'survey', 'results.jsonl')
+  const target = join(root, `survey-${targetShard}`, 'survey', 'results.jsonl')
+  const record = readFileSync(source, 'utf8').trim()
+  writeFileSync(source, '')
+  writeFileSync(target, record + '\n')
+  const misplaced = runReport(root, cwd)
+  assert.notEqual(misplaced.status, 0)
 })
 
 test('report rejects a missing shard and a mismatched shard summary', t => {
