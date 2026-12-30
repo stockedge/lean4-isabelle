@@ -79,7 +79,7 @@ jobs:
       - name: Recover examples and replay checked theorems
         run: |
           mkdir -p build/example-info/e2e
-          printf '2,3,4,5,6\n' > build/example-info/e2e/all-lines
+          printf '2,3,4,5,6' > build/example-info/e2e/all-lines
           lean --run Bridge.lean --survey-recovery ExampleRecoveryFixture.lean \
             build/example-info/e2e/direct.thy build/example-info/e2e/all-lines \
             build/example-info/e2e/direct-status.json > build/example-info/e2e/direct.log 2>&1
