@@ -170,7 +170,7 @@ jobs:
         run: |
           check_file() {
             node survey.mjs upstream "tests/elab/$1.lean"
-            node - "$1" "$2" "$3" <<'JS'
+            node - "$1" "$2" "$3" "$4" <<'JS'
           const result = JSON.parse(require("fs").readFileSync("build/survey/results.jsonl"))
           const eq = require("assert").strictEqual
           eq(result.file, "tests/elab/" + process.argv[2] + ".lean")
@@ -179,6 +179,12 @@ jobs:
           eq(result.mapping.length, result.sources.length)
           eq(result.rejected.length, 0)
           eq(result.theory, process.argv[4])
+          if (process.argv[5]) {
+            const prefix = process.argv[5]
+            if (!result.mapping.some(row => row.startsWith(prefix) && row.endsWith(" true"))) {
+              throw new Error(`expected source-guided mapping: ${prefix}`)
+            }
+          }
           JS
             diff -u "sample/$3.thy" "build/survey/$3.thy"
           }
@@ -187,7 +193,7 @@ jobs:
           check_file grind_field_norm 13 Survey1062
           check_file grind_sym_field_inv_numeral 5 Survey1329
           check_file grind_field_div 25 Survey1060
-          check_file grind_ring_natCast_intCast 32 Survey1297
+          check_file grind_ring_natCast_intCast 32 Survey1297 "l26 SurveyExample4"
           check_file grind_intcast_natcast 9 Survey1121
           check_file grind_field_inv_numeral 14 Survey1061
       - name: Normalize polynomial identities over commutative rings and integers

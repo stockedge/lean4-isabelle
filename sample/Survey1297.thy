@@ -2,6 +2,10 @@ theory Survey1297 imports Main "HOL.Rat" begin
 unbundle bit_operations_syntax
 lemma residue_mono: "m dvd n \<Longrightarrow> x mod m \<le> x mod n" for m n x :: nat
   by (metis mod_mod_cancel mod_less_eq_dividend)
+lemma bridge_eq_true: "P \<Longrightarrow> P = True" for P
+  by blast
+lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
+  by blast
 lemma l0: "((\<forall>x2::int. (\<forall>x3::nat. ((x2 = (int x3)) \<longrightarrow> ((of_int x2::'r::comm_ring_1) = (of_nat x3::'r::comm_ring_1))))) \<and> (\<forall>x2::int. (\<forall>x3::nat. ((x2 = (int x3)) \<longrightarrow> (() = ())))))"
   by (auto; (algebra | presburger))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\<close>
@@ -81,7 +85,22 @@ lemma l25: "(\<forall>x0::int. (\<forall>x1::nat. ((x0 = (int x1)) \<longrightar
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
 ML \<open>if null (Thm_Deps.all_oracles @{thms l25}) then () else error "oracle dependency: l25"\<close>
 lemma l26: "((\<forall>x2::int. (\<forall>x3::nat. ((x2 = (int x3)) \<longrightarrow> ((of_int x2::'r::comm_ring_1) = (of_int (int x3)::'r::comm_ring_1))))) \<and> (\<forall>x2::int. (\<forall>x3::nat. ((x2 = (int x3)) \<longrightarrow> (() = ())))))"
-  by (auto; (algebra | presburger))
+  apply (rule conjI)
+  apply (rule allI)
+  apply (rule allI)
+  apply (rule impI)
+  apply (rule ccontr)
+  apply (rule iffD1)
+  apply (rule HOL.trans)
+  apply (rule HOL.sym)
+  apply (rule bridge_eq_true)
+  apply (rule arg_cong)
+  apply (assumption | simp)
+  apply (rule bridge_eq_false)
+  apply (assumption | simp)
+  apply (rule TrueI)
+  apply (simp)
+  done
 ML \<open>if null (Thm_Deps.all_oracles @{thms l26}) then () else error "oracle dependency: l26"\<close>
 lemma l27: "((\<forall>x2::int. (\<forall>x3::nat. ((x2 \<le> (int x3)) \<longrightarrow> (((int x3) \<le> x2) \<longrightarrow> ((of_int x2::'r::comm_ring_1) = (of_nat x3::'r::comm_ring_1)))))) \<and> (\<forall>x2::int. (\<forall>x3::nat. ((x2 \<le> (int x3)) \<longrightarrow> (((int x3) \<le> x2) \<longrightarrow> (() = ()))))))"
   by (auto; (algebra | presburger))
