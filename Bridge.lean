@@ -298,6 +298,75 @@ def reducePredTrans (e : Expr) : MetaM Expr := do
   let (result, _) ← Meta.simp e ctx
   return result.expr
 
+-- Convert a forall-wrapped Hoare triple to its exact weakest-precondition
+-- entailment using the pinned `Triple.iff` theorem. The equivalence proof is
+-- retained as evidence, and the left side is checked against the source type.
+def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  Meta.forallTelescope e fun xs body => do
+    unless body.isAppOf ``Std.WP.Triple do return none
+    let args := body.getAppArgs
+    let info ← Meta.getFunInfoNArgs body.getAppFn args.size
+    let mut explicitArgs := #[]
+    for i in [:args.size] do
+      if let some param := info.paramInfo[i]? then
+        if param.isExplicit then explicitArgs := explicitArgs.push args[i]!
+    let iffProof ← Meta.mkAppM ``Std.WP.Triple.iff explicitArgs
+    let iffType ← Meta.inferType iffProof
+    let iffArgs := iffType.getAppArgs
+    unless iffType.isAppOf ``Iff && iffArgs.size == 2 do
+      throwError "pinned Triple.iff did not produce an equivalence"
+    unless (← Meta.isDefEq iffArgs[0]! body) do
+      throwError "pinned Triple.iff does not match the source Triple instance"
+    let lower := iffArgs[1]!
+    let result ← Meta.mkForallFVars xs lower
+    let forward ← Meta.withLocalDeclD `source e fun source => do
+      let sourceAt := mkAppN source xs
+      let lowerAt ← Meta.mkAppM ``Iff.mp #[iffProof, sourceAt]
+      let lowerLambda ← Meta.mkLambdaFVars xs lowerAt
+      Meta.mkLambdaFVars #[source] lowerLambda
+    let backward ← Meta.withLocalDeclD `lowered result fun lowered => do
+      let loweredAt := mkAppN lowered xs
+      let sourceAt ← Meta.mkAppM ``Iff.mpr #[iffProof, loweredAt]
+      let sourceLambda ← Meta.mkLambdaFVars xs sourceAt
+      Meta.mkLambdaFVars #[lowered] sourceLambda
+    let evidence ← Meta.mkAppM ``Iff.intro #[forward, backward]
+    let expected ← Meta.mkAppM ``Iff #[e, result]
+    unless (← Meta.isDefEq (← Meta.inferType evidence) expected) do
+      throwError "constructed Triple equivalence evidence has the wrong type"
+    return some (← Meta.instantiateMVars result, ← Meta.instantiateMVars evidence)
+
+private def isCompleteLatticeOperator (e : Expr) : Bool :=
+  let fn := e.getAppFn
+  [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
+    ``Lean.Order.top, ``Lean.Order.bot, ``Lean.Order.CompleteLattice.ofProp,
+    ``Lean.Order.CompleteLattice.sup, ``Lean.Order.inf, ``Lean.Order.himp].any
+      (fun n => fn.isConstOf n)
+
+-- Bounded definitional reduction is a secondary candidate for WP forms not
+-- covered by the pinned equations. It never changes the accepted statement:
+-- callers retain this result only after a kernel defeq check.
+private partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 || isCompleteLatticeOperator e then return e
+  let e ← Meta.whnf e
+  if isCompleteLatticeOperator e then return e
+  let fuel := fuel - 1
+  match e with
+  | .app .. =>
+    let f ← reducePredTransWhnf fuel e.getAppFn
+    let mut args := e.getAppArgs
+    for i in [:args.size] do
+      let arg := args[i]!
+      unless (← Meta.isProof arg) do
+        args := args.set! i (← reducePredTransWhnf fuel arg)
+    return mkAppN f args
+  | .lam .. => Meta.lambdaTelescope e fun xs body => do
+    Meta.mkLambdaFVars xs (← reducePredTransWhnf fuel body)
+  | .forallE .. => Meta.forallTelescope e fun xs body => do
+    Meta.mkForallFVars xs (← reducePredTransWhnf fuel body)
+  | .mdata md b => return .mdata md (← reducePredTransWhnf fuel b)
+  | .proj n i b => return .proj n i (← reducePredTransWhnf fuel b)
+  | _ => return e
+
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
 def timeScales : List (Name × Nat) :=
@@ -5189,22 +5258,64 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
       unless survey do throwError "{n}: forbidden axiom {ax}"
       IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
       continue
-    -- PredTrans.apply is definitionally the weakest-precondition evaluator.
-    -- Reduce declarations that actually contain it before translation so
-    -- state/exception transformer definitions expose their exact predicates.
-    let translationType ← if (info.type.find? fun e =>
-        e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome then
+    -- Triple.iff is an explicit equivalence conversion. Predicate-transformer
+    -- normalization remains defeq-only and tries the pinned simp rules first.
+    let tripleLowering? ← if (info.type.find? fun e => e.isAppOf ``Std.WP.Triple).isSome then
+        try Meta.MetaM.run' (lowerTripleType? info.type) catch _ => pure none
+      else pure none
+    let tripleMappingVerified ← match tripleLowering? with
+      | some (lowered, evidence) => do
+          let expected := mkApp2 (mkConst ``Iff) info.type lowered
+          match Kernel.check env {} evidence with
+          | .ok evidenceType => pure ((Kernel.isDefEq env {} evidenceType expected).toOption == some true)
+          | .error _ => pure false
+      | none => pure false
+    let baseType := if tripleMappingVerified then
+        match tripleLowering? with
+        | some (lowered, _) => lowered
+        | none => info.type
+      else info.type
+    let hasPredTrans := (baseType.find? fun e =>
+      e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome
+    let needsWpReduction := tripleMappingVerified || hasPredTrans
+    let mut candidates := #[baseType]
+    if needsWpReduction then
       try
-        let candidate ← Meta.MetaM.run' (reducePredTrans info.type)
-        if (Kernel.isDefEq env {} info.type candidate).toOption == some true then
-          pure candidate
-        else pure info.type
-      catch _ => pure info.type
-    else pure info.type
-    let original := match deriv with
-      | some (stmt,_) => .ok (stmt, #[])
-      | none => translateType env ds translationType
-    let ordinary := if original.isOk then original else translateType env ds translationType true
+        let candidate ← Meta.MetaM.run' (reducePredTrans baseType)
+        if (Kernel.isDefEq env {} baseType candidate).toOption == some true then
+          candidates := #[candidate, baseType]
+      catch _ => pure ()
+    let mut original : Except String (String × Array String) := .error "unsupported Triple/WP form"
+    let mut translationType := baseType
+    for candidate in candidates do
+      let direct := match deriv with
+        | some (stmt, _) => if tripleMappingVerified then translateType env ds candidate else .ok (stmt, #[])
+        | none => translateType env ds candidate
+      if direct.isOk then
+        original := direct
+        translationType := candidate
+        break
+    let mut ordinary := original
+    if ordinary.isError then
+      for candidate in candidates do
+        let relaxed := translateType env ds candidate true
+        if relaxed.isOk then
+          ordinary := relaxed
+          translationType := candidate
+          break
+    if needsWpReduction && ordinary.isError then
+      try
+        let fallback ← Meta.MetaM.run' (reducePredTransWhnf 4096 baseType)
+        if (Kernel.isDefEq env {} baseType fallback).toOption == some true then
+          let direct := match deriv with
+            | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])
+            | none => translateType env ds fallback
+          let relaxed := if direct.isOk then direct else translateType env ds fallback true
+          if relaxed.isOk then
+            if original.isError then original := direct
+            ordinary := relaxed
+            translationType := fallback
+      catch _ => pure ()
     let translated := if ordinary.isOk then ordinary else
       match tagObligation? env translationType with
       | some obligation => translateType env ds obligation true
@@ -5228,7 +5339,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     let (sourceProof, _) := expandProofHelpers env n value 1024
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
-    let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    let rules? := if !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then

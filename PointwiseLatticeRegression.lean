@@ -223,3 +223,38 @@ elab "#assert_predtrans_ignores_source_simp" : command => do
     throwError "predicate-transformer reduction applied a source simp theorem"
 
 #assert_predtrans_ignores_source_simp
+
+theorem idTripleIffRegression (x : Id Nat) (post : Nat → Prop) :
+    Std.WP.Triple x (post x.run) post () := by
+  constructor
+  simpa only [Std.WP.Id.wp_apply_eq] using
+    (show post x.run ⊑ post x.run from PartialOrder.rel_refl)
+
+theorem stateTripleIffRegression (x : StateM Nat Nat) :
+    Std.WP.Triple x (fun _ => True) (fun _ _ => True) () := by
+  constructor
+  intro s
+  simp
+
+open Lean Elab Command Meta in
+elab "#assert_triple_iff_mapping " target:ident : command => do
+  let constant ← getConstInfo target.getId
+  let some (lowered, evidence) ← liftTermElabM do
+      Bridge.lowerTripleType? constant.type
+    | throwError "Triple.iff mapping was not produced"
+  let (leftMatches, evidenceChecked) ← liftTermElabM do
+    let env ← getEnv
+    let evidenceType ← match Kernel.check env {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "Triple.iff evidence failed kernel checking"
+    unless evidenceType.isAppOf ``Iff && evidenceType.getAppNumArgs == 2 do
+      throwError "Triple.iff evidence did not prove an equivalence"
+    let expected ← mkAppM ``Iff #[constant.type, lowered]
+    let left := evidenceType.getAppArgs[0]!
+    pure (← isDefEq left constant.type, ← isDefEq evidenceType expected)
+  unless leftMatches && evidenceChecked do
+    throwError "Triple.iff mapping evidence did not match the original source type"
+  logInfo m!"checked Triple.iff mapping for {target.getId}"
+
+#assert_triple_iff_mapping idTripleIffRegression
+#assert_triple_iff_mapping stateTripleIffRegression
