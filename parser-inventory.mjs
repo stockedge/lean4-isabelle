@@ -43,6 +43,16 @@ function afterExit(candidate, exit) {
 
 function candidateKey(candidate) { return `${candidate.line}:${candidate.kind}` }
 
+export function isRecoverableTacticDiagnosticRow(parsed) {
+  const candidates = parsed?.parserCandidates || parsed?.candidates || []
+  const errors = parsed?.parseErrors || []
+  return parsed?.status === 'parse-error' && candidates.length > 0 &&
+    Number.isSafeInteger(parsed.parseErrorCount) && parsed.parseErrorCount > 0 &&
+    parsed.parseErrorCount === errors.length && errors.every(error => typeof error === 'object' &&
+      Number.isInteger(error.line) && Number.isInteger(error.column) &&
+      typeof error.message === 'string' && /error: unknown tactic\s*$/.test(error.message))
+}
+
 export function buildParserInventory({ inventory, parserRows, readSource }) {
   if (inventory?.summary?.commit !== PINNED_COMMIT) throw Error('legacy inventory is not pinned to Lean 4.37.1')
   if (!Array.isArray(inventory.rows) || !Array.isArray(parserRows)) throw Error('inventory rows and parser rows are required')
@@ -52,8 +62,9 @@ export function buildParserInventory({ inventory, parserRows, readSource }) {
     byFile.set(row.file, row)
   }
   if (byFile.size !== inventory.rows.length) throw Error('parser and legacy inventory file counts differ')
-  const additions = [], unresolved = [], excludedNegative = [], unreachable = [], legacyUnmatched = [], parserFiles = []
-  let nextId = 0
+  const additions = [], partialAdditions = [], unresolved = [], excludedNegative = [], unreachable = [],
+    legacyUnmatched = [], parserFiles = [], recoveredParseErrors = []
+  let nextId = 0, nextPartialId = 0
 
   for (const row of inventory.rows) {
     const parsed = byFile.get(row.file)
@@ -72,15 +83,21 @@ export function buildParserInventory({ inventory, parserRows, readSource }) {
       if (afterExit(candidate, exit)) unreachable.push({ file: row.file, reason: 'after-#exit', origin: 'legacy-inventory', exit, candidate })
       else counts.set(candidateKey(candidate), (counts.get(candidateKey(candidate)) || 0) + 1)
     }
+    const candidates = parsed.parserCandidates || parsed.candidates || []
+    const partialRecovery = isRecoverableTacticDiagnosticRow(parsed)
     if (parsed.status !== 'parsed' || (parsed.parseErrorCount ?? parsed.parseErrors?.length ?? 0) !== 0) {
       unresolved.push({ file: row.file, reason: 'parser-error', status: parsed.status,
         parseErrorCount: parsed.parseErrorCount ?? parsed.parseErrors?.length ?? 0,
-        parseErrors: parsed.parseErrors || [], parserCandidates: parsed.parserCandidates || parsed.candidates || [] })
-      continue
+        parseErrors: parsed.parseErrors || [], parserCandidates: candidates,
+        partialRecovery: partialRecovery ? 'unknown-tactic-inside-parser-recovered-commands' : null })
+      if (!partialRecovery) continue
+      recoveredParseErrors.push({ file: row.file, reason: 'only-unknown-tactic-diagnostics',
+        parseErrorCount: parsed.parseErrorCount, parseErrors: parsed.parseErrors,
+        parserCandidateCount: candidates.length })
     }
 
-    const candidates = parsed.parserCandidates || parsed.candidates || []
-    parserFiles.push({ file: row.file, candidates: candidates.filter(candidate => !afterExit(candidate, exit)) })
+    parserFiles.push({ file: row.file, sourceAudit: partialRecovery ? 'partial-unknown-tactic-error' : 'parsed',
+      candidates: candidates.filter(candidate => !afterExit(candidate, exit)) })
     for (const candidate of candidates) {
       if (!Number.isInteger(candidate.line) || !Number.isInteger(candidate.column) ||
           !['theorem', 'lemma', 'example'].includes(candidate.kind)) {
@@ -96,8 +113,11 @@ export function buildParserInventory({ inventory, parserRows, readSource }) {
       const key = candidateKey(candidate)
       const remaining = counts.get(key) || 0
       if (remaining) { counts.set(key, remaining - 1); continue }
-      additions.push({ id: `ParserAdd${nextId++}`, file: row.file, line: candidate.line,
-        column: candidate.column, kind: candidate.kind })
+      const addition = { id: `${partialRecovery ? 'ParserPartialAdd' : 'ParserAdd'}${partialRecovery ? nextPartialId++ : nextId++}`,
+        file: row.file, line: candidate.line, column: candidate.column, kind: candidate.kind,
+        parserProvenance: partialRecovery ? 'partial-parse-error-ast' : 'complete-parser-row' }
+      if (partialRecovery) partialAdditions.push(addition)
+      else additions.push(addition)
     }
     for (const [key, count] of counts) {
       if (!count) continue
@@ -115,9 +135,10 @@ export function buildParserInventory({ inventory, parserRows, readSource }) {
     legacyCandidateFiles: inventory.rows.filter(row => row.candidates?.length).length,
     legacyDeclarations: inventory.rows.reduce((sum, row) => sum + (row.candidates?.length || 0), 0),
     totals: { additions: additions.length, unresolvedFiles: unresolved.length,
+      partialRecoveredFiles: recoveredParseErrors.length, partialAdditions: partialAdditions.length,
       excludedNegativeFiles: excludedNegative.length, unreachable: unreachable.length,
       legacyUnmatched: legacyUnmatched.reduce((sum, row) => sum + row.count, 0) },
-    additions, unresolved, excludedNegative, unreachable, legacyUnmatched, parserFiles
+    additions, partialAdditions, unresolved, recoveredParseErrors, excludedNegative, unreachable, legacyUnmatched, parserFiles
   }
 }
 
@@ -132,7 +153,9 @@ export function writeParserInventory({ inventoryPath, parserPath, upstreamRoot, 
   mkdirSync(dest, { recursive: true })
   writeFileSync(resolve(dest, 'additions.json'), JSON.stringify(report, null, 2) + '\n')
   writeFileSync(resolve(dest, 'additions.jsonl'), report.additions.map(row => JSON.stringify(row)).join('\n') + (report.additions.length ? '\n' : ''))
+  writeFileSync(resolve(dest, 'partial-additions.jsonl'), report.partialAdditions.map(row => JSON.stringify(row)).join('\n') + (report.partialAdditions.length ? '\n' : ''))
   writeFileSync(resolve(dest, 'unresolved.jsonl'), report.unresolved.map(row => JSON.stringify(row)).join('\n') + (report.unresolved.length ? '\n' : ''))
+  writeFileSync(resolve(dest, 'recovered-parse-errors.jsonl'), report.recoveredParseErrors.map(row => JSON.stringify(row)).join('\n') + (report.recoveredParseErrors.length ? '\n' : ''))
   writeFileSync(resolve(dest, 'excluded.jsonl'), [...report.excludedNegative, ...report.unreachable, ...report.legacyUnmatched]
     .map(row => JSON.stringify(row)).join('\n') + ((report.excludedNegative.length + report.unreachable.length + report.legacyUnmatched.length) ? '\n' : ''))
   return report

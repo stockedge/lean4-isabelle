@@ -26,7 +26,7 @@ export function prepareParserSurveyInput(source, parserCandidates, selectedLines
     if (chars.slice(column, column + 7).join('') !== 'example')
       throw Error(`parser example does not start at recorded column ${candidate.line}:${column}`)
     const prefix = chars.slice(0, column).join('').trimEnd()
-    const modifier = prefix.endsWith('noncomputable') ? 'def' : 'noncomputable def'
+    const modifier = /(?:^|\s)(?:noncomputable|partial|unsafe)$/.test(prefix) ? 'def' : 'noncomputable def'
     replacements.push({ lineIndex, column, end: column + 7, text: `${modifier} SurveyExample${++nextName}` })
   }
   const lines = source.split(/\r?\n/)
@@ -123,12 +123,19 @@ export function classifyNoNamedTheorems({ log, validation, statementCount, mapNa
   return rejectedNames.length ? 'unsupported' : 'program-only'
 }
 
+export function additionsForCohort(inventory, cohort = 'baseline') {
+  if (cohort === 'baseline') return inventory.additions || []
+  if (cohort === 'partial') return inventory.partialAdditions || []
+  throw Error(`unsupported additive cohort: ${cohort}`)
+}
+
 function run(command, args, opts = {}) {
   return spawnSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, ...opts })
 }
 
 export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDir = 'build/parser-survey',
-  lean = process.env.LEAN_BIN || 'lean', lake = process.env.LAKE_BIN || 'lake', isabelle = process.env.ISABELLE_BIN || 'isabelle' }) {
+  cohort = 'baseline', lean = process.env.LEAN_BIN || 'lean', lake = process.env.LAKE_BIN || 'lake',
+  isabelle = process.env.ISABELLE_BIN || 'isabelle' }) {
   const commit = execFileSync('git', ['-C', upstreamRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   if (commit !== PINNED_COMMIT) throw Error(`expected pinned Lean ${PINNED_COMMIT}, got ${commit}`)
   const leanVersion = execFileSync(lean, ['--version'], { encoding: 'utf8', timeout: 30_000 }).trim()
@@ -139,10 +146,12 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
   const inventory = JSON.parse(readFileSync(additionsPath, 'utf8'))
   if (inventory.commit !== PINNED_COMMIT || inventory.source !== 'additive-parser-inventory')
     throw Error('invalid or unpinned parser additive inventory')
+  const candidateRows = additionsForCohort(inventory, cohort)
+  const theoryPrefix = cohort === 'baseline' ? 'ParserAdd' : 'ParserPartialAdd'
   const out = resolve(outputDir)
   mkdirSync(out, { recursive: true })
   const groups = new Map()
-  for (const addition of inventory.additions) {
+  for (const addition of candidateRows) {
     if (fixture && addition.file !== fixture) continue
     if (!groups.has(addition.file)) groups.set(addition.file, [])
     groups.get(addition.file).push(addition)
@@ -173,7 +182,7 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
   for (const [index, [file, additions]] of [...groups.entries()].entries()) {
     const candidates = parserFiles.get(file)
     if (!candidates) {
-      results.push({ id: `ParserAdd${index}`, file, status: 'unresolved-parser-candidates-missing', additions })
+    results.push({ id: `${theoryPrefix}${index}`, file, status: 'unresolved-parser-candidates-missing', additions })
       continue
     }
     const lines = [...new Set(additions.map(candidate => candidate.line))].sort((a, b) => a - b)
@@ -183,10 +192,11 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
     let prepared
     try { prepared = prepareParserSurveyInput(source, candidates, lines) }
     catch (error) {
-      results.push({ id: `ParserAdd${index}`, file, status: 'example-rewrite-error', additions, detail: error.message })
+      results.push({ id: `${theoryPrefix}${index}`, file, status: 'example-rewrite-error', additions, detail: error.message })
       continue
     }
-    const dir = resolve(out, `ParserAdd${index}`)
+    const theoryName = `${theoryPrefix}${index}`
+    const dir = resolve(out, theoryName)
     mkdirSync(dir, { recursive: true })
     const input = resolve(dir, 'Input.lean'), manifest = resolve(dir, 'lines'), output = resolve(dir, 'Replay.thy')
     writeFileSync(input, prepared)
@@ -213,13 +223,13 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
       const noTheoremsStatus = classifyNoNamedTheorems({ log, validation, statementCount: 0,
         mapNames, rejectedNames: rejectNames, programNames })
       if (noTheoremsStatus) {
-        results.push({ id: `ParserAdd${index}`, file, status: noTheoremsStatus, additions, expected,
+      results.push({ id: theoryName, file, status: noTheoremsStatus, additions, expected,
           sourceCount, sources, statementCount: 0, rejects, programs, unmapped,
           lineGroups: classifyLineGroups({ expected, sources, additionCounts, rejectedNames: rejectNames,
             programNames, isabellePassed: false }) })
         continue
       }
-      results.push({ id: `ParserAdd${index}`, file, status: proc.error?.code === 'ETIMEDOUT' ? 'timeout' : 'lean-elaboration-error',
+      results.push({ id: theoryName, file, status: proc.error?.code === 'ETIMEDOUT' ? 'timeout' : 'lean-elaboration-error',
         additions, expected, sourceCount: sources.length, validation, rejects, programs, unmapped, detail: log.slice(-4000) })
       continue
     }
@@ -227,16 +237,15 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
     const statements = (thy.match(/^lemma l\d+:/gm) || []).length
     const oracleGuards = auditOracleGuards(thy)
     if (!validation.ok || statements + rejects.length + programs.length !== sourceCount || statements !== mapLines.length) {
-      results.push({ id: `ParserAdd${index}`, file, status: 'source-count-mismatch', additions, expected,
+      results.push({ id: theoryName, file, status: 'source-count-mismatch', additions, expected,
         sourceCount, sources, validation, statementCount: statements, rejects, programs, unmapped })
       continue
     }
     if (!oracleGuards.ok) {
-      results.push({ id: `ParserAdd${index}`, file, status: 'oracle-guard-missing', additions, expected,
+      results.push({ id: theoryName, file, status: 'oracle-guard-missing', additions, expected,
         sourceCount, sources, statementCount: statements, oracleGuards, rejects, programs, unmapped })
       continue
     }
-    const theoryName = `ParserAdd${index}`
     writeFileSync(resolve(out, `${theoryName}.thy`), thy.replace(/^theory Replay /, `theory ${theoryName} `))
     const lineGroups = classifyLineGroups({ expected, sources, additionCounts, rejectedNames: rejectNames,
       programNames, isabellePassed: false })
@@ -247,7 +256,8 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
 
   let isabellePassed = false, isabelleLog = ''
   if (theories.length) {
-    writeFileSync(resolve(out, 'ROOT'), `session ParserAdditive = HOL + theories ${theories.join(' ')}\n`)
+    const sessionName = cohort === 'baseline' ? 'ParserAdditive' : 'ParserAdditivePartial'
+    writeFileSync(resolve(out, 'ROOT'), `session ${sessionName} = HOL + theories ${theories.join(' ')}\n`)
     const proc = run(isabelle, ['build', '-o', 'threads=2', '-o', 'quick_and_dirty=false', '-D', out],
       { cwd: resolve(here), timeout: 60 * 60 * 1000 })
     isabelleLog = `${proc.stdout || ''}\n${proc.stderr || ''}${proc.error ? `\n${proc.error.message}` : ''}`
@@ -271,7 +281,7 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
   const verifiedAdditions = results.reduce((sum, result) => sum + (result.lineGroups || [])
     .filter(group => group.lineGroupStatus === 'oracle-checked').reduce((n, group) => n + group.additiveCount, 0), 0)
   const totalAdditions = [...groups.values()].reduce((sum, rows) => sum + rows.length, 0)
-  const report = { commit, leanVersion, isabelleVersion, isabellePassed, isabelleLog: isabelleLog.slice(-5000), results,
+  const report = { commit, cohort, leanVersion, isabelleVersion, isabellePassed, isabelleLog: isabelleLog.slice(-5000), results,
     totals: { files: results.length, additions: totalAdditions,
       verifiedFiles: results.filter(row => row.status === 'batch-checked').length,
       verifiedAdditions,
@@ -289,10 +299,19 @@ function readable(path) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const [upstreamRoot, additionsPath, fixture, outputDir] = process.argv.slice(2)
+    const [upstreamRoot, additionsPath, ...args] = process.argv.slice(2)
     if (!upstreamRoot || !additionsPath)
-      throw Error('usage: node parser-survey.mjs upstream build/parser-inventory/additions.json [exact-fixture-path] [output-dir]')
-    const report = runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDir })
+      throw Error('usage: node parser-survey.mjs upstream build/parser-inventory/additions.json [fixture] [output-dir] [--cohort baseline|partial]')
+    let fixture, outputDir, cohort = 'baseline'
+    for (let i = 0; i < args.length; i++) {
+      if (args[i] === '--cohort') cohort = args[++i]
+      else if (args[i] === '--output-dir') outputDir = args[++i]
+      else if (args[i] === '--fixture') fixture = args[++i]
+      else if (!fixture) fixture = args[i]
+      else if (!outputDir) outputDir = args[i]
+      else throw Error(`unexpected parser-survey argument: ${args[i]}`)
+    }
+    const report = runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDir, cohort })
     console.log(JSON.stringify(report.totals, null, 2))
     const gate = additiveCoverageGate(report.totals)
     if (!gate.ok) { console.error(gate.reason); process.exitCode = 1 }
