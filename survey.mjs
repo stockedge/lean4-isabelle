@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process'
 import {delimiter,resolve} from 'node:path'
 import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
+import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
@@ -36,6 +37,19 @@ const shardCount=Number(process.env.SHARD_COUNT ?? 4)
 const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
 if(shard!==undefined && (!Number.isSafeInteger(shardCount) || shardCount<1 ||
     !Number.isSafeInteger(shard) || shard<0 || shard>=shardCount)) throw Error("invalid survey partition")
+const selected=candidates.filter((r,i)=>(shard===undefined || i%shardCount===shard) &&
+  (!process.argv[3] || r.file.includes(process.argv[3])))
+const verifSelected=selected.filter(r=>usesVerifLakeProject(r.file))
+let verifBuildFailure
+if(verifSelected.length){
+  const buildCommand=verifBuildCommand(process.env.LAKE_BIN||'lake')
+  const build=spawnSync(buildCommand.command,buildCommand.args,{
+    cwd:resolve(root,'tests/verif'),env:process.env,timeout:1800000,
+    maxBuffer:16000000,encoding:'utf8'
+  })
+  verifBuildFailure=getVerifBuildFailure(build)
+  if(verifBuildFailure) console.error('Verif Lake build failed:',verifBuildFailure)
+}
 const scripts=[]
 for (const [i,r] of candidates.entries()){
   if(shard!==undefined && i%shardCount!==shard) continue
@@ -43,6 +57,11 @@ for (const [i,r] of candidates.entries()){
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)
   if (r.file.startsWith('tests/elab_fail/')) {report(r,'negative-suite');continue}
+  if (usesVerifLakeProject(r.file) && verifBuildFailure) {
+    r.rejected=[]; r.programs=[]; r.sources=[]; r.unmapped=[]
+    r.missing=r.candidates.map(([line])=>line)
+    report(r,'lake-build-error',{detail:verifBuildFailure});continue
+  }
   const input=base+'/Input.lean'
   const output=base+'/Replay.thy'
   rmSync(output,{force:true})
@@ -56,7 +75,13 @@ for (const [i,r] of candidates.entries()){
   const manifest=base+'/lines'
   const lines=r.candidates.map(([line])=>line)
   writeFileSync(manifest,lines.join(','))
-  const p=spawnSync('lean',['--run',bridge,'--survey',input,output,manifest],{cwd:base,env:leanEnv,timeout:process.platform==='win32'?300000:45000,maxBuffer:4000000,encoding:'utf8'})
+  const useLake=usesVerifLakeProject(r.file)
+  const invocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
+    input:resolve(input),output:resolve(output),manifest:resolve(manifest),base,
+    lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake'})
+  const p=spawnSync(invocation.command,invocation.args,{cwd:invocation.cwd,
+    env:useLake?process.env:leanEnv,timeout:process.platform==='win32'?300000:45000,
+    maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
   r.rejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
   r.programs=log.split(/\r?\n/).filter(s=>s.startsWith("PROGRAM "))

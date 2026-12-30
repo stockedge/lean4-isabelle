@@ -1,0 +1,23 @@
+# Verif proof survey
+
+`survey.mjs` uses the original `tests/verif` Lake project for files under
+`tests/verif/`. It first runs `lake build --wfail` from that project root, then
+invokes the existing bridge through `lake env lean`. The fixture text is read
+from the upstream checkout and is not rewritten except for the survey's
+existing anonymous-example naming pass.
+
+If the Lake build fails, the candidate file is reported as `lake-build-error`
+with all candidate declaration lines still listed as missing. A failed build
+cannot produce checked proof coverage. Non-Verif files retain the existing
+standalone Lean invocation. The official Lean CTest suite remains a separate
+check and is not run or counted as proof translation by this survey.
+
+Run the focused case after `node audit.mjs upstream`:
+
+```sh
+node survey.mjs upstream tests/verif/Verif/Lean/ConstTrie/Lookup.lean
+```
+
+The manual `Verif proof survey` workflow pins Lean and Isabelle, audits the
+candidate inventory, runs this one fixture, checks its expected 117 mapped
+declarations, and uploads the raw results and generated theories.
