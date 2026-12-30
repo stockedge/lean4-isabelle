@@ -4669,8 +4669,7 @@ lemma bridge_lexD:
             in (k,scaled,cert) end
           fun find_candidate k =
             if k > 16 then error "no integer ideal certificate"
-            else candidate k handle exn =>
-              if Exn.is_interrupt exn then Exn.reraise exn else find_candidate (k + 1)
+            else candidate k handle TERM _ => find_candidate (k + 1)
           val (scale,scaled,cert) = find_candidate 1
           fun nnd_prem th =
             let
