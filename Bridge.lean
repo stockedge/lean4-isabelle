@@ -5117,7 +5117,7 @@ lemma bridge_bit_or_div_power2:
       flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
 method_setup bridge_nat_mask = \<open>
   Scan.succeed (fn ctxt =>
-    SIMPLE_METHOD' (fn i st =>
+    SIMPLE_METHOD' (fn i => fn st =>
       let
         fun factor value =
           if value <= 0 then NONE
