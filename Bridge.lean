@@ -4635,7 +4635,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "::comm_ring_1" && prop.contains "\\<longrightarrow>" &&
             (!prop.contains "of_nat " || hasRingIdealClass info.type) &&
             !prop.contains "of_int " && !prop.contains " dvd " then
-          "  by (rule conjI; (intro allI impI; (simp | bridge_ideal)))"
+          "  by (rule conjI; (intro allI impI; (bridge_simp | bridge_ideal)))"
         else if prop.contains "::comm_ring_1" && !prop.contains "\\<longrightarrow>" &&
             !prop.contains "of_nat " && !prop.contains "of_int " then
           "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
@@ -4945,6 +4945,10 @@ lemma bridge_lexD:
           end
         end
     in SIMPLE_METHOD' (Subgoal.FOCUS prove ctxt) end)
+\<close>
+method_setup bridge_simp = \<open>
+  Scan.succeed (fn ctxt =>
+    SIMPLE_METHOD' (SOLVED' (asm_full_simp_tac ctxt)))
 \<close>
 "#
     out := out.replace "lemma l0:" (ideal ++ "lemma l0:")
