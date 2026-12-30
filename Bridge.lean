@@ -45,6 +45,25 @@ def semiringPath := [`Lean.Grind.CommSemiring.toSemiring, `Lean.Grind.CommRing.t
   `Lean.Grind.Field.toCommRing]
 def ringPath := [`Lean.Grind.CommRing.toRing, `Lean.Grind.Field.toCommRing]
 
+-- Both orders must belong to this very field. The preorder proof in
+-- OrderedRing is proof irrelevant, but the two dictionaries are data.
+def orderedFieldBody? (t body : Expr) : Option Expr := do
+  let le := mkFVar ⟨`bridgeLE⟩
+  let lt := mkFVar ⟨`bridgeLT⟩
+  let .forallE _ a b _ := body | none
+  guard (a.isAppOfArity ``LE 1 && a.appArg! == t)
+  let .forallE _ c d _ := b.instantiate1 le | none
+  guard (c.isAppOfArity ``LT 1 && c.appArg! == t)
+  let .forallE _ law e _ := d.instantiate1 lt | none
+  guard (law.isAppOfArity `Std.LawfulOrderLT 3 && law.getAppArgs == #[t,lt,le])
+  let .forallE _ linear f _ := e | none
+  guard (linear.isAppOfArity `Std.IsLinearOrder 2 && linear.getAppArgs == #[t,le])
+  let .forallE _ ring g _ := f | none
+  guard (ring.isAppOfArity `Lean.Grind.OrderedRing 5)
+  let args := ring.getAppArgs
+  guard (args[0]! == t && fieldPath t args[1]! semiringPath && args[2]! == le && args[3]! == lt)
+  return g.replace fun x => if x == t then some (mkFVar ⟨`bridgeOrderedField⟩) else none
+
 def fieldZeroChar (t law : Expr) : Bool := Id.run do
   if law.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2 then
     return law.appFn!.appArg! == t && fieldPath t law.appArg! (`Lean.Grind.Semiring.toNatModule :: semiringPath)
@@ -56,6 +75,7 @@ def fieldZeroChar (t law : Expr) : Bool := Id.run do
   return false
 
 partial def ty (e : Expr) : Except String String := do
+  if e == mkFVar ⟨`bridgeOrderedField⟩ then return "'f::linordered_field"
   if e == mkFVar ⟨`bridgeField⟩ then return "'f::field"
   if e == mkFVar ⟨`bridgeFieldZero⟩ then return "'f::field_char_0"
   if let .fvar ⟨.str (.num .anonymous arity) "finFiber"⟩ := e.getAppFn then
@@ -752,6 +772,44 @@ def hashObservation (owner : Name) (op : String) (e : Expr)
     return s!"(case {← lookup xs k} of None => (0::nat) | Some hv => hv)"
   | _, _ => throw "unsupported hash observation"
 
+def emitField (emit : Expr → List (Option String) → Except String String)
+    (e t : Expr) (fn : Name) (ctx : List (Option String)) : Except String String := do
+  if t == mkFVar ⟨`bridgeOrderedField⟩ && e.getAppNumArgs == 4 then
+    let d := e.getAppArgs[1]!
+    for (name,dict,op) in [(``LT.lt,`bridgeLT,"<"), (``GT.gt,`bridgeLT,">"),
+        (``LE.le,`bridgeLE,"\\<le>"), (``GE.ge,`bridgeLE,"\\<ge>")] do
+      if fn == name && d == mkFVar ⟨dict⟩ then
+        return s!"({← emit e.appFn!.appArg! ctx} {op} {← emit e.appArg! ctx})"
+  let args := e.getAppArgs
+  if fn == ``OfNat.ofNat && args.size == 3 then
+    let d := args[2]!
+    let some n := args[1]!.rawNatLit? | throw "nonliteral field numeral"
+    let zero := [`Zero.toOfNat0,`Lean.Grind.AddCommMonoid.toZero,`Lean.Grind.NatModule.toAddCommMonoid,
+      `Lean.Grind.Semiring.toNatModule] ++ semiringPath
+    if (n == 0 && fieldPath t d zero) ||
+        (d.isAppOfArity `Lean.Grind.Semiring.ofNat 3 && d.appArg! == args[1]! &&
+          fieldPath t d.appFn! (`Lean.Grind.Semiring.ofNat :: semiringPath)) then
+      return s!"({n}::{← ty t})"
+  if args.size == 3 then
+    if fn == ``Nat.cast && fieldPath t args[1]! (`Lean.Grind.Semiring.natCast :: semiringPath) then
+      return s!"(of_nat {← emit args[2]! ctx}::{← ty t})"
+    if fn == ``Int.cast && fieldPath t args[1]! (`Lean.Grind.Ring.intCast :: ringPath) then
+      return s!"(of_int {← emit args[2]! ctx}::{← ty t})"
+    if fn == ``Inv.inv && fieldPath t args[1]! [`Lean.Grind.Field.toInv] then
+      return s!"(inverse {← emit args[2]! ctx})"
+    if fn == ``Neg.neg && fieldPath t args[1]! (`Lean.Grind.Ring.toNeg :: ringPath) then
+      return s!"(- {← emit args[2]! ctx})"
+  if args.size == 6 && args[2]! == t then
+    for (name,op,path) in [
+        (``HAdd.hAdd,"+",[`instHAdd,`Lean.Grind.Semiring.toAdd] ++ semiringPath),
+        (``HMul.hMul,"*",[`instHMul,`Lean.Grind.Semiring.toMul] ++ semiringPath),
+        (``HSub.hSub,"-",[`instHSub,`Lean.Grind.Ring.toSub] ++ ringPath),
+        (``HDiv.hDiv,"/",[`instHDiv,`Lean.Grind.Field.toDiv]),
+        (``HPow.hPow,"^",`Lean.Grind.Semiring.npow :: semiringPath)] do
+      if fn == name && args[1]! == (if op == "^" then mkConst ``Nat else t) && fieldPath t args[3]! path then
+        return s!"({← emit args[4]! ctx} {op} {← emit args[5]! ctx})"
+  throw "unsupported field operation or dictionary"
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   match e with
   | .mdata _ a => emit a ctx
@@ -877,6 +935,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if cls.isAppOfArity `Lean.Grind.Field 1 && cls.appArg! == mkBVar 0 then
           let t := mkFVar ⟨`bridgeField⟩
           let body := rest.instantiateRev #[t,mkFVar ⟨`bridgeFieldDict⟩]
+          if let some ordered := orderedFieldBody? t body then
+            return ← emit ordered (List.replicate 7 none)
           if let .forallE _ law inner _ := body then
             if fieldZeroChar t law then
               let typed := inner.replace fun x => if x == t then some (mkFVar ⟨`bridgeFieldZero⟩) else none
@@ -1326,35 +1386,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let x := s!"x{ctx.length}"
         return s!"(let {x} = {← emit args[4]! ctx} in {← emit args[5]!.bindingBody! (some x :: ctx)})"
     if let some t := e.getAppArgs[0]? then
-      if t == mkFVar ⟨`bridgeField⟩ || t == mkFVar ⟨`bridgeFieldZero⟩ then
-        let args := e.getAppArgs
-        if fn == ``OfNat.ofNat && args.size == 3 then
-          let d := args[2]!
-          let some n := args[1]!.rawNatLit? | throw "nonliteral field numeral"
-          let zero := [`Zero.toOfNat0,`Lean.Grind.AddCommMonoid.toZero,`Lean.Grind.NatModule.toAddCommMonoid,
-            `Lean.Grind.Semiring.toNatModule] ++ semiringPath
-          if (n == 0 && fieldPath t d zero) ||
-              (d.isAppOfArity `Lean.Grind.Semiring.ofNat 3 && d.appArg! == args[1]! &&
-                fieldPath t d.appFn! (`Lean.Grind.Semiring.ofNat :: semiringPath)) then
-            return s!"({n}::{← ty t})"
-        if args.size == 3 then
-          if fn == ``Nat.cast && fieldPath t args[1]! (`Lean.Grind.Semiring.natCast :: semiringPath) then
-            return s!"(of_nat {← emit args[2]! ctx}::{← ty t})"
-          if fn == ``Int.cast && fieldPath t args[1]! (`Lean.Grind.Ring.intCast :: ringPath) then
-            return s!"(of_int {← emit args[2]! ctx}::{← ty t})"
-          if fn == ``Inv.inv && fieldPath t args[1]! [`Lean.Grind.Field.toInv] then
-            return s!"(inverse {← emit args[2]! ctx})"
-          if fn == ``Neg.neg && fieldPath t args[1]! (`Lean.Grind.Ring.toNeg :: ringPath) then
-            return s!"(- {← emit args[2]! ctx})"
-        if args.size == 6 && args[2]! == t then
-          for (name,op,path) in [
-              (``HAdd.hAdd,"+",[`instHAdd,`Lean.Grind.Semiring.toAdd] ++ semiringPath),
-              (``HMul.hMul,"*",[`instHMul,`Lean.Grind.Semiring.toMul] ++ semiringPath),
-              (``HSub.hSub,"-",[`instHSub,`Lean.Grind.Ring.toSub] ++ ringPath),
-              (``HDiv.hDiv,"/",[`instHDiv,`Lean.Grind.Field.toDiv]),
-              (``HPow.hPow,"^",`Lean.Grind.Semiring.npow :: semiringPath)] do
-            if fn == name && args[1]! == (if op == "^" then mkConst ``Nat else t) && fieldPath t args[3]! path then
-              return s!"({← emit args[4]! ctx} {op} {← emit args[5]! ctx})"
+      if t == mkFVar ⟨`bridgeField⟩ || t == mkFVar ⟨`bridgeFieldZero⟩ ||
+          t == mkFVar ⟨`bridgeOrderedField⟩ then
+        if [``LE.le,``GE.ge,``LT.lt,``GT.gt,``OfNat.ofNat,``Nat.cast,``Int.cast,``Inv.inv,
+            ``Neg.neg,``HAdd.hAdd,``HMul.hMul,``HSub.hSub,``HDiv.hDiv,``HPow.hPow].contains fn then
+          return ← emitField (fun x c => emit x c) e t fn ctx
     if e.isConstOf ``Ordering.eq then return "BridgeEQ"
     if e.isConstOf ``Ordering.lt then return "BridgeLT"
     if e.isConstOf ``Ordering.gt then return "BridgeGT"
@@ -4209,6 +4245,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by blast"
         else if prop.contains "::rat" && prop.contains "inverse " && prop.contains " ^ " then
           "  by (auto simp: field_simps algebra_simps power2_eq_square; simp add: field_simps power_Suc[symmetric])"
+        else if prop.contains "::linordered_field" then
+          "  by (intro allI impI; simp only: ac_simps; simp add: field_simps algebra_simps power2_eq_square; simp only: add_divide_distrib[symmetric]; simp add: algebra_simps)"
+        else if prop.contains "::field" && prop.contains " ^ " then
+          "  by (auto simp: field_simps algebra_simps divide_simps; (algebra | simp add: power_Suc[symmetric]))"
         else if prop.contains "::field" then
           "  by (auto simp: field_simps algebra_simps divide_simps)"
         else if prop.contains "bridge_lex" then

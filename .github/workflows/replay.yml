@@ -144,6 +144,8 @@ jobs:
           check_file grind_lawful_eq_cmp 5 Survey1144
           check_file grind_refl_cmp 2 Survey1287
           check_file grind_field_norm 13 Survey1062
+          check_file grind_sym_field_inv_numeral 5 Survey1329
+          check_file grind_field_div 25 Survey1060
           check_file grind_field_inv_numeral 14 Survey1061
       - name: Check type selection branches
         run: |
