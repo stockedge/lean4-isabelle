@@ -7,6 +7,7 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
+import {manifestRecoveryAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
@@ -106,6 +107,104 @@ for (const [i,r] of candidates.entries()){
     env:useLake?process.env:leanEnv,timeout:process.platform==='win32'?300000:45000,
     maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
+  if(p.error?.code==='ETIMEDOUT' && lines.length>1 && new Set(lines).size===lines.length){
+    let serial=0
+    const recovered=await recoverTimedOutManifest(lines,async(subset,timeoutMs)=>{
+      const suffix=`${i}-${serial++}`
+      const retryManifest=resolve(base,`Recovery-${suffix}.lines`)
+      const retryOutput=resolve(base,`Recovery-${suffix}.thy`)
+      writeFileSync(retryManifest,subset.join(','))
+      const retryInvocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
+        input:resolve(input),output:retryOutput,manifest:retryManifest,base,
+        lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake'})
+      const attemptResult=spawnSync(retryInvocation.command,retryInvocation.args,{cwd:retryInvocation.cwd,
+        env:useLake?process.env:leanEnv,timeout:timeoutMs,maxBuffer:4000000,encoding:'utf8'})
+      const attemptLog=(attemptResult.stdout||'')+'\n'+(attemptResult.stderr||'')
+      const logPath=resolve(base,`Recovery-${suffix}.log`)
+      writeFileSync(logPath,attemptLog)
+      if(attemptResult.status===0 && existsSync(retryOutput))
+        return {ok:true,value:{output:retryOutput,log:attemptLog,logPath}}
+      return {timedOut:attemptResult.error?.code==='ETIMEDOUT',
+        error:attemptResult.error?.message||attemptLog.slice(-350),value:{logPath}}
+    },{maxAttempts:9,maxDurationMs:180000,
+      perAttemptTimeoutMs:process.platform==='win32'?300000:45000})
+    const accounting=manifestRecoveryAccounting(lines,recovered.outcomes)
+    r.rejected=[];r.programs=[];r.sources=[];r.unmapped=[];r.generated=[]
+    r.missing=[];r.unresolvedDiagnostics=[]
+    const expectedCounts=new Map()
+    for(const [line] of reachableCandidates)expectedCounts.set(line,(expectedCounts.get(line)||0)+1)
+    const seenCounts=new Map(),parts=[]
+    let recoveryValid=accounting.exact
+    for(const outcome of recovered.outcomes){
+      if(outcome.status!=='ok'){
+        parts.push({name:`Survey${i}Timeout${parts.length}`,map:[],status:'batch-unconfirmed'})
+        continue
+      }
+      const {output:chunkOutput,log:chunkLog}=outcome.value
+      const chunkSources=[...chunkLog.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(m=>({line:Number(m[1]),name:m[2]}))
+      if(chunkSources.some(row=>!outcome.lines.includes(row.line))){recoveryValid=false;continue}
+      for(const row of chunkSources)seenCounts.set(row.line,(seenCounts.get(row.line)||0)+1)
+      const chunkRejected=chunkLog.split(/\r?\n/).filter(line=>line.startsWith('REJECT '))
+      const chunkPrograms=chunkLog.split(/\r?\n/).filter(line=>line.startsWith('PROGRAM '))
+      const chunkUnmapped=chunkLog.split(/\r?\n/).filter(line=>line.startsWith('UNMAPPED '))
+      const chunkRawMap=chunkLog.split(/\r?\n/).filter(line=>/^l\d+ .* (true|false)$/.test(line))
+      const separatedChunk=separateGeneratedExtIff(chunkSources,raw)
+      const generatedNames=new Set(separatedChunk.generated.map(row=>row.name))
+      const chunkMapNames=chunkRawMap.map(line=>line.match(/^l\d+ (.+?) #\[/)?.[1]).filter(Boolean)
+      const chunkRejectNames=chunkRejected.map(line=>line.trim().split(/\s+/)[2]).filter(Boolean)
+      const chunkProgramNames=chunkPrograms.map(line=>line.slice('PROGRAM '.length).trim())
+      const chunkUnmappedNames=chunkUnmapped.map(line=>line.slice('UNMAPPED '.length).trim())
+      const sourceNames=chunkSources.map(row=>row.name)
+      if(new Set(sourceNames).size!==sourceNames.length || sourceNames.some(name=>
+        [chunkMapNames,chunkRejectNames,chunkProgramNames,chunkUnmappedNames]
+          .filter(names=>names.includes(name)).length!==1)){recoveryValid=false;continue}
+      r.generated.push(...separatedChunk.generated)
+      r.sources.push(...separatedChunk.sources.map(({line,name})=>[line,name]))
+      r.rejected.push(...chunkRejected.filter(line=>!generatedNames.has(line.trim().split(/\s+/)[2])))
+      r.programs.push(...chunkPrograms.filter(line=>!generatedNames.has(line.slice('PROGRAM '.length).trim())))
+      r.unmapped.push(...chunkUnmapped)
+      let separatedTheory
+      try {separatedTheory=removeGeneratedSurveyLemmas(readFileSync(chunkOutput,'utf8'),chunkRawMap,generatedNames)}
+      catch {recoveryValid=false;continue}
+      const chunkTheory=separatedTheory.theory
+      const chunkStatements=chunkTheory.match(/^lemma l\d+:/gm)||[]
+      const chunkMap=separatedTheory.mapLines
+      if(chunkStatements.length!==chunkMap.length){recoveryValid=false;continue}
+      if(!chunkMap.length){parts.push({name:`Survey${i}Empty${parts.length}`,map:[],status:'batch-checked'});continue}
+      const name=`Survey${i}Recovery${parts.length}`
+      const renamed=chunkTheory.replace(/^theory Replay /,`theory ${name} `)
+      const blocks=renamed.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
+      const header=blocks.shift()
+      if(blocks.length!==chunkMap.length){recoveryValid=false;continue}
+      writeFileSync(resolve(base,`${name}.thy`),renamed)
+      const chunkParts=[]
+      const limit=process.env.SCOPE==='division'?12:48
+      for(let start=0;start<chunkMap.length;start+=limit){
+        const partName=chunkMap.length<=limit?name:`${name}P${chunkParts.length}`
+        if(partName!==name)writeFileSync(resolve(base,`${partName}.thy`),header.replace(`theory ${name} `,`theory ${partName} `)+blocks.slice(start,start+limit).join('')+'end\n')
+        chunkParts.push({name:partName,r,map:chunkMap.slice(start,start+limit)})
+      }
+      parts.push(...chunkParts)
+      for(const part of chunkParts)scripts.push({...part,parts,original:`Survey${i}`,interpretation:false,modularPower:false})
+    }
+    r.missing=lines.filter(line=>(seenCounts.get(line)||0)!==(expectedCounts.get(line)||0))
+    const guardedByLine=new Map((r.diagnosticCases||[]).map(row=>[row.line,row]))
+    r.unresolvedDiagnostics=r.missing.filter(line=>guardedByLine.has(line)).map(line=>guardedByLine.get(line))
+    r.missing=r.missing.filter(line=>!guardedByLine.has(line))
+    if(!recoveryValid || !accounting.exact){
+      report(r,'count-mismatch',{recovery:{attempts:recovered.attempts,accounting}});continue
+    }
+    if(!scripts.some(script=>script.r===r)){
+      const status=r.missing.length?'resource-error':r.rejected.length?'partial-checked':
+        r.programs.length===r.sources.length?'program-only':'unsupported'
+      report(r,status,{recovery:{attempts:recovered.attempts,accounting,parts}});continue
+    }
+    if(r.missing.length)parts.push({name:`Survey${i}Missing`,map:[],status:'batch-unconfirmed'})
+    for(const script of scripts.filter(script=>script.r===r))script.parts=parts
+    r.recovery={attempts:recovered.attempts,accounting,outcomes:recovered.outcomes.map(({lines,status,error,value})=>
+      ({lines,status,...(error?{error}:{}),...(value?.logPath?{diagnosticLog:value.logPath}:{} )}))}
+    continue
+  }
   const rawRejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
   const rawPrograms=log.split(/\r?\n/).filter(s=>s.startsWith("PROGRAM "))
   const parsedSources=[...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(m=>({line:Number(m[1]),name:m[2]}))
@@ -208,7 +307,8 @@ function record(s,status){
     else if(final==='partial-checked')final='unreachable-partial-checked'
     else final=`unreachable-${final}`
   }
-  report(s.r,final,{theory:s.original,mapping,parts:s.parts.map(({name,status,map})=>({name,status,map}))})
+  report(s.r,final,{theory:s.original,mapping,parts:s.parts.map(({name,status,map})=>({name,status,map})),
+    ...(s.r.recovery?{recovery:s.r.recovery}:{})})
 }
 // Keep the original source order and partition even a single failed theory.
 // Every child needs a fresh successful build before any proof gets credit.
