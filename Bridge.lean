@@ -4989,14 +4989,23 @@ partial def hasNonNumeralNatDiv (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return hasNonNumeralNatDiv b
   | _ => return false
 
-partial def hasBitVecGetLsbD (e : Expr) : Bool := Id.run do
+partial def hasBitVecLastBitTest (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
-  if e.isAppOfArity ``BitVec.getLsbD 3 then return true
+  if e.isAppOfArity ``BitVec.getLsbD 3 then
+    let args := e.getAppArgs
+    let width := args[0]!
+    let index := args[2]!.consumeMData
+    if index.isAppOfArity ``HSub.hSub 6 then
+      let sub := index.getAppArgs
+      if sub[0]!.isConstOf ``Nat && sub[4]! == width &&
+          sub[5]!.isAppOfArity ``OfNat.ofNat 3 &&
+          sub[5]!.appFn!.appArg!.rawNatLit? == some 1 then
+        return true
   match e with
-  | .app f a => return hasBitVecGetLsbD f || hasBitVecGetLsbD a
-  | .forallE _ t b _ | .lam _ t b _ => return hasBitVecGetLsbD t || hasBitVecGetLsbD b
-  | .letE _ t v b _ => return hasBitVecGetLsbD t || hasBitVecGetLsbD v || hasBitVecGetLsbD b
-  | .mdata _ b | .proj _ _ b => return hasBitVecGetLsbD b
+  | .app f a => return hasBitVecLastBitTest f || hasBitVecLastBitTest a
+  | .forallE _ t b _ | .lam _ t b _ => return hasBitVecLastBitTest t || hasBitVecLastBitTest b
+  | .letE _ t v b _ => return hasBitVecLastBitTest t || hasBitVecLastBitTest v || hasBitVecLastBitTest b
+  | .mdata _ b | .proj _ _ b => return hasBitVecLastBitTest b
   | _ => return false
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
@@ -5314,13 +5323,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else if bitModOneOccurrences prop >= 3 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if hasBitModOne prop && (prop.contains "2 ^" || prop.contains "(2::nat) ^") &&
-              (hasNonNumeralNatDiv info.type || hasBitVecGetLsbD info.type) then
+              (hasNonNumeralNatDiv info.type || hasBitVecLastBitTest info.type) then
             if prop.contains "2 *" then
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (" ++ standard ++ "))"
             else
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
-            "  by (((rule allI | rule impI)+; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_zero ac_simps; fail) | (" ++ standard ++ "))"
+            "  by ((rule allI | rule impI)+; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_zero ac_simps; auto)"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then

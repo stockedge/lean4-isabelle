@@ -28,6 +28,7 @@ jobs:
         run: |
           node bit-last-route.mjs
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/bit-last-route
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/bitvec-get-lsb-last
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/modular-cancel
       - name: Replay flatMap append and congruence dispatch
         run: |

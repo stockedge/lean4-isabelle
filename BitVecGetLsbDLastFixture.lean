@@ -15,4 +15,7 @@ namespace BitVec'
       · grind
       · omega
 
+theorem getLsbD_eq_getMsbD (x : BitVec w) (i : Nat) :
+    x.getLsbD i = (decide (i < w) && x.getMsbD (w - 1 - i)) := by grind
+
 end BitVec'

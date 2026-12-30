@@ -33,8 +33,12 @@ assert.doesNotMatch(bitTheory, /bridge_nat_mod_add_cancel/,
   'the modular-add route must not shadow the bit-last route')
 
 const getLsbTheory = renderFixture('BitVecGetLsbDLastFixture.lean', resolve('build/bitvec-get-lsb-last'), 'BitVecGetLsbLast')
-assert.match(getLsbTheory, /lemma l0:[\s\S]*?simp only: bridge_bit_last_iff/,
+assert.match(getLsbTheory, /lemma l1:[\s\S]*?simp only: bridge_bit_last_iff/,
   'a variable BitVec.getLsbD last-bit theorem must select bridge_bit_last_iff')
+const nonLastBlock = getLsbTheory.match(/^lemma l0:[\s\S]*?(?=^ML |^end$)/m)?.[0]
+assert.ok(nonLastBlock, 'missing generated non-last BitVec.getLsbD lemma')
+assert.doesNotMatch(nonLastBlock, /bridge_bit_last_iff/,
+  'the arbitrary-index getLsbD/getMsbD theorem must keep its general proof route')
 
 const modTheory = renderFixture('ModularCancellationFixture.lean', resolve('build/modular-cancel'), 'ModularCancel')
 for (const lemma of ['l2', 'l3', 'l4', 'l5']) {
@@ -42,6 +46,8 @@ for (const lemma of ['l2', 'l3', 'l4', 'l5']) {
   assert.ok(block, `missing generated modular lemma ${lemma}`)
   assert.match(block, /bridge_nat_mod_add_cancel/,
     `modular cancellation route must handle ${lemma}`)
+  assert.match(block, /bridge_nat_mod_add_zero[\s\S]*; auto\)/,
+    `modular cancellation route must finish simplified residue goals ${lemma}`)
 }
 for (const lemma of ['l0', 'l1']) {
   const block = modTheory.match(new RegExp(`^lemma ${lemma}:[\\s\\S]*?(?=^ML |^end$)`, 'm'))?.[0]
