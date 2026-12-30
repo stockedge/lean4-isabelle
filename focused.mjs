@@ -1,27 +1,109 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, copyFileSync, existsSync, mkdtempSync } from 'node:fs'
 import { resolve, join, dirname } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
+const allowedNegativeFixtures = new Set([
+  'tests/lake/tests/challenge-olean-issue/Solution.lean',
+  'tests/lake/tests/check-audit-reject/Solution.lean'
+])
 
 export function selectFixtures(input, inventory, limit = 10) {
   const paths = input.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
   if (!paths.length) throw new Error('provide at least one exact fixture path')
   if (paths.length > limit) throw new Error(`at most ${limit} fixture paths are allowed`)
   if (new Set(paths).size !== paths.length) throw new Error('fixture paths must be unique')
-  const byPath = new Map(inventory.rows.map(row => [row.file, row]))
+  const candidates = inventory.rows.filter(row => row.candidates?.length)
   return paths.map(path => {
     if (path.includes('\\') || path.startsWith('/') || path.split('/').includes('..'))
       throw new Error(`invalid repository-relative fixture path: ${path}`)
-    const row = byPath.get(path)
+    const row = inventory.rows.find(candidate => candidate.file === path)
     if (!row) throw new Error(`fixture path is not in the pinned Lean inventory: ${path}`)
     if (!row.candidates?.length) throw new Error(`fixture has no theorem candidates: ${path}`)
-    return row
+    const matches = candidates.filter(row => row.file.includes(path))
+    if (matches.length !== 1 || matches[0].file !== path)
+      throw new Error(`fixture path must match exactly one inventory entry: ${path}`)
+    return { path, row, index: candidates.indexOf(row) }
   })
+}
+
+function theoryBlocks(text) {
+  const blocks = text.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+  return { header: blocks.shift() ?? '', blocks }
+}
+
+function hasOracleGuard(block, id) {
+  const ranges = Array.from(block.matchAll(/^lemma (range_\d+_\d+):/gm), match => match[1])
+  const names = [id, ...ranges].join(' ')
+  const audit = `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${names}}) then () else error "oracle dependency: ${id}"\\<close>`
+  return block.trimEnd().endsWith('\n' + audit)
+}
+
+export function verifyFocusedResult(text, selected, artifactDir) {
+  const fail = reason => ({ ok: false, reason })
+  const lines = text.split(/\r?\n/).filter(line => line.trim())
+  if (lines.length !== 1) return fail(`expected one result record, found ${lines.length}`)
+  let record
+  try { record = JSON.parse(lines[0]) }
+  catch (error) { return fail(`invalid result JSON: ${error.message}`) }
+  if (record.file !== selected.path) return fail(`result path mismatch: ${record.file}`)
+  if (record.status === 'expected-hol-rejection' && allowedNegativeFixtures.has(record.file))
+    return { ok: true, status: record.status, verified: 0 }
+  if (record.status !== 'batch-checked') return fail(`focused fixture did not fully check: ${record.status}`)
+  if (record.theory !== `Survey${selected.index}`) return fail('theory name does not preserve the inventory index')
+  if (record.possibleDeclarations !== selected.row.candidates.length) return fail('declaration count differs from inventory')
+  if (!Array.isArray(record.sources) || record.sources.some(source => !Array.isArray(source) || typeof source[0] !== 'number' || typeof source[1] !== 'string') ||
+      !Array.isArray(record.missing) || record.missing.length || !Array.isArray(record.rejected))
+    return fail('source, missing, or rejected fields are invalid')
+  const sourceLines = record.sources.map(source => source?.[0]).sort((a, b) => a - b)
+  const candidateLines = selected.row.candidates.map(candidate => candidate[0])
+  if (JSON.stringify(sourceLines) !== JSON.stringify(candidateLines)) return fail('source lines differ from inventory')
+  if (record.rejected.length) return fail('fully checked result contains rejected declarations')
+  if (!Array.isArray(record.parts) || !record.parts.length || !Array.isArray(record.mapping) || !record.mapping.length)
+    return fail('checked theory parts or mapping are missing')
+
+  const theoryPath = join(artifactDir, 'survey', `${record.theory}.thy`)
+  if (!existsSync(theoryPath)) return fail(`missing ${record.theory}.thy`)
+  const { header, blocks } = theoryBlocks(readFileSync(theoryPath, 'utf8'))
+  if (!header.startsWith(`theory ${record.theory} imports `)) return fail('invalid theory header')
+  const all = []
+  const names = []
+  for (const part of record.parts) {
+    if (!part || typeof part.name !== 'string' || !part.name.startsWith(record.theory) || part.status !== 'batch-checked' || !Array.isArray(part.map))
+      return fail('focused fixture contains an unconfirmed or invalid theory part')
+    if (!new RegExp(`^Survey${selected.index}(P[0-9]+[LR]*)?$`).test(part.name)) return fail('invalid theory part name')
+    const partPath = join(artifactDir, 'survey', `${part.name}.thy`)
+    if (!existsSync(partPath)) return fail(`missing ${part.name}.thy`)
+    const partText = readFileSync(partPath, 'utf8')
+    const ids = Array.from(partText.matchAll(/^lemma (l\d+):/gm), match => match[1])
+    if (JSON.stringify(ids) !== JSON.stringify(part.map.map(item => item.split(' ')[0]))) return fail(`${part.name} lemma IDs differ from result mapping`)
+    const segment = blocks.slice(all.length, all.length + ids.length)
+    const partHeader = header.replace(`theory ${record.theory} `, `theory ${part.name} `)
+    if (partText !== partHeader + segment.join('') + 'end\n') return fail(`${part.name} differs from the original theory`)
+    for (const [i, id] of ids.entries()) {
+      if (!hasOracleGuard(segment[i], id)) return fail(`${id} is missing its oracle guard`)
+      const match = part.map[i].match(/^l\d+ (.+) #\[.*\] (?:true|false)$/)
+      if (!match) return fail(`invalid statement mapping for ${id}`)
+      names.push(match[1])
+    }
+    all.push(...part.map)
+  }
+  if (all.length !== blocks.length) return fail('parts do not cover original theory')
+  if (JSON.stringify(record.mapping) !== JSON.stringify(all)) return fail('mapping differs from checked parts')
+  for (const program of record.programs ?? []) names.push(program.slice('PROGRAM '.length))
+  const remaining = new Set(record.sources.map(source => source[1]))
+  for (const name of names) if (!remaining.delete(name)) return fail(`mapping contains an unknown source name: ${name}`)
+  if (remaining.size) return fail('some source names are not mapped')
+  return { ok: true, status: record.status, verified: all.length }
+}
+
+function run(command, args, cwd, env = process.env) {
+  return spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 8_000_000 })
 }
 
 function writeFailure(root, message) {
@@ -29,49 +111,18 @@ function writeFailure(root, message) {
   writeFileSync(join(root, 'failure.json'), JSON.stringify({ error: message }, null, 2) + '\n')
 }
 
-function run(command, args, cwd, env = process.env) {
-  return spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 8_000_000 })
+function makeWorkspace(inventory, upstream) {
+  const workspace = mkdtempSync(join(tmpdir(), 'focused-survey-'))
+  for (const name of ['survey.mjs', 'fixture.mjs', 'negative.mjs', 'Bridge.lean'])
+    copyFileSync(join(here, name), join(workspace, name))
+  mkdirSync(join(workspace, 'build'), { recursive: true })
+  writeFileSync(join(workspace, 'build', 'inventory.json'), JSON.stringify(inventory))
+  return { workspace, upstream }
 }
 
-function resultCounts(resultsText) {
-  const counts = {}
-  for (const line of resultsText.split(/\r?\n/).filter(Boolean)) {
-    try {
-      const record = JSON.parse(line)
-      counts[record.status] = (counts[record.status] ?? 0) + 1
-    } catch { /* preserve malformed result evidence; report.mjs will reject it */ }
-  }
-  return counts
-}
-
-function copySurveyOutput(destination) {
-  const source = join(here, 'build', 'survey')
+function copySurveyOutput(workspace, destination) {
+  const source = join(workspace, 'build', 'survey')
   if (existsSync(source)) cpSync(source, join(destination, 'survey'), { recursive: true, force: true })
-}
-
-function validateFixtureArtifact(artifactDir, inventory) {
-  const reportRoot = join(artifactDir, 'report-input')
-  for (let shard = 0; shard < 4; shard++) {
-    const dir = join(reportRoot, `survey-${shard}`)
-    mkdirSync(join(dir, 'survey'), { recursive: true })
-    writeFileSync(join(dir, 'inventory.json'), JSON.stringify(inventory))
-    if (shard === 0) {
-      const source = join(artifactDir, 'survey')
-      if (existsSync(source)) cpSync(source, join(dir, 'survey'), { recursive: true, force: true })
-    }
-    const resultsPath = join(dir, 'survey', 'results.jsonl')
-    if (!existsSync(resultsPath)) writeFileSync(resultsPath, '')
-    if (!existsSync(join(dir, 'survey', 'summary.json')))
-      writeFileSync(join(dir, 'survey', 'summary.json'), JSON.stringify(shard === 0 ? resultCounts(readFileSync(resultsPath, 'utf8')) : {}) + '\n')
-  }
-  const scratch = join(artifactDir, 'report-tmp')
-  mkdirSync(scratch, { recursive: true })
-  const reportPath = join(here, 'report.mjs')
-  const check = run(process.execPath, [reportPath, reportRoot, '--require-oracles'], scratch)
-  const log = (check.stdout ?? '') + '\n' + (check.stderr ?? '')
-  writeFileSync(join(artifactDir, 'oracle-validation.log'), log)
-  rmSync(scratch, { recursive: true, force: true })
-  return { ok: check.status === 0, status: check.status, error: check.error?.message }
 }
 
 export function runFocused({ fixtureInput, repo = here, upstream = join(repo, 'upstream') }) {
@@ -82,34 +133,34 @@ export function runFocused({ fixtureInput, repo = here, upstream = join(repo, 'u
   const audit = run(process.execPath, [join(repo, 'audit.mjs'), upstream], repo)
   writeFileSync(join(outputRoot, 'audit.log'), (audit.stdout ?? '') + '\n' + (audit.stderr ?? ''))
   if (audit.status !== 0) throw new Error(`inventory audit failed: ${audit.error?.message ?? audit.stderr ?? audit.stdout}`)
-
   const fullInventory = JSON.parse(readFileSync(fullInventoryPath, 'utf8'))
   if (fullInventory.summary?.commit !== pinnedCommit) throw new Error('inventory is not the pinned Lean upstream commit')
   const selected = selectFixtures(fixtureInput, fullInventory)
-  writeFileSync(join(outputRoot, 'inventory.full.json'), JSON.stringify(fullInventory, null, 2) + '\n')
+  writeFileSync(join(outputRoot, 'inventory.json'), JSON.stringify(fullInventory, null, 2) + '\n')
+
   const outcomes = []
   let failed = false
-  for (const [index, row] of selected.entries()) {
-    const id = `${String(index + 1).padStart(2, '0')}-${createHash('sha256').update(row.file).digest('hex').slice(0, 12)}`
+  for (const item of selected) {
+    const id = `${String(item.index).padStart(5, '0')}-${createHash('sha256').update(item.path).digest('hex').slice(0, 12)}`
     const artifactDir = join(outputRoot, id)
     mkdirSync(artifactDir, { recursive: true })
-    const focusedInventory = { summary: fullInventory.summary, rows: [row] }
-    writeFileSync(join(artifactDir, 'fixture.json'), JSON.stringify({ path: row.file, commit: fullInventory.summary.commit, candidates: row.candidates }, null, 2) + '\n')
-    rmSync(join(repo, 'build', 'survey'), { recursive: true, force: true })
-    writeFileSync(fullInventoryPath, JSON.stringify(focusedInventory))
-    const survey = run(process.execPath, [join(repo, 'survey.mjs'), upstream], repo)
-    writeFileSync(join(artifactDir, 'runner.log'), (survey.stdout ?? '') + '\n' + (survey.stderr ?? '') + (survey.error ? `\n${survey.error.message}\n` : ''))
-    copySurveyOutput(artifactDir)
-    let oracleValidation = { ok: false, status: null, error: 'survey did not run successfully' }
-    if (existsSync(join(artifactDir, 'survey', 'results.jsonl')))
-      oracleValidation = validateFixtureArtifact(artifactDir, focusedInventory)
-    const ok = survey.status === 0 && oracleValidation.ok
-    outcomes.push({ path: row.file, directory: id, surveyStatus: survey.status, oracleValidation, ok })
-    if (!ok) failed = true
+    writeFileSync(join(artifactDir, 'fixture.json'), JSON.stringify({ path: item.path, globalCandidateIndex: item.index, commit: fullInventory.summary.commit, candidates: item.row.candidates }, null, 2) + '\n')
+    const isolated = makeWorkspace(fullInventory, upstream)
+    let survey
+    try {
+      survey = run(process.execPath, [join(isolated.workspace, 'survey.mjs'), upstream, item.path], isolated.workspace)
+      writeFileSync(join(artifactDir, 'runner.log'), (survey.stdout ?? '') + '\n' + (survey.stderr ?? '') + (survey.error ? `\n${survey.error.message}\n` : ''))
+      copySurveyOutput(isolated.workspace, artifactDir)
+      const resultsPath = join(artifactDir, 'survey', 'results.jsonl')
+      const checked = existsSync(resultsPath)
+        ? verifyFocusedResult(readFileSync(resultsPath, 'utf8'), item, artifactDir)
+        : { ok: false, reason: 'survey produced no results.jsonl' }
+      const ok = survey.status === 0 && checked.ok
+      outcomes.push({ path: item.path, globalCandidateIndex: item.index, surveyStatus: survey.status, checked, ok })
+      if (!ok) failed = true
+    } finally { rmSync(isolated.workspace, { recursive: true, force: true }) }
   }
   writeFileSync(join(outputRoot, 'summary.json'), JSON.stringify({ commit: pinnedCommit, outcomes }, null, 2) + '\n')
-  writeFileSync(fullInventoryPath, JSON.stringify(fullInventory))
-  rmSync(join(repo, 'build', 'survey'), { recursive: true, force: true })
   return { ok: !failed, outcomes }
 }
 
