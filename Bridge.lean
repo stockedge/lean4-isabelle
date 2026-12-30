@@ -3791,6 +3791,53 @@ partial def containsDvd (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return containsDvd b
   | _ => return false
 
+partial def countDvd (e : Expr) : Nat := Id.run do
+  if e.isAppOfArity ``Dvd.dvd 4 then
+    return 1
+  match e with
+  | .app f a => return countDvd f + countDvd a
+  | .forallE _ t b _ | .lam _ t b _ => return countDvd t + countDvd b
+  | .letE _ t v b _ => return countDvd t + countDvd v + countDvd b
+  | .mdata _ b | .proj _ _ b => return countDvd b
+  | _ => return 0
+
+partial def maxNumeral (e : Expr) : Nat := Id.run do
+  if e.isAppOfArity ``OfNat.ofNat 3 then
+    return e.getAppArgs[1]!.rawNatLit?.getD 0
+  match e with
+  | .app f a => return max (maxNumeral f) (maxNumeral a)
+  | .forallE _ t b _ | .lam _ t b _ => return max (maxNumeral t) (maxNumeral b)
+  | .letE _ t v b _ => return max (maxNumeral t) (max (maxNumeral v) (maxNumeral b))
+  | .mdata _ b | .proj _ _ b => return maxNumeral b
+  | _ => return 0
+
+partial def countExprHead (head : Name) (e : Expr) : Nat := Id.run do
+  let here := if e.isAppOf head then 1 else 0
+  match e with
+  | .app f a => return here + countExprHead head f + countExprHead head a
+  | .forallE _ t b _ | .lam _ t b _ => return here + countExprHead head t + countExprHead head b
+  | .letE _ t v b _ => return here + countExprHead head t + countExprHead head v + countExprHead head b
+  | .mdata _ b | .proj _ _ b => return here + countExprHead head b
+  | _ => return here
+
+def boundedLinearContradiction (e : Expr) : Bool := Id.run do
+  let mut body := e.consumeMData
+  let mut binders := 0
+  for _ in [0:2] do
+    if body.isForall then
+      let (_, ty, next) := body.forallE!
+      if ty.isConstOf ``Int then
+        binders := binders + 1
+        body := next
+  if binders != 2 then return false
+  let mut implications := 0
+  while body.isForall do
+    body := body.forallE!.3
+    implications := implications + 1
+  return implications >= 4 && body.isConstOf ``False &&
+    countExprHead ``LE.le e >= 4 && countExprHead ``HMul.hMul e >= 2 &&
+    countExprHead ``HAdd.hAdd e + countExprHead ``HSub.hSub e >= 2
+
 partial def hasOnlyNumeralDivisors (e : Expr) : Bool := Id.run do
   if e.isAppOfArity ``Dvd.dvd 4 then
     let divisor := e.getAppArgs[2]!
@@ -4985,7 +5032,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
+          if boundedLinearContradiction info.type && maxNumeral info.type ≤ 100 then
+            let mut bound := 1
+            while bound * bound < maxNumeral info.type do
+              bound := bound + 1
+            let k := toString bound
+            "  by (((rule allI | rule impI)+; have bounds: \"(-" ++ k ++ "::int) \<le> x0\" \"x0 \<le> (" ++ k ++ "::int)\" \"(-" ++ k ++ "::int) \<le> x1\" \"x1 \<le> (" ++ k ++ "::int)\" by linarith; interval_cases x0; interval_cases x1; presburger; fail) | (" ++ standard ++ "))"
+          else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
@@ -4994,7 +5047,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               !prop.contains "::ring_1" && !prop.contains "::comm_ring_1" &&
               !prop.contains "::semiring_1" && !prop.contains "::comm_semiring_1" &&
               !prop.contains "::field" && !hasUnsupportedPresburgerOp info.type then
-            "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
+            let dvdCount := countDvd info.type
+            let eliminate := String.join (List.replicate dvdCount "elim dvdE; ")
+            "  by (((rule allI | rule impI)+; " ++ eliminate ++
+              "(simp add: ac_simps; presburger; fail)) | (" ++ standard ++ "))"
           else if prop.contains "::rat" && prop.contains " / (" && prop.contains " * " &&
               !prop.contains "inverse " && hasOnlyPositiveRatDivisors info.type then
             "  by ((" ++ standard ++ "; fail) | (intro allI; simp add: field_simps; algebra))"
