@@ -50,7 +50,9 @@ jobs:
           lean --run DeclarationAudit.lean FrontendRecoveryFixture.lean > build/frontend-recovery/fixture-parser-row.json
           node --input-type=module -e '
             import {readFileSync,writeFileSync} from "node:fs";
-            const row=JSON.parse(readFileSync("build/frontend-recovery/fixture-parser-row.json","utf8").trim());
+            const raw=readFileSync("build/frontend-recovery/fixture-parser-row.json","utf8").trim();
+            if(!raw.startsWith("DECL_AUDIT\t")) throw Error("missing DECL_AUDIT record prefix");
+            const row=JSON.parse(raw.slice("DECL_AUDIT\t".length));
             row.file="tests/elab/FrontendRecoveryFixture.lean";
             const commit="6be762c4573d467cf3159beda61a8e74cc269a36";
             const source=readFileSync("FrontendRecoveryFixture.lean","utf8");

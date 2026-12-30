@@ -4,7 +4,7 @@
 // repaired or rewritten source file.
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs'
-import { delimiter, resolve } from 'node:path'
+import { delimiter, posix, resolve } from 'node:path'
 import { spawnSync, execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { readFixture } from './fixture.mjs'
@@ -94,6 +94,18 @@ function run(bin, args, opts = {}) {
   return spawnSync(bin, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts })
 }
 
+function pinnedBlobBytes(root, commit, file) {
+  const entry = execFileSync('git', ['-C', root, 'ls-tree', commit, '--', file], { encoding: 'utf8' }).trim()
+  const match = entry.match(/^(\d+) blob ([0-9a-f]+)\t/)
+  if (!match) throw Error(`fixture is not a pinned Git blob: ${file}`)
+  const bytes = execFileSync('git', ['-C', root, 'cat-file', 'blob', match[2]])
+  if (match[1] !== '120000') return bytes
+  const target = bytes.toString('utf8').replaceAll('\\', '/')
+  const resolved = posix.normalize(posix.join(posix.dirname(file), target))
+  if (resolved.startsWith('../') || resolved === '..') throw Error(`pinned symlink escapes checkout: ${file}`)
+  return pinnedBlobBytes(root, commit, resolved)
+}
+
 export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
   lean = 'lean', lake = 'lake', isabelle = 'isabelle', timeoutMs = 600_000 }) {
   const commit = execFileSync('git', ['-C', upstreamRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
@@ -125,6 +137,8 @@ export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
     if (!row) throw Error(`parser report does not contain ${file}`)
     const sourceOverride = parserReport.sourceOverrides?.[file]
     const source = typeof sourceOverride === 'string' ? sourceOverride : readFixture(upstreamRoot, file)
+    if (typeof sourceOverride !== 'string' && !pinnedBlobBytes(upstreamRoot, commit, file).equals(Buffer.from(source, 'utf8')))
+      throw Error(`working source differs from pinned Git blob: ${file}`)
     const plan = planFrontendRecovery({ file, source, parserRow: row })
     const dir = resolve(out, file.replaceAll('/', '__'))
     if (!dir.startsWith(out + '\\') && !dir.startsWith(out + '/')) throw Error('fixture output escaped recovery directory')

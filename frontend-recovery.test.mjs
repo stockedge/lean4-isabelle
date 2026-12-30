@@ -5,7 +5,7 @@ import { planFrontendRecovery, verifiedRecoveryCount } from './frontend-recovery
 
 const digest = text => createHash('sha256').update(text).digest('hex')
 
-test('recovery plan preserves notation and shadowing context in the exact source', () => {
+test('parser error in notation or shadowing context keeps the unchanged source uncredited', () => {
   const source = [
     'namespace N',
     'local infixl:65 " ⊗ " => Nat.add',
@@ -14,15 +14,22 @@ test('recovery plan preserves notation and shadowing context in the exact source
     'theorem later : shadowed ⊗ 1 = 8 := by omega',
     'end N', ''
   ].join('\n')
-  const row = { file: 'tests/lean/recovery-fixture.lean', status: 'parsed', candidates: [
+  const row = { file: 'tests/lean/recovery-fixture.lean', status: 'parse-error',
+    parseErrorCount: 1, parseErrors: [{ line: 2, message: 'parser context unavailable' }], candidates: [
     { line: 4, column: 0, kind: 'theorem' }, { line: 5, column: 0, kind: 'theorem' }
   ] }
   const plan = planFrontendRecovery({ file: row.file, source, parserRow: row })
   assert.deepEqual(plan.lines, [4, 5])
+  assert.equal(plan.status, 'parser-row-has-errors')
   assert.equal(plan.sourceHash, digest(source))
   assert.equal(plan.sourceBytes, Buffer.byteLength(source))
   assert.match(source, /local infixl:65/)
   assert.match(source, /def shadowed/)
+  assert.equal(verifiedRecoveryCount({ plan, frontend: { frontendHasErrors: true, environmentAvailable: true },
+    sourceAccounting: [{ line: 4, accounted: true }, { line: 5, accounted: true }],
+    sources: [{ line: 4, name: 'N.bad' }, { line: 5, name: 'N.later' }],
+    mapRows: [{ id: 'l0', name: 'N.bad' }, { id: 'l1', name: 'N.later' }],
+    oracle: { ok: true, guarded: ['l0', 'l1'] }, isabelle: { passed: true } }), 0)
 })
 
 test('negative and interactive fixtures are explicit non-runnable exclusions', () => {
