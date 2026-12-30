@@ -11,7 +11,7 @@ private def commandInfoTrees (snap : Language.Lean.InitialSnapshot) : Array Elab
 unsafe def main (_ : List String) : IO Unit := do
   enableInitializersExecution
   initSearchPath (← findSysroot)
-  let input := String.intercalate "\n" #[
+  let input := String.intercalate "\n" [
     "namespace ExampleInfoProbe",
     "example : True := by trivial",
     "example (n : Nat) : n = n := rfl",
@@ -21,6 +21,7 @@ unsafe def main (_ : List String) : IO Unit := do
     ""
   ]
   let inputCtx := Parser.mkInputContext input "ExampleInfoProbeInput.lean"
+  let ctx := { inputCtx with }
   let opts := Lean.internal.cmdlineSnapshots.setIfNotSet ({} : Options) true
   let opts := Elab.async.setIfNotSet opts true
   let setup stx := do
@@ -32,7 +33,7 @@ unsafe def main (_ : List String) : IO Unit := do
       trustLevel := 0
       plugins := #[]
     }
-  let snap ← Language.Lean.process setup none inputCtx
+  let snap ← Language.Lean.process setup none ctx
   let frontendHasErrors ← (Language.toSnapshotTree snap).runAndReport opts false {}
   let trees := commandInfoTrees snap
   let mut proofDecls := #[]
