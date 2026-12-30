@@ -293,10 +293,10 @@ private partial def reducePredTrans (fuel : Nat) (e : Expr) : MetaM Expr := do
   let fuel := fuel - 1
   match e with
   | .app f a => return mkApp (← reducePredTrans fuel f) (← reducePredTrans fuel a)
-  | .lam .. => lambdaTelescope e fun xs body => do
-    mkLambdaFVars xs (← reducePredTrans fuel body)
-  | .forallE .. => forallTelescope e fun xs body => do
-    mkForallFVars xs (← reducePredTrans fuel body)
+  | .lam .. => Meta.lambdaTelescope e fun xs body => do
+    Meta.mkLambdaFVars xs (← reducePredTrans fuel body)
+  | .forallE .. => Meta.forallTelescope e fun xs body => do
+    Meta.mkForallFVars xs (← reducePredTrans fuel body)
   | .mdata md b => return .mdata md (← reducePredTrans fuel b)
   | .proj n i b => return .proj n i (← reducePredTrans fuel b)
   | _ => return e
