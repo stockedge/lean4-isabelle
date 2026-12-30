@@ -108,14 +108,15 @@ def productMk? (type left right : Expr) : Option Expr :=
     some (mkAppN (mkConst ``Prod.mk [u, v]) #[args[0]!, args[1]!, left, right])
   | none => none
 
-partial def lowerBinary (op : Binary) (type dictionary left right : Expr) : Option Expr := do
+partial def lowerBinary (op : Binary) (levels : List Level)
+    (type dictionary left right : Expr) : Option Expr := do
   let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
     return if op == .join then mkApp2 (mkConst ``Or) left right else mkApp2 (mkConst ``And) left right
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
     let x := mkBVar 0
     let pointwise := (mkApp (pointwise.liftLooseBVars 0 1) x).headBeta
-    let body ← lowerBinary op codomain pointwise
+    let body ← lowerBinary op levels codomain pointwise
       (mkApp (left.liftLooseBVars 0 1) x)
       (mkApp (right.liftLooseBVars 0 1) x)
     return .lam name domain body binderInfo
@@ -124,9 +125,12 @@ partial def lowerBinary (op : Binary) (type dictionary left right : Expr) : Opti
     let leftB ← productSnd? type left
     let rightA ← productFst? type right
     let rightB ← productSnd? type right
-    let lowerA ← lowerBinary op α leftDictionary leftA rightA
-    let lowerB ← lowerBinary op β rightDictionary leftB rightB
+    let lowerA ← lowerBinary op levels α leftDictionary leftA rightA
+    let lowerB ← lowerBinary op levels β rightDictionary leftB rightB
     return ← productMk? type lowerA lowerB
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    let name := if op == .join then ``Lean.Order.join else ``Lean.Order.meet
+    return mkAppN (mkConst name levels) #[type, dictionary, left, right]
   none
 
 partial def lowerIndexed (op : Indexed) (type dictionary indexType fn : Expr) (indexLevel : Level) : Option Expr := do
@@ -247,9 +251,9 @@ def lower? (expression : Expr) : Option Expr := do
         args[1]!.isConstOf ``Lean.Order.instCCPOUnit then
       return mkConst ``Unit.unit
   if fn.isConstOf ``Lean.Order.join && args.size >= 4 then
-    return applyTrailing (← lowerBinary .join args[0]! args[1]! args[2]! args[3]!) args 4
+    return applyTrailing (← lowerBinary .join fn.constLevels! args[0]! args[1]! args[2]! args[3]!) args 4
   if fn.isConstOf ``Lean.Order.meet && args.size >= 4 then
-    return applyTrailing (← lowerBinary .meet args[0]! args[1]! args[2]! args[3]!) args 4
+    return applyTrailing (← lowerBinary .meet fn.constLevels! args[0]! args[1]! args[2]! args[3]!) args 4
   if fn.isConstOf ``Lean.Order.iSup && args.size >= 4 then
     let .const _ levels := fn | none
     let some indexLevel := levels[1]? | none
@@ -271,6 +275,32 @@ def lower? (expression : Expr) : Option Expr := do
 end Bridge.PointwiseLattice
 
 namespace Bridge
+
+private def isCompleteLatticeOperator (e : Expr) : Bool :=
+  let fn := e.getAppFn
+  [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
+    ``Lean.Order.top, ``Lean.Order.bot, ``Lean.Order.CompleteLattice.ofProp,
+    ``Lean.Order.himp].any (fun n => fn.isConstOf n)
+
+-- Reduce predicate-transformer applications to expose their state computation,
+-- while leaving complete-lattice operations intact for the pointwise lowering
+-- pass. Reducing an entire proposition eagerly can unfold those operations to
+-- their `Classical.choice` implementations and lose the abstract lattice head.
+private partial def reducePredTrans (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 || isCompleteLatticeOperator e then return e
+  let e ← Meta.whnf e
+  if isCompleteLatticeOperator e then return e
+  let fuel := fuel - 1
+  match e with
+  | .app f a => return mkApp (← reducePredTrans fuel f) (← reducePredTrans fuel a)
+  | .lam .. => lambdaTelescope e fun xs body => do
+    mkLambdaFVars xs (← reducePredTrans fuel body)
+  | .forallE .. => forallTelescope e fun xs body => do
+    mkForallFVars xs (← reducePredTrans fuel body)
+  | .mdata md b => return .mdata md (← reducePredTrans fuel b)
+  | .proj n i b => return .proj n i (← reducePredTrans fuel b)
+  | _ => return e
+
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
 def timeScales : List (Name × Nat) :=
@@ -4877,7 +4907,7 @@ next
     by (rule Sup_least) (use False in auto)
   have "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
       ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) = (bot::'a)"
-    using bot_le sup_le by (rule order.antisym)
+    by (rule order.antisym[OF sup_le bot_le])
   then show ?thesis using False by simp
 qed
 
@@ -5114,7 +5144,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     let translationType ← if (info.type.find? fun e =>
         e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome then
       try
-        let candidate ← Meta.MetaM.run' (Meta.reduce info.type false false true)
+        let candidate ← Meta.MetaM.run' (reducePredTrans 4096 info.type)
         if (Kernel.isDefEq env {} info.type candidate).toOption == some true then
           pure candidate
         else pure info.type
