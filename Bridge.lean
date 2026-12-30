@@ -1129,6 +1129,33 @@ def emitField (emit : Expr → List (Option String) → Except String String)
         return s!"({← emit args[4]! ctx} {op} {← emit args[5]! ctx})"
   throw "unsupported field operation or dictionary"
 
+private inductive ArrayLowering where
+  | foldl (f init xs start stop : Expr)
+  | foldr (f init xs start stop : Expr)
+  | flatMap (f xs : Expr)
+  | filterMap (f xs start stop : Expr)
+
+private def arrayLowering? (fn : Name) (args : List Expr) : Option ArrayLowering :=
+  match fn, args with
+  | ``Array.foldl, [_,_,f,init,xs,start,stop] => some (.foldl f init xs start stop)
+  | ``Array.foldr, [_,_,f,init,xs,start,stop] => some (.foldr f init xs start stop)
+  | ``Array.flatMap, [_,_,f,xs] => some (.flatMap f xs)
+  | ``Array.filterMap, [_,_,f,xs,start,stop] => some (.filterMap f xs start stop)
+  | _, _ => none
+
+private def emitArrayLowering (op : ArrayLowering) (ctx : List (Option String))
+    (emitExpr : Expr → List (Option String) → Except String String) : Except String String := do
+  match op with
+  | .foldl f init xs start stop =>
+    return s!"(foldl {← emitExpr f ctx} {← emitExpr init ctx} (drop {← emitExpr start ctx} (take {← emitExpr stop ctx} {← emitExpr xs ctx})))"
+  | .foldr f init xs start stop =>
+    return s!"(foldr {← emitExpr f ctx} (drop {← emitExpr stop ctx} (take {← emitExpr start ctx} {← emitExpr xs ctx})) {← emitExpr init ctx})"
+  | .flatMap f xs =>
+    return s!"(concat (map {← emitExpr f ctx} {← emitExpr xs ctx}))"
+  | .filterMap f xs start stop =>
+    let input := s!"(drop {← emitExpr start ctx} (take {← emitExpr stop ctx} {← emitExpr xs ctx}))"
+    return s!"(map the (filter (\\<lambda>v. v \\<noteq> None) (map {← emitExpr f ctx} {input})))"
+
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
   let e := (Bridge.PointwiseLattice.lowerRelationApp? e).getD e
   let e := (Bridge.PointwiseLattice.lower? e).getD e
@@ -1905,6 +1932,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
               return bitsOfInt v (signedBits w x)
             if !signed && op == s!"toUInt{v}" then return s!"({x} mod (2 ^ {v}))"
     let as := e.getAppArgs.toList
+    if let some op := arrayLowering? fn as then
+      return ← emitArrayLowering op ctx (fun arg context => emit arg context)
     if let t :: _ := as then
       if let some (w,signed) := machineType? t then
         let name := t.constName!

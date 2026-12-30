@@ -38,6 +38,7 @@ jobs:
             doc/examples
       - name: Inventory and survey Lookup
         run: |
+          node array-lowering.mjs
           node audit.mjs upstream
           node survey.mjs upstream tests/verif/Verif/Lean/ConstTrie/Lookup.lean
           node --input-type=module -e 'import {readFileSync} from "node:fs"; const rows=readFileSync("build/survey/results.jsonl","utf8").trim().split(/\r?\n/).map(JSON.parse); const r=rows.find(x=>x.file==="tests/verif/Verif/Lean/ConstTrie/Lookup.lean"); if (!r) throw Error("Lookup result missing"); if (r.status!=="batch-checked") throw Error(`Lookup status: ${r.status}`); if (r.possibleDeclarations!==117 || r.mapping?.length!==117 || r.missing?.length!==0 || r.rejected?.length!==0) throw Error(`unexpected coverage: ${JSON.stringify({possible:r.possibleDeclarations,mapped:r.mapping?.length,missing:r.missing?.length,rejected:r.rejected?.length})}`)'
@@ -47,6 +48,7 @@ jobs:
           name: verif-lookup-survey
           path: |
             build/inventory.json
+            build/array-lowering/**
             build/survey/*.json*
             build/survey/*.log
             build/survey/Survey*.thy
