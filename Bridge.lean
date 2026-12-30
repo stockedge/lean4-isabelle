@@ -6330,9 +6330,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
-          else if prop.contains "::int" && !prop.contains "::nat" &&
-              isCooperLinearContradiction info.type && !hasUnsupportedPresburgerOp info.type then
-            "  by ((intro allI impI; presburger; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
@@ -6343,6 +6340,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               !prop.contains "::semiring_1" && !prop.contains "::comm_semiring_1" &&
               !prop.contains "::field" && !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
+          else if prop.contains "::int" && !prop.contains "::nat" &&
+              containsDvd info.type && isCooperLinearContradiction info.type &&
+              !hasUnsupportedPresburgerOp info.type then
+            "  by ((intro allI impI; presburger; fail) | (" ++ standard ++ "))"
           else if prop.contains "::rat" && prop.contains " / (" && prop.contains " * " &&
               !prop.contains "inverse " && hasOnlyPositiveRatDivisors info.type then
             "  by ((" ++ standard ++ "; fail) | (intro allI; simp add: field_simps; algebra))"

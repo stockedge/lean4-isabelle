@@ -65,6 +65,22 @@ for (const lemma of ['l0', 'l1']) {
     `ground bitwise lemma ${lemma} must keep its ordinary proof path`)
 }
 
+const cooperTheory = renderFixture('CooperDvdRouteFixture.lean', resolve('build/cooper-dvd-route'), 'CooperDvdRoute')
+const cooperBlock = cooperTheory.match(/^lemma l0:[\s\S]*?(?=^ML |^end$)/m)?.[0]
+assert.ok(cooperBlock, 'missing generated Cooper divisibility regression')
+assert.match(cooperBlock, /auto simp: ac_simps algebra_simps; presburger; fail/,
+  'numeral-divisor Cooper proofs must retain the simplifying arithmetic route')
+assert.match(cooperBlock, /Thm_Deps\.all_oracles @\{thms l0\}/,
+  'Cooper divisibility regression must keep its strict oracle check')
+const linearCooperBlock = cooperTheory.match(/^lemma l1:[\s\S]*?(?=^ML |^end$)/m)?.[0]
+assert.ok(linearCooperBlock, 'missing generated linear Cooper regression')
+assert.doesNotMatch(linearCooperBlock, /intro allI impI; presburger; fail/,
+  'linear goals without divisibility must retain the baseline proof route')
+assert.match(linearCooperBlock, /auto simp: ac_simps algebra_simps power2_eq_square/,
+  'linear goals without divisibility must keep the baseline simplifier/arithmetic route')
+assert.match(linearCooperBlock, /Thm_Deps\.all_oracles @\{thms l1\}/,
+  'linear Cooper regression must keep its strict oracle check')
+
 const normalizationDirectory = resolve('build/bitvec-normalization')
 const normalizationTheory = renderFixture('BitVecNormalizationFixture.lean', normalizationDirectory, 'BitVecNormalization')
 const normalizationLog = readFileSync(resolve(normalizationDirectory, 'bridge.log'), 'utf8')
