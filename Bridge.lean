@@ -3824,7 +3824,8 @@ next
   have hlt: "?h < ?m" using m_eq hpos by arith
   have bounded: "x < ?m" using that Suc by simp
   have abs_nat: "nat (abs (bridge_signed_nat x ?m)) = (if 2*x < ?m then x else ?m-x)"
-    using bounded by (simp add: bridge_signed_nat_def bridge_signed_abs_nat)
+    using bridge_signed_abs_nat[where u=x and m=?m, OF bounded]
+    by (simp only: bridge_signed_nat_def)
   have abs_bound: "nat (abs (bridge_signed_nat x ?m)) < ?m"
   proof (cases "2*x < ?m")
     case True
