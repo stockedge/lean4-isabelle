@@ -5114,9 +5114,13 @@ lemma bridge_bit_or_div_power2:
 "#
     out := out.replace "lemma l0:" (bitwiseShift ++ "lemma l0:")
   if out.contains " AND " && out.contains " div " && out.contains " mod " then
-    let natMask := r#"lemma bridge_nat_and_mask_slice:
+    let natMask := r#"lemma bridge_bit_exp_minus_one:
+  "bit ((2::nat)^m - 1) i \<longleftrightarrow> i < m" for m i :: nat
+  by (subst mask_eq_exp_minus_1[symmetric]; simp add: bit_mask_iff)
+lemma bridge_nat_and_mask_slice:
   "(x AND ((2::nat)^m - 1) * 2^n) = (x div 2^n mod 2^m) * 2^n" for x m n :: nat
   by (rule bit_eqI; simp add: bit_simps
+      bridge_bit_exp_minus_one add.commute
       flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
 method_setup bridge_nat_mask = \<open>
   Scan.succeed (fn ctxt =>
