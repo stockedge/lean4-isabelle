@@ -39,7 +39,7 @@ jobs:
             const id = line.split(' ')[0]
             return blocks.find(block => block.startsWith(`lemma ${id}:`))
           }
-          for (const name of ['proofsteps_ccontr_assumption', 'proofsteps_ccontr_apply', 'proofsteps_ccontr_parametric', 'proofsteps_helper_use']) {
+          for (const name of ['proofsteps_ccontr_assumption', 'proofsteps_ccontr_apply', 'proofsteps_ccontr_parametric', 'proofsteps_generated_helper']) {
             const line = lines.find(value => value.includes(` ${name} `))
             a.ok(line && line.endsWith(' true'), `source proof was not guided: ${name}`)
             a.match(blockFor(line), /apply \(rule ccontr\)/)

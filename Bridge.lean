@@ -2816,11 +2816,11 @@ def sourceProofBody? (env : Environment) (name : Name) (levels : List Level) : O
   guard (isProofDeclaration env info.type)
   let (body, levelParams) ← match info with
     | .defnInfo defn => if defn.safety == .safe then some (defn.value, defn.levelParams) else none
-    | .thmInfo theorem => some (theorem.value, theorem.levelParams)
+    | .thmInfo thm => some (thm.value, thm.levelParams)
     | _ => none
   return body.instantiateLevelParams levelParams levels
 
--- Inline only safe proof definitions nested under the current source owner.
+-- Inline only safe definitions and theorem values nested under the current source owner.
 -- This exposes Lean-generated `_proof_*` helpers without unfolding imported
 -- library declarations or unrelated user definitions. The fuel bounds every
 -- path; Isabelle still checks the resulting tactic against the original goal.

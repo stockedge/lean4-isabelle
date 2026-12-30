@@ -7,9 +7,7 @@ theorem proofsteps_ccontr_apply : True :=
 theorem proofsteps_ccontr_parametric (P : Prop) (h : P) : P :=
   Classical.byContradiction (fun hn : ¬ P => hn h)
 
-theorem proofsteps_helper_use (h : False) : True := helper h
-where
-  helper (h : False) : True := Classical.byContradiction (fun _ => h)
+theorem proofsteps_generated_helper (P : Prop) (h : P) : P := by grind
 
 private theorem proofsteps_external_helper (h : False) : True :=
   Classical.byContradiction (fun _ => h)
