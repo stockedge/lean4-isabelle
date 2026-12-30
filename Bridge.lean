@@ -288,7 +288,7 @@ namespace Bridge
 -- Apply only the pinned WP/monad apply equations to expose predicate-transformer
 -- semantics. In particular, do not use the ambient simp set: source declarations
 -- may add rules that change the proposition being translated.
-private def reducePredTrans (e : Expr) : MetaM Expr := do
+def reducePredTrans (e : Expr) : MetaM Expr := do
   let mut theorems : Meta.SimpTheoremsArray := #[{}]
   for name in [``Std.WP.WP.trans_apply_eq, ``Std.WP.Id.wp_apply_eq,
       ``Std.WP.StateT.wp_apply_eq] do
