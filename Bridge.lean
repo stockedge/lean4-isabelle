@@ -4897,9 +4897,11 @@ lemma bridge_lexD:
               val goalEq = HOLogic.mk_Trueprop (HOLogic.mk_eq (lhs,rhs))
             in Goal.prove c [] [] goalEq (fn {context,...} =>
               Method.insert_tac context [nnd,scaledFact] 1 THEN
-              asm_full_simp_tac context 1 THEN Metis_Tactic.metis_tac context [] 1) end
+              asm_full_simp_tac context 1 THEN
+              Metis_Tactic.metis_tac [] ATP_Problem_Generate.combsN context [] 1) end
           in Method.insert_tac c (cancel :: prems) 1 THEN
-            asm_full_simp_tac c 1 THEN Metis_Tactic.metis_tac c [] 1
+            asm_full_simp_tac c 1 THEN
+            Metis_Tactic.metis_tac [] ATP_Problem_Generate.combsN c [] 1
           end
         end
     in SIMPLE_METHOD' (Subgoal.FOCUS prove ctxt) end)
