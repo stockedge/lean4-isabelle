@@ -526,9 +526,54 @@ def ringKind? (t : Expr) : Option (RingKind × Bool) := do
 
 namespace PointwiseLattice
 
+private def canonicalAssertionOrder? (type dictionary : Expr) : Option Unit := do
+  guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
+  let orderArgs := dictionary.getAppArgs
+  guard (orderArgs[0]!.consumeMData == type.consumeMData)
+  let assertionLattice := orderArgs[1]!.consumeMData
+  guard (assertionLattice.isAppOfArity ``Std.WP.Assertion.toCompleteLattice 2)
+  let assertionArgs := assertionLattice.getAppArgs
+  guard (assertionArgs[0]!.consumeMData == type.consumeMData)
+  let assertion := assertionArgs[1]!.consumeMData
+  guard (assertion.isAppOfArity ``Std.WP.Assertion.mk 2)
+  let assertionFields := assertion.getAppArgs
+  guard (assertionFields[0]!.consumeMData == type.consumeMData)
+  let complete := assertionFields[1]!.consumeMData
+  if type.consumeMData == mkSort .zero then
+    guard (complete.isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
+    return ()
+  let .forallE _ domain codomain _ := type.consumeMData | none
+  guard (codomain.consumeMData == mkSort .zero)
+  guard (complete.isAppOfArity ``Lean.Order.instCompleteLatticePi 3)
+  let completeArgs := complete.getAppArgs
+  guard (completeArgs[0]!.consumeMData == domain.consumeMData)
+  let family := completeArgs[1]!.consumeMData
+  guard (family.isLambda && family.bindingDomain!.consumeMData == domain.consumeMData &&
+    family.bindingBody!.consumeMData == mkSort .zero)
+  let instances := completeArgs[2]!.consumeMData
+  guard (instances.isLambda && instances.bindingDomain!.consumeMData == domain.consumeMData &&
+    instances.bindingBody!.isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
+  return ()
+
+private def lowerCanonicalAssertionRelation? (type dictionary left right : Expr)
+    (_levels : List Level) : Option Expr := do
+  canonicalAssertionOrder? type dictionary
+  let relation (left right : Expr) :=
+    mkAppN (mkConst ``Lean.Order.PartialOrder.rel [Level.succ .zero])
+      #[mkSort .zero, mkConst ``Std.Internal.Order.instPartialOrderProp, left, right]
+  if type.consumeMData == mkSort .zero then
+    return relation left right
+  let .forallE name domain _ binderInfo := type.consumeMData | none
+  let index := mkBVar 0
+  let left := (left.liftLooseBVars 0 1).app index |>.headBeta
+  let right := (right.liftLooseBVars 0 1).app index |>.headBeta
+  return .forallE name domain (relation left right) binderInfo
+
 partial def lowerRelation? (type dictionary left right : Expr) (levels : List Level) : Option Expr := do
   let type := type.consumeMData
   let dictionary := dictionary.consumeMData
+  if let some lowered := lowerCanonicalAssertionRelation? type dictionary left right levels then
+    return lowered
   if (abstractCompleteOrderIndex? type dictionary).isSome then
     return mkAppN (mkConst ``Lean.Order.PartialOrder.rel levels) #[type, dictionary, left, right]
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instPartialOrderProp then

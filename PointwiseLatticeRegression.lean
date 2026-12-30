@@ -326,6 +326,12 @@ theorem regressionNatGcdStepExtra (ignored left right : Nat) :
     Nat.gcd right (left % right) = Nat.gcd left right := by
   rw [Nat.gcd_comm right (left % right), ← Nat.gcd_rec, Nat.gcd_comm]
 
+def regressionCustomPredicateOrder : Lean.Order.PartialOrder (Nat → Prop) where
+  rel := fun p q => p = q
+  rel_refl := fun _ => rfl
+  rel_trans := fun hpq hqr => hpq.trans hqr
+  rel_antisymm := fun hpq _ => hpq
+
 open Lean Elab Command in
 elab "#assert_nat_gcd_red_dispatch" : command => do
   let info ← getConstInfo ``regressionNatGcdStep
@@ -345,6 +351,73 @@ elab "#assert_nat_gcd_red_dispatch" : command => do
     throwError "nat gcd dispatch rejected an extra-binder/renamed proposition"
 
 #assert_nat_gcd_red_dispatch
+
+open Lean Elab Command Meta in
+elab "#assert_canonical_predicate_relation_lowering" : command => do
+  let (predicateText, listPredicateText, propositionText, rejectedCustom) ← liftTermElabM do
+    let emitRelation (carrier dictionary : Expr) : MetaM String := do
+      withLocalDeclD `P carrier fun p => withLocalDeclD `Q carrier fun q => do
+        let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
+          #[some carrier, some dictionary, some p, some q]
+        let some lowered := Bridge.PointwiseLattice.lowerRelationApp? relation |
+          throwError "canonical predicate relation was not lowered"
+        unless (← Meta.isDefEq relation lowered) do
+          throwError "canonical predicate relation lowering changed its meaning"
+        let closed ← Meta.mkForallFVars #[p, q] lowered
+        match Bridge.emit closed with
+        | .ok text => pure text
+        | .error error => throwError "canonical predicate relation failed to emit: {error}"
+    let domain := mkConst ``Nat
+    let predicateType := mkForall .anonymous .default domain (mkSort .zero)
+    let family := mkLambda `i .default domain (mkSort .zero)
+    let propComplete := mkConst ``Std.Internal.Order.instCompleteLatticeProp
+    let instances := mkLambda `i .default domain propComplete
+    let complete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some domain, some family, some instances]
+    let assertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk #[some predicateType, some complete]
+    let assertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some predicateType, some assertion]
+    let predicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some predicateType, some assertionComplete]
+    let predicateText ← emitRelation predicateType predicateOrder
+    let listDomain ← Meta.mkAppM ``List #[domain]
+    let listPredicateType := mkForall .anonymous .default listDomain (mkSort .zero)
+    let listFamily := mkLambda `i .default listDomain (mkSort .zero)
+    let listInstances := mkLambda `i .default listDomain propComplete
+    let listComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some listDomain, some listFamily, some listInstances]
+    let listAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some listPredicateType, some listComplete]
+    let listAssertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some listPredicateType, some listAssertion]
+    let listPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some listPredicateType, some listAssertionComplete]
+    let listPredicateText ← emitRelation listPredicateType listPredicateOrder
+    let propositionType := mkSort .zero
+    let propositionAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some propositionType, some propComplete]
+    let propositionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some propositionType, some propositionAssertion]
+    let propositionOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some propositionType, some propositionComplete]
+    let propositionText ← emitRelation propositionType propositionOrder
+    let customOrder ← Meta.mkConstWithFreshMVarLevels ``regressionCustomPredicateOrder
+    let rejectedCustom ← withLocalDeclD `P predicateType fun p =>
+      withLocalDeclD `Q predicateType fun q => do
+        let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
+          #[some predicateType, some customOrder, some p, some q]
+        pure (Bridge.PointwiseLattice.lowerRelationApp? relation).isNone
+    pure (predicateText, listPredicateText, propositionText, rejectedCustom)
+  unless predicateText.contains "\\<longrightarrow>" && predicateText.contains "x2" do
+    throwError "pointwise Prop relation was not emitted as a quantified implication: {predicateText}"
+  unless listPredicateText.contains "\\<longrightarrow>" do
+    throwError "List Nat predicate relation was not emitted pointwise: {listPredicateText}"
+  unless propositionText.contains "x0 \\<longrightarrow> x1" do
+    throwError "Prop assertion relation was not emitted as implication: {propositionText}"
+  unless rejectedCustom do
+    throwError "custom predicate order was incorrectly treated as pointwise implication"
+
+#assert_canonical_predicate_relation_lowering
 
 open Lean Elab Command Meta in
 elab "#assert_source_implication_marker_is_untrusted" : command => do
