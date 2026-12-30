@@ -4174,6 +4174,10 @@ def focusedArith? (prop : String) : Option String := do
       return s!"  apply (rule allI | rule impI)+\n  subgoal premises p using p({i}) by {tac}\n  done"
   none
 
+def natGcdRedProof? (prop oldBody : String) : Option String := do
+  guard (prop.contains "::nat" && prop.contains "(gcd " && prop.contains " mod ")
+  pure <| "  by ((intro allI impI; rule gcd_red_nat[symmetric]) | (" ++ oldBody ++ "))"
+
 partial def containsDvd (e : Expr) : Bool := Id.run do
   if e.isAppOfArity ``Dvd.dvd 4 then return true
   match e with
@@ -5647,16 +5651,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
                 "(rule arg_cong; linarith; fail) | " ++ fallback
               else fallback
             let oldBody := "((rule allI | rule impI)+; ((rule order_trans, assumption, assumption) | (simp (no_asm) add: algebra_simps; fail) | " ++ fallback ++ "))"
-            match focusedArith? prop with
-            | some focusedTac => focusedTac
+            match natGcdRedProof? prop oldBody with
+            | some gcdTac => gcdTac
             | none =>
-              if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
-                  prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
-                  prop.contains "\\<longrightarrow>" then
-                -- Simplify guarded memberships, then try the pointwise witness
-                -- argument before the existing arithmetic proof.
-                "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldBody ++ "))"
-              else "  by " ++ oldBody
+              match focusedArith? prop with
+              | some focusedTac => focusedTac
+              | none =>
+                if prop.contains "else f z = undefined" && prop.contains "(nat \\<Rightarrow>" &&
+                    prop.contains "\\<exists>x" && prop.contains "\\<forall>x" &&
+                    prop.contains "\\<longrightarrow>" then
+                  -- Simplify guarded memberships, then try the pointwise witness
+                  -- argument before the existing arithmetic proof.
+                  "  by ((simp only: mem_Collect_eq if_bool_eq_conj; fastforce) | (" ++ oldBody ++ "))"
+                else "  by " ++ oldBody
           else if prop.contains "\\<times>" then
             -- Product-carrier pointwise operations need witness search after
             -- the existing carrier simplification; keep the old blast path.

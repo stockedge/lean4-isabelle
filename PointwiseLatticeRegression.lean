@@ -303,6 +303,19 @@ elab "#assert_marked_implication_emits " target:ident expected:str : command => 
 #assert_marked_implication_emits proofIndexedImplicationRegression "x0 \\<longrightarrow> x1"
 #assert_marked_implication_emits wrappedPlainImplicationRegression "x0 \\<longrightarrow> ((x0 \\<longrightarrow> x1) \\<longrightarrow> x1)"
 
+open Lean Elab Command in
+elab "#assert_nat_gcd_red_dispatch" : command => do
+  let sample := "(gcd x0 (x1 mod x2) ::nat) = gcd x1 x2"
+  let fallback := "fallback-proof"
+  let some script := Bridge.natGcdRedProof? sample fallback |
+    throwError "nat gcd modulo dispatch was not selected"
+  unless script.contains "gcd_red_nat[symmetric]" && script.contains fallback do
+    throwError "nat gcd modulo dispatch lost its theorem or fallback"
+  if (Bridge.natGcdRedProof? "(gcd x0 x1 ::nat) = gcd x1 x0" fallback).isSome then
+    throwError "nat gcd dispatch selected a goal without modulo"
+
+#assert_nat_gcd_red_dispatch
+
 open Lean Elab Command Meta in
 elab "#assert_source_implication_marker_is_untrusted" : command => do
   let emitted ← liftTermElabM do
