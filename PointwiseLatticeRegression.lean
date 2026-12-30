@@ -502,7 +502,7 @@ elab "#assert_triple_keeps_program_index" : command => do
     let expectedEq ← mkAppM ``Eq #[normalized, reduced]
     unless (← isDefEq reductionType expectedEq) do
       throwError "tagged WP reduction proof has the wrong endpoints"
-    let expanded ← Bridge.reducePredTransWhnf 512 reduced
+    let expanded ← Bridge.reduceTaggedPredTransWhnf 512 reduced
     let reducedMatchesIndex ← isDefEq expanded expected.type
     let wrongIndexMatches ← isDefEq expanded wrong.type
     let noWpHead := (expanded.find? fun node =>
@@ -528,7 +528,7 @@ elab "#assert_triple_keeps_program_index" : command => do
     let expectedEq ← mkAppM ``Eq #[normalized, reduced]
     unless (← isDefEq reductionType expectedEq) do
       throwError "forall-wrapped tagged reduction proof has the wrong endpoints"
-    let expanded ← Bridge.reducePredTransWhnf 512 reduced
+    let expanded ← Bridge.reduceTaggedPredTransWhnf 512 reduced
     let forallReducedMatchesIndex ← isDefEq expanded forallExpected.type
     let forallWrongIndexMatches ← isDefEq expanded forallWrong.type
     let noWpHead := (expanded.find? fun node =>
@@ -540,6 +540,18 @@ elab "#assert_triple_keeps_program_index" : command => do
 
 #assert_triple_keeps_program_index
 #assert_triple_iff_mapping defeqAbuseForallTriple
+
+open Lean Elab Command Meta in
+elab "#assert_tagged_program_alias_scope" : command => do
+  let tagged ← getConstInfo `defeqAbuseTripleRegression
+  let ordinary ← getConstInfo `idTripleIffRegression
+  let (taggedAlias, ordinaryAlias) ← liftTermElabM do
+    pure (← Bridge.tripleUsesDefeqProgramAlias? tagged.type,
+      ← Bridge.tripleUsesDefeqProgramAlias? ordinary.type)
+  unless taggedAlias && !ordinaryAlias do
+    throwError "Tagged WP reduction scope included an ordinary Id Triple"
+
+#assert_tagged_program_alias_scope
 
 def RegressionOpaqueHeapProp : Type := Nat → Prop
 

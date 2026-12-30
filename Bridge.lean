@@ -417,7 +417,7 @@ private def isCompleteLatticeOperator (e : Expr) : Bool :=
 
 private def isArithmeticPredicateBoundary (e : Expr) : Bool :=
   let fn := e.getAppFn
-  [``LT.lt, ``LE.le, ``GT.gt, ``GE.ge, ``Nat.ble, ``Nat.blt].any
+  [``Eq, ``LT.lt, ``LE.le, ``GT.gt, ``GE.ge, ``Nat.ble, ``Nat.blt].any
     (fun n => fn.isConstOf n)
 
 -- Bounded definitional reduction is a secondary candidate for WP forms not
@@ -437,12 +437,52 @@ partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
       unless (← Meta.isProof arg) do
         args := args.set! i (← reducePredTransWhnf fuel arg)
     return mkAppN f args
-  | .lam .. => return e
+  | .lam .. => Meta.lambdaTelescope e fun xs body => do
+    Meta.mkLambdaFVars xs (← reducePredTransWhnf fuel body)
   | .forallE .. => Meta.forallTelescope e fun xs body => do
     Meta.mkForallFVars xs (← reducePredTransWhnf fuel body)
   | .mdata md b => return .mdata md (← reducePredTransWhnf fuel b)
   | .proj n i b => return .proj n i (← reducePredTransWhnf fuel b)
   | _ => return e
+
+private def isTaggedWpArithmeticBoundary (e : Expr) : Bool :=
+  let fn := e.getAppFn
+  [``LT.lt, ``LE.le, ``GT.gt, ``GE.ge, ``Nat.ble, ``Nat.blt].any
+    (fun n => fn.isConstOf n)
+
+-- A definally equal, explicitly named program type can carry WP parameters
+-- that cannot be inferred from the program's reduced type. Normalize only
+-- these additional candidates, and only keep them after the caller verifies
+-- the source-to-candidate Iff mapping with kernel-checked evidence.
+partial def reduceTaggedPredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 || isCompleteLatticeOperator e || isTaggedWpArithmeticBoundary e then return e
+  let e ← Meta.whnf e
+  if isCompleteLatticeOperator e || isTaggedWpArithmeticBoundary e then return e
+  let fuel := fuel - 1
+  match e with
+  | .app .. =>
+    let f ← reduceTaggedPredTransWhnf fuel e.getAppFn
+    let mut args := e.getAppArgs
+    for i in [:args.size] do
+      let arg := args[i]!
+      unless (← Meta.isProof arg) do
+        args := args.set! i (← reduceTaggedPredTransWhnf fuel arg)
+    return mkAppN f args
+  | .lam .. => return e
+  | .forallE .. => Meta.forallTelescope e fun xs body => do
+    Meta.mkForallFVars xs (← reduceTaggedPredTransWhnf fuel body)
+  | .mdata md b => return .mdata md (← reduceTaggedPredTransWhnf fuel b)
+  | .proj n i b => return .proj n i (← reduceTaggedPredTransWhnf fuel b)
+  | _ => return e
+
+def tripleUsesDefeqProgramAlias? (e : Expr) : MetaM Bool :=
+  Meta.forallTelescopeReducing e fun _ body => do
+    unless body.isAppOfArity ``Std.WP.Triple 11 do return false
+    let args := body.getAppArgs
+    let prog := args[2]!
+    let programType ← Meta.inferType args[6]!
+    if prog == programType then return false
+    Meta.isDefEq prog programType
 
 -- Remove source-provided markers before the emitter can interpret them. Most
 -- expressions have no such marker, so keep the common path allocation-free.
@@ -6010,6 +6050,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           | .ok evidenceType => pure ((Kernel.isDefEq env {} evidenceType expected).toOption == some true)
           | .error _ => pure false
       | none => pure false
+    let taggedProgramAlias ← if tripleMappingVerified then
+        try
+          match ← attemptMetaBounded 3000 (tripleUsesDefeqProgramAlias? info.type) with
+          | some result => pure result
+          | none => pure false
+        catch _ => pure false
+      else pure false
     let rawBaseType := if tripleMappingVerified then
         match tripleLowering? with
         | some (lowered, _) => lowered
@@ -6052,9 +6099,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       if let some (some (candidate, eqProof)) := pinned? then
         reducedCandidates := reducedCandidates.push candidate
         candidateEqProofs := candidateEqProofs.push (candidate, eqProof)
-        let whnf? ← if hasPredicateTransformer candidate then try
+        let whnf? ← if taggedProgramAlias && hasPredicateTransformer candidate then try
             attemptMetaBounded 20000 do
-              let reduced ← reducePredTransWhnf 512 candidate
+              let reduced ← reduceTaggedPredTransWhnf 512 candidate
               let cleaned := stripLogicalImplicationMarkers reduced
               let expanded ← markLogicalImplicationsCore 512 cleaned
               let mappingVerified ← if (Kernel.isDefEq env {} candidate expanded).toOption != some true then
