@@ -12,10 +12,11 @@ import { PINNED_COMMIT } from './parser-inventory.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 
-export function prepareParserSurveyInput(source, parserCandidates) {
+export function prepareParserSurveyInput(source, parserCandidates, selectedLines = undefined) {
   const replacements = []
+  const selected = selectedLines === undefined ? undefined : new Set(selectedLines)
   let nextName = 0
-  for (const candidate of parserCandidates.filter(item => item.kind === 'example')) {
+  for (const candidate of parserCandidates.filter(item => item.kind === 'example' && (!selected || selected.has(item.line)))) {
     const lines = source.split(/\r?\n/)
     const lineIndex = candidate.line - 1
     if (lineIndex < 0 || lineIndex >= lines.length) throw Error(`example line outside source: ${candidate.line}`)
@@ -24,7 +25,9 @@ export function prepareParserSurveyInput(source, parserCandidates) {
     const column = candidate.column
     if (chars.slice(column, column + 7).join('') !== 'example')
       throw Error(`parser example does not start at recorded column ${candidate.line}:${column}`)
-    replacements.push({ lineIndex, column, end: column + 7, text: `noncomputable def SurveyExample${++nextName}` })
+    const prefix = chars.slice(0, column).join('').trimEnd()
+    const modifier = prefix.endsWith('noncomputable') ? 'def' : 'noncomputable def'
+    replacements.push({ lineIndex, column, end: column + 7, text: `${modifier} SurveyExample${++nextName}` })
   }
   const lines = source.split(/\r?\n/)
   for (const lineIndex of new Set(replacements.map(item => item.lineIndex))) {
@@ -95,6 +98,31 @@ export function additiveCoverageGate(totals) {
   return { ok: true, reason: 'all additive candidates passed Isabelle replay and oracle guards' }
 }
 
+export function validateSelectedSources({ expected, sources, mapNames = [], rejectedNames = [],
+  programNames = [], unmappedNames = [] }) {
+  const counts = new Map()
+  for (const source of sources) counts.set(source.line, (counts.get(source.line) || 0) + 1)
+  for (const [line, count] of Object.entries(expected)) if ((counts.get(Number(line)) || 0) !== count)
+    return { ok: false, reason: `line ${line}: expected ${count} parser declarations, got ${counts.get(Number(line)) || 0}` }
+  if (sources.length !== Object.values(expected).reduce((sum, count) => sum + count, 0))
+    return { ok: false, reason: 'source declaration total differs from selected parser manifest' }
+  const sourceNames = sources.map(source => source.name)
+  if (new Set(sourceNames).size !== sourceNames.length) return { ok: false, reason: 'selected source names are not unique' }
+  if (unmappedNames.some(name => sourceNames.includes(name))) return { ok: false, reason: 'selected source name also appears as UNMAPPED' }
+  const statuses = [...mapNames, ...rejectedNames, ...programNames]
+  if (new Set(statuses).size !== statuses.length) return { ok: false, reason: 'selected source has duplicate map/reject/program status' }
+  if (statuses.length !== sourceNames.length || sourceNames.some(name => !statuses.includes(name)))
+    return { ok: false, reason: 'selected source names do not match map/reject/program names exactly' }
+  if (statuses.some(name => !sourceNames.includes(name))) return { ok: false, reason: 'map/reject/program output contains an unselected source name' }
+  return { ok: true, selectedNames: sourceNames }
+}
+
+export function classifyNoNamedTheorems({ log, validation, statementCount, mapNames, rejectedNames, programNames }) {
+  if (!/uncaught exception: no named theorems\s*$/.test(log) || statementCount !== 0 || mapNames.length !== 0 ||
+      !validation?.ok || rejectedNames.length + programNames.length !== validation.selectedNames.length) return null
+  return rejectedNames.length ? 'unsupported' : 'program-only'
+}
+
 function run(command, args, opts = {}) {
   return spawnSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, ...opts })
 }
@@ -153,7 +181,7 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
     const additionCounts = Object.fromEntries(lines.map(line => [line, additions.filter(row => row.line === line).length]))
     const source = readFixture(upstreamRoot, file)
     let prepared
-    try { prepared = prepareParserSurveyInput(source, candidates) }
+    try { prepared = prepareParserSurveyInput(source, candidates, lines) }
     catch (error) {
       results.push({ id: `ParserAdd${index}`, file, status: 'example-rewrite-error', additions, detail: error.message })
       continue
@@ -174,23 +202,33 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
     const programs = log.split(/\r?\n/).filter(line => line.startsWith('PROGRAM '))
     const unmapped = log.split(/\r?\n/).filter(line => line.startsWith('UNMAPPED '))
     const rejectNames = rejects.map(line => line.trim().split(/\s+/)[2]).filter(Boolean)
-    const programNames = sources.filter(source => programs.some(line => line.slice('PROGRAM '.length).trim() === source.name)).map(source => source.name)
+    const programNames = programs.map(line => line.slice('PROGRAM '.length).trim())
+    const unmappedNames = unmapped.map(line => line.slice('UNMAPPED '.length).trim())
+    const mapLines = log.split(/\r?\n/).filter(line => /^l\d+ .* (true|false)$/.test(line))
+    const mapNames = mapLines.map(line => line.match(/^l\d+ (.+?) #\[/)?.[1]).filter(Boolean)
+    const validation = validateSelectedSources({ expected, sources, mapNames, rejectedNames: rejectNames,
+      programNames, unmappedNames })
+    const sourceCount = Object.values(expected).reduce((sum, count) => sum + count, 0)
     if (proc.status !== 0 || !readable(output)) {
+      const noTheoremsStatus = classifyNoNamedTheorems({ log, validation, statementCount: 0,
+        mapNames, rejectedNames: rejectNames, programNames })
+      if (noTheoremsStatus) {
+        results.push({ id: `ParserAdd${index}`, file, status: noTheoremsStatus, additions, expected,
+          sourceCount, sources, statementCount: 0, rejects, programs, unmapped,
+          lineGroups: classifyLineGroups({ expected, sources, additionCounts, rejectedNames: rejectNames,
+            programNames, isabellePassed: false }) })
+        continue
+      }
       results.push({ id: `ParserAdd${index}`, file, status: proc.error?.code === 'ETIMEDOUT' ? 'timeout' : 'lean-elaboration-error',
-        additions, expected, sourceCount: sources.length, rejects, programs, unmapped, detail: log.slice(-4000) })
+        additions, expected, sourceCount: sources.length, validation, rejects, programs, unmapped, detail: log.slice(-4000) })
       continue
     }
     const thy = readFileSync(output, 'utf8')
     const statements = (thy.match(/^lemma l\d+:/gm) || []).length
     const oracleGuards = auditOracleGuards(thy)
-    const maps = log.split(/\r?\n/).filter(line => /^l\d+ .* (true|false)$/.test(line))
-    const sourceCount = Object.values(expected).reduce((sum, count) => sum + count, 0)
-    const lineCounts = new Map()
-    for (const row of sources) lineCounts.set(row.line, (lineCounts.get(row.line) || 0) + 1)
-    const sourceMismatch = Object.entries(expected).some(([line, count]) => (lineCounts.get(Number(line)) || 0) !== count)
-    if (sourceMismatch || statements + rejects.length + programs.length !== sourceCount || statements !== maps.length || unmapped.length) {
+    if (!validation.ok || statements + rejects.length + programs.length !== sourceCount || statements !== mapLines.length) {
       results.push({ id: `ParserAdd${index}`, file, status: 'source-count-mismatch', additions, expected,
-        sourceCount, sources, statementCount: statements, rejects, programs, unmapped })
+        sourceCount, sources, validation, statementCount: statements, rejects, programs, unmapped })
       continue
     }
     if (!oracleGuards.ok) {
@@ -225,10 +263,10 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
     result.oracleChecked = isabellePassed && result.statementCount > 0 && result.oracleGuards.ok &&
       result.oracleGuards.guarded.length === result.statementCount
     const rejectNames = result.rejects.map(line => line.trim().split(/\s+/)[2]).filter(Boolean)
-    const programNames = result.sources.filter(source => result.programs.some(line => line.slice('PROGRAM '.length).trim() === source.name)).map(source => source.name)
+    const programNames = result.programs.map(line => line.slice('PROGRAM '.length).trim())
     result.lineGroups = classifyLineGroups({ expected: result.expected, sources: result.sources,
       additionCounts: Object.fromEntries(result.additions.reduce((map, row) => map.set(row.line, (map.get(row.line) || 0) + 1), new Map())),
-      rejectedNames: rejectNames, programNames, isabellePassed })
+      rejectedNames: rejectNames, programNames, isabellePassed: result.oracleChecked })
   }
   const verifiedAdditions = results.reduce((sum, result) => sum + (result.lineGroups || [])
     .filter(group => group.lineGroupStatus === 'oracle-checked').reduce((n, group) => n + group.additiveCount, 0), 0)
