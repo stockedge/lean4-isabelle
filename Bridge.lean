@@ -884,6 +884,70 @@ def minMaxCommutativityOperator? (e : Expr) : Option String := Id.run do
       leftArgs[2]! == rightArgs[3]! && leftArgs[3]! == rightArgs[2]! do return none
   standardMinMaxOperator? left.getAppFn leftArgs[1]! type
 
+private def natBinaryOperands? (op inst : Name) (e : Expr) : Option (Expr × Expr) := do
+  let e := e.consumeMData
+  if e.isAppOfArity op 2 then
+    let #[a,b] := e.getAppArgs | none
+    return (a,b)
+  guard (e.isAppOfArity (if op == ``Nat.mul then ``HMul.hMul else ``HDiv.hDiv) 6)
+  let #[α,β,γ,dict,a,b] := e.getAppArgs | none
+  guard (α.consumeMData.isConstOf ``Nat && β.consumeMData.isConstOf ``Nat && γ.consumeMData.isConstOf ``Nat)
+  let className := if op == ``Nat.mul then ``instHMul else ``instHDiv
+  guard (dict.isAppOfArity className 4)
+  let #[instα,instβ,instγ,inner] := dict.getAppArgs | none
+  guard (instα.consumeMData.isConstOf ``Nat && instβ.consumeMData.isConstOf ``Nat &&
+    instγ.consumeMData.isConstOf ``Nat && inner.isConstOf inst)
+  return (a,b)
+
+private def natShiftOperands? (fn wrap natInst : Name) (e : Expr) : Option (Expr × Expr) := do
+  let e := e.consumeMData
+  if e.isAppOfArity (if fn == ``HShiftLeft.hShiftLeft then ``Nat.shiftLeft else ``Nat.shiftRight) 2 then
+    let #[a,b] := e.getAppArgs | none
+    return (a,b)
+  guard (e.isAppOfArity fn 6)
+  let #[t,u,v,inst,a,b] := e.getAppArgs | none
+  guard (t.consumeMData.isConstOf ``Nat && u.consumeMData.isConstOf ``Nat &&
+    v.consumeMData.isConstOf ``Nat)
+  guard (inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf natInst)
+  return (a,b)
+
+private def natPowOperands? (e : Expr) : Option (Expr × Expr) := do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Nat.pow 2 then
+    let #[a,b] := e.getAppArgs | none
+    return (a,b)
+  guard (e.isAppOfArity ``HPow.hPow 6)
+  let #[t,u,v,inst,a,b] := e.getAppArgs | none
+  guard (t.consumeMData.isConstOf ``Nat && u.consumeMData.isConstOf ``Nat && v.consumeMData.isConstOf ``Nat)
+  guard (inst.isAppOfArity ``instHPow 3 && inst.appArg!.isAppOfArity ``instPowNat 2 &&
+    inst.appArg!.appArg!.isConstOf ``instNatPowNat)
+  return (a,b)
+
+partial def natLargeShiftCount? (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if let some value := literalNatValue? e then return value > 1024
+  let some (base,exponent) := natPowOperands? e | return false
+  unless literalNatValue? base == some 2 do return false
+  if let some value := literalNatValue? exponent then return value >= 20
+  return natLargeShiftCount? exponent
+
+partial def natZeroReflexivityRule? (e : Expr) : Option String := do
+  let e := e.consumeMData
+  if let .forallE _ _ body _ := e then
+    return ← natZeroReflexivityRule? body
+  guard (e.isAppOfArity ``Eq 3)
+  let #[type,lhs,rhs] := e.getAppArgs | none
+  guard (type.consumeMData.isConstOf ``Nat && literalNatValue? rhs == some 0)
+  if let some (a,count) := natBinaryOperands? ``Nat.mul ``instMulNat lhs then
+    if literalNatValue? a == some 0 && natLargeShiftCount? count then return "mult_zero_left"
+  if let some (a,count) := natShiftOperands? ``HShiftLeft.hShiftLeft ``instHShiftLeftOfShiftLeft ``Nat.instShiftLeft lhs then
+    if literalNatValue? a == some 0 && natLargeShiftCount? count then return "mult_zero_left"
+  if let some (a,count) := natBinaryOperands? ``Nat.div ``Nat.instDiv lhs then
+    if literalNatValue? a == some 0 && natLargeShiftCount? count then return "div_0"
+  if let some (a,count) := natShiftOperands? ``HShiftRight.hShiftRight ``instHShiftRightOfShiftRight ``Nat.instShiftRight lhs then
+    if literalNatValue? a == some 0 && natLargeShiftCount? count then return "div_0"
+  none
+
 -- Distinguish data-valued Pi types from quantified propositions.
 partial def guardedType (t : Expr) : Bool :=
   if (machineType? t).isSome || (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 ||
@@ -6531,6 +6595,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "; simp_all add: rev_map rev_filter map_butlast split: if_splits; fail) | (" ++
               (proof.drop 5).toString ++ "))"
       return proof
+    let proof := if rules? == some ["rule refl | simp"] then
+        match natZeroReflexivityRule? info.type with
+        | some rule => s!"  by (rule {rule})"
+        | none => proof
+      else proof
     -- Source-guided steps substitute Lean let-bound values, but the emitted
     -- HOL statement keeps its exact let shape. Unfold the HOL wrapper before
     -- applying those steps so rules such as disjI1 match the unchanged goal.

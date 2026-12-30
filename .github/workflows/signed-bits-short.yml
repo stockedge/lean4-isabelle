@@ -64,10 +64,14 @@ jobs:
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/bitvec-normalization
       - name: Reprove native bitvector statements independently
         run: node native-bv-statement.mjs
+      - name: Verify nat shift and division zero rules
+        run: node nat-zero-reduction.mjs
       - name: Upload independent statement reproof evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: native-bv-statement-evidence
-          path: build/native-bv-statement/
+          path: |
+            build/native-bv-statement/
+            build/nat-zero-reduction/
           if-no-files-found: warn
