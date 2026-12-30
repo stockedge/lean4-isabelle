@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Test recovery and joint evidence provenance
+        run: node --test frontend-joint-coverage.test.mjs frontend-evidence.test.mjs frontend-recovery.test.mjs
       - name: Validate timeout
         env:
           FOCUSED_TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}

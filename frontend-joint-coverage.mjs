@@ -107,12 +107,23 @@ export function verifySessionEvidenceRecords(records, { readArtifact, checkedPar
 function runOrdinaryReport(normalRoot, reportScript) {
   const temp = mkdtempSync(join(tmpdir(), 'lean-survey-report-'))
   try {
-    const proc = spawnSync(process.execPath, [reportScript, normalRoot], { cwd: temp,
+    const proc = spawnSync(process.execPath, ordinaryReportArgs(reportScript, normalRoot), { cwd: temp,
       encoding: 'utf8', maxBuffer: 32_000_000 })
     if (proc.error || proc.status !== 0)
       throw Error(`ordinary survey report validation failed: ${proc.error?.message || (proc.stderr || proc.stdout).slice(-4000)}`)
     return JSON.parse(readFileSync(join(temp, 'coverage.json'), 'utf8'))
   } finally { rmSync(temp, { recursive: true, force: true }) }
+}
+
+export function ordinaryReportArgs(reportScript, normalRoot) {
+  return [reportScript, normalRoot, '--require-oracles']
+}
+
+export function assignSurveyShard(row, shard) {
+  if (!row || typeof row !== 'object' || Object.hasOwn(row, 'shard') ||
+      !Number.isSafeInteger(shard) || shard < 0 || shard >= balancedSurveyShardCount)
+    throw Error('invalid ordinary result shard provenance')
+  return { ...row, shard }
 }
 
 export function loadNormalSurveyArtifacts(normalRoot, { reportScript = join(here, 'report.mjs'),
@@ -137,7 +148,10 @@ export function loadNormalSurveyArtifacts(normalRoot, { reportScript = join(here
       shard, inventorySha256)
     metadata.push(meta)
     const lines = readFileSync(join(dir, 'survey', 'results.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean)
-    for (const line of lines) results.push({ shard, ...JSON.parse(line) })
+    for (const line of lines) {
+      const row = JSON.parse(line)
+      results.push(assignSurveyShard(row, shard))
+    }
   }
   const runIdentity = validateSurveyShardIdentity(metadata, { expectedRunId, expectedSourceCommit })
   const coverage = runOrdinaryReport(root, reportScript)

@@ -27,6 +27,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
         run: |
+          case "$NORMAL_RUN_ID" in ''|*[!0-9]*) echo 'normal_run_id must be a numeric Actions run ID' >&2; exit 2;; esac
           mkdir -p build/normal build/frontend-evidence/shards
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${NORMAL_RUN_ID}" > build/normal-run.json
           node --input-type=module -e '
@@ -40,6 +41,8 @@ jobs:
           gh run download "$NORMAL_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir build/normal --pattern 'survey-*'
       - name: Select only current zero-mapping frontend failures
         id: select
+        env:
+          NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
         run: |
           node frontend-joint-coverage.mjs --select build/normal frontend-evidence-manifest.json build/frontend-active-manifest.json \
             --expect-run-id "$NORMAL_RUN_ID" --expect-source-commit "$GITHUB_SHA"
@@ -134,6 +137,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
         run: |
+          case "$NORMAL_RUN_ID" in ''|*[!0-9]*) echo 'normal_run_id must be a numeric Actions run ID' >&2; exit 2;; esac
           mkdir -p build/normal build/frontend-evidence/shards
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${NORMAL_RUN_ID}" > build/normal-run.json
           node --input-type=module -e '
@@ -149,9 +153,11 @@ jobs:
         if: needs.prepare.outputs.shard_count != '0'
         run: node frontend-evidence-aggregate.mjs build/frontend-active-manifest.json build/frontend-evidence/shards build/frontend-evidence/aggregate.json --shards ${{ needs.prepare.outputs.shard_count }}
       - name: Join full survey and recovery evidence
+        env:
+          NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
         run: |
           node frontend-joint-coverage.mjs build/normal build/frontend-evidence/shards build/frontend-active-manifest.json build/frontend-joint-coverage.json \
-            --expect-run-id "${{ inputs.normal_run_id }}" --expect-source-commit "$GITHUB_SHA"
+            --expect-run-id "$NORMAL_RUN_ID" --expect-source-commit "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

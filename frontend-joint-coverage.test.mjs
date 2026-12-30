@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PINNED_COMMIT } from './parser-inventory.mjs'
 import { buildFrontendJointCoverage, selectCurrentFrontendFailures, validateSurveyShardIdentity,
-  verifySessionEvidenceRecords } from './frontend-joint-coverage.mjs'
+  verifySessionEvidenceRecords, ordinaryReportArgs, assignSurveyShard } from './frontend-joint-coverage.mjs'
 
 const file = 'tests/elab/sample.lean'
 const inventorySha256 = '1'.repeat(64)
@@ -176,6 +176,14 @@ test('a batch without session records cannot receive ordinary proof credit', () 
     { sessions: 0, successfulSessions: 0, checkedTheoryParts: 0 })
   assert.throws(() => verifySessionEvidenceRecords([], { readArtifact: () => Buffer.alloc(0),
     checkedParts: [{ name: 'Survey0', status: 'batch-checked' }] }), /no session evidence/)
+})
+
+test('ordinary aggregation requires oracle guards and cannot trust shard fields from JSONL', () => {
+  assert.deepEqual(ordinaryReportArgs('report.mjs', 'normal-artifacts'),
+    ['report.mjs', 'normal-artifacts', '--require-oracles'])
+  assert.deepEqual(assignSurveyShard({ file, status: 'batch-checked' }, 3),
+    { file, status: 'batch-checked', shard: 3 })
+  assert.throws(() => assignSurveyShard({ file, shard: 19 }, 3), /shard provenance/)
 })
 
 test('joint coverage checks candidate multiplicity and forbids over-credit', () => {
