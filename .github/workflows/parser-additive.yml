@@ -53,11 +53,16 @@ jobs:
           inventory_status=0
           node parser-inventory.mjs upstream build/inventory.json build/declaration-audit/report.json build/parser-inventory || inventory_status=$?
           test -s build/parser-inventory/additions.json
-          survey_status=0
-          node parser-survey.mjs upstream build/parser-inventory/additions.json || survey_status=$?
-          echo "additive inventory exit=$inventory_status; parser-survey exit=$survey_status"
+          baseline_status=0
+          node parser-survey.mjs upstream build/parser-inventory/additions.json --cohort baseline || baseline_status=$?
+          partial_status=0
+          node parser-survey.mjs upstream build/parser-inventory/additions.json --cohort partial --output-dir build/parser-survey-partial || partial_status=$?
+          test -s build/parser-survey/results.json
+          test -s build/parser-survey-partial/results.json
+          echo "additive inventory exit=$inventory_status; baseline survey exit=$baseline_status; partial survey exit=$partial_status"
           test "$inventory_status" -eq 0
-          test "$survey_status" -eq 0
+          test "$baseline_status" -eq 0
+          test "$partial_status" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,4 +72,5 @@ jobs:
             build/declaration-audit/**
             build/parser-inventory/**
             build/parser-survey/**
+            build/parser-survey-partial/**
           if-no-files-found: ignore

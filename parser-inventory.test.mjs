@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildParserInventory, exitPosition, parserRowsFromText } from './parser-inventory.mjs'
+import { buildParserInventory, exitPosition, isRecoverableTacticDiagnosticRow, parserRowsFromText } from './parser-inventory.mjs'
 
 const commit = '6be762c4573d467cf3159beda61a8e74cc269a36'
 
@@ -13,7 +13,8 @@ test('adds wrapped and same-line declarations by multiplicity without changing l
   const report = buildParserInventory({ inventory, parserRows: [parsed('tests/elab/a.lean', [
     { line: 2, column: 0, kind: 'example' }, { line: 2, column: 31, kind: 'theorem' }
   ])], readSource: () => source })
-  assert.deepEqual(report.additions, [{ id: 'ParserAdd0', file: 'tests/elab/a.lean', line: 2, column: 31, kind: 'theorem' }])
+  assert.deepEqual(report.additions, [{ id: 'ParserAdd0', file: 'tests/elab/a.lean', line: 2, column: 31,
+    kind: 'theorem', parserProvenance: 'complete-parser-row' }])
   assert.deepEqual(inventory.rows[0].candidates, [[2, 'example']])
   assert.equal(report.legacyDeclarations, 1)
 })
@@ -70,4 +71,32 @@ test('rejects incomplete or duplicate parser manifests', () => {
   const inventory = fixtureInventory([{ file: 'tests/elab/a.lean', candidates: [] }])
   assert.throws(() => buildParserInventory({ inventory, parserRows: [], readSource: () => '' }), /file counts differ/)
   assert.throws(() => buildParserInventory({ inventory, parserRows: [parsed('tests/elab/a.lean', []), parsed('tests/elab/a.lean', [])], readSource: () => '' }), /duplicate or invalid/)
+})
+
+test('recovers partial unknown-tactic candidates while preserving parse errors and the baseline cohort', () => {
+  const file = 'tests/elab/partial-tactic.lean'
+  const error = { line: 2, column: 4, message: `${file}:2:4: error: unknown tactic\n` }
+  const parsedRow = { file, status: 'parse-error', parseErrorCount: 1, parseErrors: [error], parserCandidates: [
+    { line: 1, column: 0, kind: 'example' }, { line: 2, column: 0, kind: 'theorem' }
+  ] }
+  assert.equal(isRecoverableTacticDiagnosticRow(parsedRow), true)
+  const report = buildParserInventory({ inventory: fixtureInventory([{ file, candidates: [[1, 'example']] }]),
+    parserRows: [parsedRow], readSource: () => 'example : True := True.intro\ntheorem t : True := by\n  unknown_tactic\n' })
+  assert.equal(report.additions.length, 0)
+  assert.equal(report.partialAdditions.length, 1)
+  assert.equal(report.partialAdditions[0].id, 'ParserPartialAdd0')
+  assert.equal(report.unresolved.length, 1)
+  assert.deepEqual(report.unresolved[0].parseErrors, [error])
+  assert.equal(report.recoveredParseErrors.length, 1)
+  assert.equal(report.parserFiles[0].sourceAudit, 'partial-unknown-tactic-error')
+})
+
+test('does not partially recover truncated or mixed parser diagnostics', () => {
+  const candidate = { line: 2, column: 0, kind: 'theorem' }
+  const unknown = { line: 2, column: 25, message: 'x:2:25: error: unknown tactic\n' }
+  assert.equal(isRecoverableTacticDiagnosticRow({ status: 'parse-error', parseErrorCount: 2,
+    parseErrors: [unknown], parserCandidates: [candidate] }), false)
+  assert.equal(isRecoverableTacticDiagnosticRow({ status: 'parse-error', parseErrorCount: 2,
+    parseErrors: [unknown, { line: 3, column: 0, message: 'x:3:0: error: expected token\n' }],
+    parserCandidates: [candidate] }), false)
 })
