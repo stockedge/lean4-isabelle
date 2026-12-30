@@ -270,13 +270,15 @@ elab "#assert_state_m_wp_reduction " target:ident : command => do
   let constant ← getConstInfo target.getId
   let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
     | throwError "StateM Triple did not produce a checked WP mapping"
-  let (recognized, reduced, equivalent, noWpHead) ← liftTermElabM do
-    let recognized := Bridge.hasPredicateTransformer lowered
-    let reduced ← Bridge.reducePredTrans lowered
-    let equivalent ← isDefEq lowered reduced
+  let (recognized, reduced, equivalent, noWpHead, pointwise) ← liftTermElabM do
+    let pointwise ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
+    let recognized := Bridge.hasPredicateTransformer pointwise
+    let reduced ← Bridge.reducePredTrans pointwise
+    let sourceEquivalent ← isDefEq lowered pointwise
+    let reducedEquivalent ← isDefEq pointwise reduced
     let noWpHead := (reduced.find? fun node =>
       node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
-    pure (recognized, reduced, equivalent, noWpHead)
+    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, noWpHead, pointwise)
   unless recognized && equivalent && noWpHead do
     throwError "StateM WP reduction did not preserve and expose the pinned semantics: {reduced}"
 

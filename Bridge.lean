@@ -618,6 +618,10 @@ def normalizePointwiseRelations (e : Expr) : MetaM Expr :=
     unless node.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do
       return .done node
     let args := node.getAppArgs
+    if let some pointwise := lowerCanonicalAssertionRelation?
+        args[0]! args[1]! args[2]! args[3]! node.getAppFn.constLevels! then
+      if ← Meta.isDefEq node pointwise then
+        return .done pointwise
     try
       let carrier ← Meta.whnf args[0]!
       let dictionary ← Meta.whnf args[1]!
