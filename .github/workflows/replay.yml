@@ -24,6 +24,27 @@ jobs:
           echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
           tar -xzf isabelle.tar.gz
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Replay flatMap append and congruence dispatch
+        run: |
+          mkdir -p build/flatmap
+          lean --run Bridge.lean --survey FlatMapRegression.lean build/flatmap/Replay.thy > build/flatmap/bridge.log
+          node <<'JS'
+          const fs = require('fs'), a = require('assert/strict')
+          const log = fs.readFileSync('build/flatmap/bridge.log', 'utf8')
+          const theory = fs.readFileSync('build/flatmap/Replay.thy', 'utf8')
+          const lines = log.split(/\r?\n/).filter(line => /^l\d+ flatMap_(?:append|congr)_regression /.test(line))
+          a.equal(lines.length, 2)
+          const blocks = theory.split(/(?=^lemma l\d+:)/m)
+          const block = name => {
+            const row = lines.find(line => line.includes(` ${name} `))
+            a.ok(row, `missing mapping for ${name}`)
+            return blocks.find(value => value.startsWith(`lemma ${row.split(' ')[0]}:`))
+          }
+          a.doesNotMatch(block('flatMap_append_regression'), /bridge_concat_map_congr_mem/)
+          a.match(block('flatMap_congr_regression'), /bridge_concat_map_congr_mem/)
+          JS
+          echo 'session FlatMapReplay = HOL + theories Replay' > build/flatmap/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/flatmap
       - name: Replay compositional contradiction proofs
         run: |
           mkdir -p build/source-steps
