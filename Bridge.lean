@@ -3350,6 +3350,19 @@ def singletonRingSplit (input : Expr) : Bool := Id.run do
   let .forallE _ carrier body _ := input | return false
   return carrierBinder carrier && (ringBodies? body).isSome
 
+-- The source theorem abstracts over the carrier and its Grind ring instance,
+-- but the two-case HOL translation has already fixed both interpretations.
+-- Drop exactly those two proof lambdas after checking them against the source
+-- theorem's binder types.
+def stripSingletonRingProofBinders (input proof : Expr) : Expr := Id.run do
+  let input := stripAutoParams input
+  let .forallE _ carrier rest _ := input | return proof
+  let .forallE _ ringInstance _ _ := rest | return proof
+  let .lam _ proofCarrier (.lam _ proofRingInstance body _) _ := proof | return proof
+  if carrierBinder carrier && proofCarrier == carrier && proofRingInstance == ringInstance then
+    return body
+  return proof
+
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
   let input := stripAutoParams input
   if let some prop := typeEquation? env input then return (prop, #[])
@@ -4790,6 +4803,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
     let (sourceProof, _) := expandProofHelpers env n value 1024
     let translatedWithUnitCase := singletonRingSplit info.type
+    let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
     let rules? := if !original.isOk || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := match rules? with
       | some rules =>
