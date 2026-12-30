@@ -5355,7 +5355,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "else f z = undefined" && prop.contains "None" then
           "  by ((auto split: if_splits; fail) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
         else if prop.contains "else f z = undefined" then
-          if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
+          if prop.contains "::complete_lattice" && prop.contains "\\<le> (inf " then
+            -- A pointwise premise bounds by a meet; `le_inf_iff` exposes
+            -- both projections, including the first projection used by the
+            -- conclusion, without searching for a lattice witness.
+            "  by (simp only: mem_Collect_eq if_bool_eq_conj le_inf_iff; blast)"
+          else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
               prop.contains "then (top::" && prop.contains "else (bot::" then
             "  by (((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
               "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
