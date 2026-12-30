@@ -432,12 +432,15 @@ private partial def markLogicalImplicationsCore (fuel : Nat) (e : Expr) : MetaM 
     if type != mkSort .zero then return e
     let reduced ← Meta.whnf e
     if reduced == e then return e
-    markLogicalImplicationsCore (fuel - 1) reduced
+    match reduced with
+    | .forallE .. => markLogicalImplicationsCore (fuel - 1) reduced
+    | _ => return e
   | .mdata data body => return .mdata data (← markLogicalImplicationsCore (fuel - 1) body)
   | _ => return e
 
--- Mark only nondependent proposition-valued Pi binders. Stop at applications so
--- dictionary internals retain the syntax expected by the specialized translators.
+-- Mark nondependent proposition-valued Pi binders. For a proposition-valued
+-- application, expose only a Pi revealed by WHNF and otherwise keep its syntax,
+-- so dictionary internals retain the forms expected by specialized translators.
 def markLogicalImplications (e : Expr) : MetaM Expr :=
   markLogicalImplicationsCore 512 (stripLogicalImplicationMarkers e)
 
