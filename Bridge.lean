@@ -221,7 +221,7 @@ def diagnostic? (expression : Expr) : Option String := do
   let fn := expression.getAppFn
   let op := fn.constName?
   unless [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
-      ``Lean.Order.top, ``Lean.Order.bot].contains op.getD .anonymous do none
+      ``Lean.Order.top, ``Lean.Order.bot].contains (op.getD .anonymous) do none
   let args := expression.getAppArgs
   let some type := args[0]? | none
   let some dictionary := args[1]? | none
@@ -2682,7 +2682,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           let _ ← ty t
         let op := if fn == ``Eq then "=" else "\\<noteq>"
         return s!"({← emit a ctx} {op} {← emit b ctx})"
-    throw (Bridge.PointwiseLattice.diagnostic? e).getD s!"unsupported expression {e}"
+    let message := (Bridge.PointwiseLattice.diagnostic? e).getD s!"unsupported expression {e}"
+    throw message
 
 partial def steps (e : Expr) : Option (List String) := do
   match e with
