@@ -269,7 +269,7 @@ open Lean Elab Command Meta in
 elab "#assert_source_implication_marker_is_untrusted" : command => do
   let emitted ← liftTermElabM do
     withLocalDeclD `P (mkSort .zero) fun p => do
-      let functionType := mkArrow p (mkConst ``Nat)
+      let functionType ← mkArrow p (mkConst ``Nat)
       withLocalDeclD `f functionType fun f => do
         let equality ← mkEq f f
         let sourceType ← Meta.mkForallFVars #[p, f] equality
@@ -278,7 +278,8 @@ elab "#assert_source_implication_marker_is_untrusted" : command => do
         match Bridge.emit cleaned with
         | .ok text => pure text
         | .error error => throwError "marker sanitization regression failed to emit: {error}"
-  unless emitted.contains "bool \\<Rightarrow> nat" && !emitted.contains "\\<longrightarrow>" do
-    throwError "source metadata changed a proof-indexed data function into a logical implication: {emitted}"
+  unless emitted.contains "if x0 then UNIV else {}" do
+    throwError "source metadata removed the guard from a proof-indexed data function: {emitted}"
 
 #assert_source_implication_marker_is_untrusted
+
