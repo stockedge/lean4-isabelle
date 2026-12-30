@@ -4874,7 +4874,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
           else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
-              prop.contains "::int" && !hasUnsupportedPresburgerOp info.type then
+              prop.contains "::int" && !prop.contains "::nat" &&
+              !prop.contains "::ring_1" && !prop.contains "::comm_ring_1" &&
+              !prop.contains "::semiring_1" && !prop.contains "::comm_semiring_1" &&
+              !prop.contains "::field" && !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: ac_simps algebra_simps; presburger; fail) | (" ++ standard ++ "))"
           else if (prop.contains " * ((" || prop.contains ") * x") && (prop.splitOn " mod x").length >= 3 then
             "  by ((simp only: mod_mult_left_eq mod_mult_right_eq mult.assoc; simp; fail) | (" ++ standard ++ "))"
