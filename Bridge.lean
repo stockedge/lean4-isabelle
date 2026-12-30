@@ -3783,7 +3783,7 @@ lemma bridge_lt_two_mod:
   "(1 \<le> q) = (q mod 2 = 1)" if "q < 2" for q :: nat
 proof -
   have q01: "q = 0 \<or> q = 1" using that by arith
-  show ?thesis using q01 by (cases q01; simp)
+  show ?thesis using q01 by auto
 qed
 lemma bridge_bit_top:
   "2^k \<le> x \<longleftrightarrow> bit x k" if "x < 2^(Suc k)" for x k :: nat
