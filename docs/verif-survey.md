@@ -21,3 +21,6 @@ node survey.mjs upstream tests/verif/Verif/Lean/ConstTrie/Lookup.lean
 The manual `Verif proof survey` workflow pins Lean and Isabelle, audits the
 candidate inventory, runs this one fixture, checks its expected 117 mapped
 declarations, and uploads the raw results and generated theories.
+
+The dispatched run [52675503470](https://github.com/stockedge/lean4-isabelle/actions/runs/52675503470)
+found 117 source declarations: 3 verified, 111 rejected, and 3 unconfirmed.

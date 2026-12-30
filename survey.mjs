@@ -6,6 +6,7 @@ import {delimiter,resolve} from 'node:path'
 import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
+import {surveyFailureStatus} from './survey-status.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
@@ -90,8 +91,8 @@ for (const [i,r] of candidates.entries()){
   const seen=new Set(r.sources.map(([line])=>line))
   r.missing=lines.filter(line=>!seen.has(line))
   if(p.status!==0 || !existsSync(output)){
-    const status=r.programs.length===lines.length && !r.missing.length && seen.size===r.sources.length && log.includes('no named theorems')?'program-only':p.error?'resource-error':log.includes('forbidden axiom')?'axiom-rejected':
-      log.includes('unsupported')?'unsupported':log.includes('no named theorems')?'no-theorems':'frontend-or-driver-error'
+    const status=surveyFailureStatus({candidateCount:lines.length,programs:r.programs,missing:r.missing,
+      sources:r.sources,log,error:p.error})
     report(r,status,{detail:log.slice(-350)})
     continue
   }

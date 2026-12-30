@@ -11,25 +11,28 @@ private def declKind (stx : Syntax) : Option String :=
   else
     none
 
-private partial def firstDecl (stx : Syntax) : Option Syntax := Id.run do
-  if (declKind stx).isSome then return some stx
+private partial def collectCandidates (stx : Syntax) (fileMap : FileMap) : Array Json := Id.run do
+  -- Some command wrappers, notably `#guard_msgs in`, contain an actual
+  -- declaration without themselves being declaration commands. Walk those
+  -- syntax trees and retain every declaration node with its own source span.
+  -- Do not walk syntax quotations: their command-shaped children describe
+  -- syntax values, not declarations in the source module.
+  if stx.isQuot then return #[]
+  if let some declarationKind := declKind stx then
+    let some rawPos := stx.getPos? | return #[]
+    let pos := fileMap.toPosition rawPos
+    return #[Json.mkObj [
+      ("kind", toJson declarationKind),
+      ("line", toJson pos.line),
+      ("column", toJson pos.column)
+    ]]
+  let mut found : Array Json := #[]
   for child in stx.getArgs do
-    if let some found := firstDecl child then return some found
-  return none
+    found := found ++ collectCandidates child fileMap
+  return found
 
-private def syntaxCandidates (cmd : Syntax) (fileMap : FileMap) : Array Json := Id.run do
-  -- Only command nodes in a parsed declaration command are eligible. This
-  -- excludes theorem-looking syntax inside strings, comments and quotations.
-  let kind := cmd.getKind.toString
-  unless kind.endsWith ".Command.declaration" do return #[]
-  let some decl := firstDecl cmd | return #[]
-  let some rawPos := decl.getPos? | return #[]
-  let pos := fileMap.toPosition rawPos
-  return #[Json.mkObj [
-    ("kind", toJson (declKind decl).get!),
-    ("line", toJson pos.line),
-    ("column", toJson pos.column)
-  ]]
+private def syntaxCandidates (cmd : Syntax) (fileMap : FileMap) : Array Json :=
+  collectCandidates cmd fileMap
 
 private def parseFile (env : Environment) (file : String) : IO Json := do
   let source ← IO.FS.readFile file
