@@ -1,0 +1,27 @@
+name: Verify natural mask helper
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  mask-short:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Extract and check Bridge mask lemmas
+        run: |
+          node verify-mask-short.mjs
+          echo 'session MaskShort = HOL + theories MaskShort' > build/mask-short/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/mask-short
