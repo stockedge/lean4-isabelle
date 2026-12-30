@@ -21,10 +21,13 @@ private partial def collectCandidates (stx : Syntax) (fileMap : FileMap) : Array
   if let some declarationKind := declKind stx then
     let some rawPos := stx.getPos? | return #[]
     let pos := fileMap.toPosition rawPos
+    let endPos := fileMap.toPosition (stx.getTailPos?.getD rawPos)
     return #[Json.mkObj [
       ("kind", toJson declarationKind),
       ("line", toJson pos.line),
-      ("column", toJson pos.column)
+      ("column", toJson pos.column),
+      ("endLine", toJson endPos.line),
+      ("endColumn", toJson endPos.column)
     ]]
   let mut found : Array Json := #[]
   for child in stx.getArgs do

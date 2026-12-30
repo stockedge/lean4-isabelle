@@ -1,0 +1,188 @@
+name: Lean anonymous example info probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify-example-info]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: tests
+      - name: Install pinned Lean
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Probe exact example info locations
+        run: |
+          mkdir -p build/example-info
+          lean --version
+          lean --run ExampleInfoProbe.lean > build/example-info/probe.log 2>&1
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const lines=readFileSync("build/example-info/probe.log","utf8").split(/\r?\n/);
+            const records=lines.filter(line=>line.startsWith("EXAMPLE_INFO_PROBE\t"));
+            if(records.length!==1) throw Error("expected one EXAMPLE_INFO_PROBE record, got "+records.length);
+            const text=records[0];
+            const r=JSON.parse(text.slice("EXAMPLE_INFO_PROBE\t".length));
+            const has=(rows,line,pred=()=>true)=>rows.some(row=>row.line===line && pred(row));
+            const posLE=(a,b)=>a.startLine<b.startLine || (a.startLine===b.startLine && a.startColumn<=b.startColumn);
+            const endLE=(a,b)=>a.endLine<b.endLine || (a.endLine===b.endLine && a.endColumn<=b.endColumn);
+            const spanInside=(outer,inner)=>posLE(outer,inner) && endLE(inner,outer);
+            if(!r.frontendHasErrors) throw Error("intentional failed example did not leave a frontend error");
+            if(!has(r.proofDeclarations,2) || !has(r.proofDeclarations,3) || !has(r.proofDeclarations,4) ||
+              !has(r.proofDeclarations,5) || !has(r.proofDeclarations,6))
+              throw Error("missing declaration info at expected example locations: "+JSON.stringify(r.proofDeclarations));
+            if(new Set(r.proofDeclarations.map(row=>row.name)).size===r.proofDeclarations.length)
+              throw Error("fixture no longer checks repeated anonymous example names");
+            if(r.commandTheorems.length!==5 || new Set(r.commandTheorems.map(row=>row.line)).size!==5)
+              throw Error("command snapshots did not preserve one anonymous theorem per source line: "+JSON.stringify(r.commandTheorems));
+            const byLine=new Map(r.commandTheorems.map(row=>[row.line,row]));
+            for(const [line,needle] of [[2,"True"],[3,"Eq"],[4,"False"],[5,"True"],[6,"True"]])
+              if(byLine.get(line)?.kind!=="definition" || !byLine.get(line)?.type.includes(needle))
+                throw Error("command snapshot definition type was paired with wrong example at line "+line+": "+JSON.stringify(byLine.get(line)));
+            for(const line of [2,3,6]) if(byLine.get(line).hasSorry || byLine.get(line).hasMVar || byLine.get(line).hasFVar)
+              throw Error("valid command snapshot is not a closed kernel declaration at line "+line);
+            for(const line of [4,5]) if(!byLine.get(line).hasSorry)
+              throw Error("expected failed/explicit sorry declaration did not preserve synthetic sorry at line "+line);
+            for(const line of [2,3,4,5,6]) {
+              const decl=r.proofDeclarations.find(row=>row.line===line);
+              const body=r.bodyValues.find(row=>row.line===line);
+              if(!decl || !body || !spanInside(decl.bodySpan,body.span))
+                throw Error("saved body is not source-contained in the declaration command at line "+line);
+            }
+            for(const line of [2,3,6]) if(!has(r.bodyValues,line,row=>row.hasValue && !row.hasSorry && !row.hasMVar))
+              throw Error("successful example lacks a closed saved body at line "+line);
+            for(const line of [4,5]) if(has(r.bodyValues,line,row=>row.hasValue && !row.hasSorry && !row.hasMVar))
+              throw Error("failed or sorry example was treated as a valid proof at line "+line);
+            for(const line of [4,5]) if(!has(r.bodyValues,line,row=>row.hasValue && row.hasSorry))
+              throw Error("expected an elaborated sorry body at line "+line);
+            for(const line of [2,3,4,5,6]) if(!has(r.termInfos,line,row=>row.fvarCount===(line===3?1:0) && row.expr && row.expectedType))
+              throw Error("example header lacks target expression and binder context at line "+line);
+            for(const line of [2,3,4,5,6]) if(!has(r.termExpectedTypes,line,row=>row.hasExpectedType))
+              throw Error("example header type lacks its universe context at line "+line);
+            console.log(JSON.stringify({frontendHasErrors:r.frontendHasErrors,proofLines:r.proofDeclarations.map(x=>x.line),validBodyLines:r.bodyValues.filter(x=>x.hasValue && !x.hasSorry && !x.hasMVar).map(x=>x.line),sorryBodyLines:r.bodyValues.filter(x=>x.hasValue && x.hasSorry).map(x=>x.line),headerTerms:r.termInfos.map(x=>({line:x.line,expr:x.expr,fvarCount:x.fvarCount}))}));'
+      - name: Recover examples and replay checked theorems
+        run: |
+          mkdir -p build/example-info/e2e
+          printf '2,3,4,5,6' > build/example-info/e2e/all-lines
+          lean --run Bridge.lean --survey-recovery ExampleRecoveryFixture.lean \
+            build/example-info/e2e/direct.thy build/example-info/e2e/all-lines \
+            build/example-info/e2e/direct-status.json > build/example-info/e2e/direct.log 2>&1
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const log=readFileSync("build/example-info/e2e/direct.log","utf8");
+            const status=JSON.parse(readFileSync("build/example-info/e2e/direct-status.json","utf8"));
+            const sources=[...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(m=>({line:Number(m[1]),name:m[2]}));
+            const rejected=[...log.matchAll(/^EXAMPLE-REJECT (\d+) /gm)].map(m=>Number(m[1]));
+            if(JSON.stringify(status.recoveredExamples)!==JSON.stringify([2,3,6])) throw Error("direct extractor recovered wrong locations: "+JSON.stringify(status));
+            if(JSON.stringify(sources.map(row=>row.line))!==JSON.stringify([2,3,6])) throw Error("direct output source mapping mismatch: "+JSON.stringify(sources));
+            if(JSON.stringify(rejected)!==JSON.stringify([4,5])) throw Error("expected two rejected examples: "+JSON.stringify(rejected));'
+          node --input-type=module -e '
+            import {readFileSync,writeFileSync} from "node:fs";
+            import {execFileSync} from "node:child_process";
+            const commit="6be762c4573d467cf3159beda61a8e74cc269a36";
+            const paths=["ExampleRecoveryFixture.lean","ExampleCollisionFixture.lean","ExampleMultilineFixture.lean"];
+            const results=[]; const sourceOverrides={};
+            for(const path of paths) {
+              const output=execFileSync("lean",["--run","DeclarationAudit.lean",path],{encoding:"utf8",maxBuffer:16*1024*1024});
+              const record=output.split(/\r?\n/).find(line=>line.startsWith("DECL_AUDIT\t"));
+              if(!record) throw Error("missing declaration audit row for "+path+": "+output.slice(-2000));
+              const file="tests/elab/"+path; const row=JSON.parse(record.slice("DECL_AUDIT\t".length));
+              row.file=file; results.push(row); sourceOverrides[file]=readFileSync(path,"utf8");
+            }
+            const upstreamOutput=execFileSync("lean",["--run","DeclarationAudit.lean","upstream/tests/elab/grind_11124.lean"],{encoding:"utf8",maxBuffer:16*1024*1024});
+            const upstreamRecord=upstreamOutput.split(/\r?\n/).find(line=>line.startsWith("DECL_AUDIT\t"));
+            if(!upstreamRecord) throw Error("missing upstream declaration audit row: "+upstreamOutput.slice(-2000));
+            const upstreamRow=JSON.parse(upstreamRecord.slice("DECL_AUDIT\t".length));
+            upstreamRow.file="tests/elab/grind_11124.lean"; results.push(upstreamRow);
+            writeFileSync("build/example-info/e2e/parser-report.json",JSON.stringify({commit,source:"repository-recovery-fixtures",sourceOverrides,results},null,2)+"\n");'
+          node frontend-recovery.mjs upstream build/example-info/e2e/parser-report.json build/example-info/e2e/recovery \
+            tests/elab/ExampleRecoveryFixture.lean tests/elab/ExampleCollisionFixture.lean tests/elab/ExampleMultilineFixture.lean \
+            tests/elab/grind_11124.lean
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const root="build/example-info/e2e/recovery/";
+            const report=JSON.parse(readFileSync(root+"recovery-report.json","utf8"));
+            const main=report.results.find(row=>row.file.endsWith("ExampleRecoveryFixture.lean"));
+            const names=main.sources.filter(row=>[2,3,6].includes(row.line)).map(row=>row.name);
+            if(main.verifiedDeclarations!==3 || JSON.stringify(names)!==JSON.stringify(["SurveyRecoveredExample.«2»","SurveyRecoveredExample.«3»","SurveyRecoveredExample.«6»"]) || !main.oracle.ok)
+              throw Error("three-example replay failed: "+JSON.stringify(main));
+            const theory=readFileSync(root+"tests__elab__ExampleRecoveryFixture.lean/Replay.thy","utf8");
+            const lemmas=[...theory.matchAll(/^lemma (l\d+): (.*)$/gm)];
+            if(JSON.stringify(lemmas.map(row=>row[1]))!==JSON.stringify(["l0","l1","l2"]) ||
+              !lemmas[0][2].includes("True") || !lemmas[1][2].includes("=") || !lemmas[1][2].includes("nat") || !lemmas[2][2].includes("True"))
+              throw Error("translated theorem targets do not match True, Nat equality, True: "+JSON.stringify(lemmas.map(row=>row[0]+": "+row[2])));
+            const collision=report.results.find(row=>row.file.endsWith("ExampleCollisionFixture.lean"));
+            const collisionLog=readFileSync(root+"tests__elab__ExampleCollisionFixture.lean/runner.log","utf8");
+            if(!collisionLog.includes("EXAMPLE-REJECT 3 synthetic-name-collision") || collision.sources.some(row=>row.line===3))
+              throw Error("synthetic-name collision was credited: "+JSON.stringify(collision));
+            const multiline=report.results.find(row=>row.file.endsWith("ExampleMultilineFixture.lean"));
+            if(!multiline.sources.some(row=>row.line===1) || multiline.verifiedDeclarations!==1)
+              throw Error("multiline example was not recovered and replayed: "+JSON.stringify(multiline));
+            const upstream=report.results.find(row=>row.file==="tests/elab/grind_11124.lean");
+            if(upstream.sourceOrigin!=="pinned-upstream" || upstream.verifiedDeclarations!==1 ||
+              !upstream.sources.some(row=>row.line===13 && row.name==="SurveyRecoveredExample.«13»"))
+              throw Error("pinned unmodified example did not recover: "+JSON.stringify(upstream));
+            console.log(JSON.stringify(report.results.map(row=>({file:row.file,verified:row.verifiedDeclarations,sources:row.sources,status:row.status}))));'
+          lean --run Bridge.lean ExampleNamedUnderscoreFixture.lean build/example-info/e2e/named-underscore.thy
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const theory=readFileSync("build/example-info/e2e/named-underscore.thy","utf8");
+            if(!theory.includes("lemma l0: \"True\"") || theory.includes("SurveyRecoveredExample"))
+              throw Error("normal mode dropped or reclassified the legitimate theorem ending in `_example`");'
+      - name: Check fresh support for repeated internal proof names
+        run: |
+          printf '1,13' > build/example-info/e2e/support-lines
+          lean --run Bridge.lean --survey-recovery upstream/tests/elab/grind_11124.lean \
+            build/example-info/e2e/support.thy build/example-info/e2e/support-lines \
+            build/example-info/e2e/support-status.json > build/example-info/e2e/support.log 2>&1
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const root="build/example-info/e2e/support";
+            const log=readFileSync(root+".log","utf8");
+            const status=JSON.parse(readFileSync(root+"-status.json","utf8"));
+            const theory=readFileSync(root+".thy","utf8");
+            if(status.frontendHasErrors || !status.environmentAvailable || JSON.stringify(status.recoveredExamples)!==JSON.stringify([1,13]))
+              throw Error("clean pinned examples did not retain both command snapshots: "+JSON.stringify(status));
+            const support=status.recoverySupport;
+            if(JSON.stringify(support.map(row=>row.line))!==JSON.stringify([1,13]) ||
+              support.some(row=>JSON.stringify(row.sourceNames)!==JSON.stringify(["_example._proof_1"]) || row.renamedNames.length!==1))
+              throw Error("fixture no longer exercises a repeated internal helper name: "+JSON.stringify(support));
+            const renamed=support.map(row=>row.renamedNames[0]);
+            if(new Set(renamed).size!==2 || renamed[0]===renamed[1])
+              throw Error("same-named helpers were not hygienically renamed: "+JSON.stringify(support));
+            const sources=[...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(row=>({line:Number(row[1]),name:row[2]}));
+            if(JSON.stringify(sources.map(row=>row.line).sort((a,b)=>a-b))!==JSON.stringify([1,13]) ||
+              !sources.some(row=>row.line===13 && row.name==="SurveyRecoveredExample.«13»"))
+              throw Error("support declarations leaked into source accounting: "+JSON.stringify(sources));
+            if(!log.includes("REJECT unsupported SurveyRecoveredExample.«1»") ||
+              !/^lemma l0:/m.test(theory) || /^lemma l1:/m.test(theory) || theory.includes("SurveyRecoverySupport"))
+              throw Error("unsupported first statement or support declaration received theorem credit: "+log.slice(-1500));'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: example-info-probe
+          path: build/example-info/**
+          if-no-files-found: ignore
