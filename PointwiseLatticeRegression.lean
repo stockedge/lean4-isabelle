@@ -263,7 +263,17 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 theorem proofIndexedImplicationRegression (P Q : Prop) (hpq : P → Q) (hqp : Q → P) :
     P ↔ Q := ⟨hpq, hqp⟩
 
-#assert_abstract_lattice_emits proofIndexedImplicationRegression "x0 \\<longrightarrow> x1"
+open Lean Elab Command Meta in
+elab "#assert_marked_implication_emits " target:ident expected:str : command => do
+  let constant ← getConstInfo target.getId
+  let marked ← liftTermElabM (Bridge.markLogicalImplications constant.type)
+  match Bridge.emit marked with
+  | .ok text =>
+      unless text.contains expected.getString do
+        throwError "marked implication did not emit the expected Isabelle implication: {text}"
+  | .error error => throwError "marked implication failed to emit: {error}"
+
+#assert_marked_implication_emits proofIndexedImplicationRegression "x0 \\<longrightarrow> x1"
 
 open Lean Elab Command Meta in
 elab "#assert_source_implication_marker_is_untrusted" : command => do
@@ -282,4 +292,3 @@ elab "#assert_source_implication_marker_is_untrusted" : command => do
     throwError "source metadata removed the guard from a proof-indexed data function: {emitted}"
 
 #assert_source_implication_marker_is_untrusted
-
