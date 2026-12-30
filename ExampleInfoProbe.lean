@@ -48,6 +48,7 @@ unsafe def main (_ : List String) : IO Unit := do
   let mut proofDecls := #[]
   let mut bodyValues := #[]
   let mut expectedTypes := #[]
+  let mut termInfos := #[]
   for tree in trees do
     proofDecls ← tree.foldInfoM (init := proofDecls) fun context info rows => do
       let pos := info.stx.getPos?.map context.fileMap.toPosition
@@ -78,23 +79,33 @@ unsafe def main (_ : List String) : IO Unit := do
           ]
         else pure rows
       | _ => pure rows
-    expectedTypes ← tree.foldInfoM (init := expectedTypes) fun context info rows => do
+    let (newExpectedTypes, newTermInfos) ← tree.foldInfoM (init := (expectedTypes, termInfos)) fun context info rows => do
       let pos := info.stx.getPos?.map context.fileMap.toPosition
       let line := pos.map (·.line)
       match info with
       | .ofTermInfo term =>
+        let termInfos := rows.2.push <| Json.mkObj [
+          ("line", toJson line),
+          ("expr", toJson (reprStr term.expr)),
+          ("expectedType", toJson (term.expectedType?.map reprStr)),
+          ("fvarCount", toJson term.lctx.getFVarIds.size),
+          ("span", syntaxSpanJson context.fileMap info.stx)
+        ]
         if term.expectedType?.isSome then
-          pure <| rows.push <| Json.mkObj [
+          pure (rows.1.push <| Json.mkObj [
             ("line", toJson line), ("hasExpectedType", toJson true),
             ("fvarCount", toJson term.lctx.getFVarIds.size),
             ("span", syntaxSpanJson context.fileMap info.stx)
-          ]
-        else pure rows
+          ], termInfos)
+        else pure (rows.1, termInfos)
       | _ => pure rows
+    expectedTypes := newExpectedTypes
+    termInfos := newTermInfos
   let output := Json.mkObj [
     ("frontendHasErrors", toJson frontendHasErrors),
     ("proofDeclarations", toJson proofDecls),
     ("bodyValues", toJson bodyValues),
-    ("termExpectedTypes", toJson expectedTypes)
+    ("termExpectedTypes", toJson expectedTypes),
+    ("termInfos", toJson termInfos)
   ]
   IO.println s!"EXAMPLE_INFO_PROBE\t{output.compress}"
