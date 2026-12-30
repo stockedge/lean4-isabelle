@@ -573,6 +573,34 @@ def ringKind? (t : Expr) : Option (RingKind × Bool) := do
   | "bridgeTrivialCommSemiring" => return (.commSemiring,true)
   | _ => none
 
+def intModuleType (t : Expr) : Bool := t == mkFVar ⟨`bridgeIntModule⟩
+
+partial def hasNestedIntModuleBinder (e : Expr) : Bool :=
+  match e with
+  | .forallE _ domain body _ =>
+    (domain.isAppOfArity `Lean.Grind.IntModule 1) ||
+      hasNestedIntModuleBinder domain || hasNestedIntModuleBinder body
+  | .app fn arg => hasNestedIntModuleBinder fn || hasNestedIntModuleBinder arg
+  | .lam _ domain body _ => hasNestedIntModuleBinder domain || hasNestedIntModuleBinder body
+  | .letE _ type value body _ =>
+    hasNestedIntModuleBinder type || hasNestedIntModuleBinder value || hasNestedIntModuleBinder body
+  | .mdata _ body => hasNestedIntModuleBinder body
+  | .proj _ _ value => hasNestedIntModuleBinder value
+  | _ => false
+
+def intModulePath (t d : Expr) (path : List Name) : Bool :=
+  match path with
+  | [] => d == mkFVar ⟨`bridgeIntModuleDict⟩
+  | n :: ns => d.isAppOfArity n 2 && d.appFn!.appArg! == t && intModulePath t d.appArg! ns
+
+def intModuleBodies? (b : Expr) : Option Expr := do
+  let t := mkFVar ⟨`bridgeIntModuleParameter⟩
+  let .forallE _ cls rest _ := b.instantiate1 t | none
+  guard (cls.isAppOfArity `Lean.Grind.IntModule 1 && cls.appArg! == t)
+  let body := rest.instantiate1 (mkFVar ⟨`bridgeIntModuleDict⟩)
+  guard (!hasNestedIntModuleBinder body)
+  return body.replace fun x => if x == t then some (mkFVar ⟨`bridgeIntModule⟩) else none
+
 namespace PointwiseLattice
 
 private def canonicalAssertionOrder? (type dictionary : Expr) : Option Unit := do
@@ -760,6 +788,7 @@ def propParamIndex? (e : Expr) : Option Nat :=
 partial def ty (e : Expr) : Except String String := do
   if let some i := abstractCompleteTypeIndex? e then
     return s!"'a{i}::complete_lattice"
+  if intModuleType e then return "'a::ab_group_add"
   if let some (kind,trivial) := ringKind? e then
     if trivial then return "unit"
     return match kind with
@@ -800,6 +829,7 @@ def scalarSet := "{c::nat. c < 55296 \\<or> (57344 \\<le> c \\<and> c < 1114112)
 partial def carrier? (a : Expr) : Option (String × String) := do
   if let some i := abstractCompleteTypeIndex? a then
     return ("UNIV", s!"'a{i}::complete_lattice")
+  if intModuleType a then return ("UNIV", "'a::ab_group_add")
   if a.isConstOf ``Char then return (scalarSet, "nat")
   if a.isConstOf ``String then return ("(lists " ++ scalarSet ++ ")", "(nat list)")
   if a.isAppOfArity ``Option 1 then
@@ -1518,6 +1548,44 @@ def ringScalar (emit : Expr → List (Option String) → Except String String)
   if trivial then return "()"
   return s!"(({cast} {← emit a[4]! ctx}::{← ty t}) * {← emit a[5]! ctx})"
 
+def intModuleScalar (emit : Expr → List (Option String) → Except String String)
+    (e : Expr) (ctx : List (Option String)) : Except String String := do
+  let a := e.getAppArgs
+  let t := a[1]!
+  unless intModuleType t && a[2]! == t do throw "unsupported IntModule scalar carrier"
+  let d := a[3]!
+  unless d.isAppOfArity ``instHSMul 3 && d.getAppArgs[0]! == a[0]! &&
+      d.getAppArgs[1]! == t do throw "custom IntModule scalar action"
+  let scalar ← emit a[4]! ctx
+  let value ← emit a[5]! ctx
+  if a[0]!.isConstOf ``Nat &&
+      intModulePath t d.appArg! [`Lean.Grind.NatModule.nsmul,`Lean.Grind.IntModule.toNatModule] then
+    return s!"bridge_intmodule_nsmul {scalar} {value}"
+  if a[0]!.isConstOf ``Int && intModulePath t d.appArg! [`Lean.Grind.IntModule.zsmul] then
+    return s!"bridge_intmodule_zsmul {scalar} {value}"
+  throw "unsupported IntModule scalar dictionary"
+
+def emitIntModule (emit : Expr → List (Option String) → Except String String)
+    (e t : Expr) (fn : Name) (ctx : List (Option String)) : Except String String := do
+  let args := e.getAppArgs
+  if fn == ``Neg.neg && args.size == 3 && args[0]! == t &&
+      intModulePath t args[1]! [`Lean.Grind.AddCommGroup.toNeg,`Lean.Grind.IntModule.toAddCommGroup] then
+    return s!"(- {← emit args[2]! ctx})"
+  if fn == ``OfNat.ofNat && args.size == 3 && args[0]! == t &&
+      args[1]!.rawNatLit? == some 0 &&
+      intModulePath t args[2]! [`Zero.toOfNat0,`Lean.Grind.AddCommMonoid.toZero,
+        `Lean.Grind.NatModule.toAddCommMonoid,`Lean.Grind.IntModule.toNatModule] then
+    return s!"(0::{← ty t})"
+  if args.size == 6 && args[2]! == t then
+    for (name,op,path) in [
+        (``HAdd.hAdd,"+",[`instHAdd,`Lean.Grind.AddCommMonoid.toAdd,
+          `Lean.Grind.NatModule.toAddCommMonoid,`Lean.Grind.IntModule.toNatModule]),
+        (``HSub.hSub,"-",[`instHSub,`Lean.Grind.AddCommGroup.toSub,
+          `Lean.Grind.IntModule.toAddCommGroup])] do
+      if fn == name && args[0]! == t && args[1]! == t && intModulePath t args[3]! path then
+        return s!"({← emit args[4]! ctx} {op} {← emit args[5]! ctx})"
+  throw s!"unsupported IntModule operation or dictionary ({fn}): {e}"
+
 def emitField (emit : Expr → List (Option String) → Except String String)
     (e t : Expr) (fn : Name) (ctx : List (Option String)) : Except String String := do
   if t == mkFVar ⟨`bridgeOrderedField⟩ && e.getAppNumArgs == 4 then
@@ -1706,6 +1774,15 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if trivial then return s!"(True \\<longrightarrow> {← emit inner (none :: ctx)})"
       let kind ← ty t
       return s!"((\\<forall>n::nat. (\\<forall>x::{kind}. n \\<noteq> 0 \\<longrightarrow> ((of_nat n::{kind}) * x = (0::{kind}) \\<longrightarrow> x = (0::{kind})))) \\<longrightarrow> {← emit inner (none :: ctx)})"
+    if a.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2 &&
+        intModuleType a.getAppArgs[0]! &&
+        intModulePath a.getAppArgs[0]! a.getAppArgs[1]! [`Lean.Grind.IntModule.toNatModule] then
+      let t := a.getAppArgs[0]!
+      let tag := mkFVar ⟨.str (.num .anonymous (ctx.length)) "bridgeIntModuleNoNatZeroDivisors"⟩
+      let inner := (b.instantiate1 tag).liftLooseBVars 0 1
+      let kind ← ty t
+      let property := s!"(\\<forall>k::nat. (\\<forall>x y::{kind}. k \\<noteq> 0 \\<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \\<longrightarrow> x = y))"
+      return s!"({property} \\<longrightarrow> {← emit inner (none :: ctx)})"
     -- PLift is a one-field wrapper. Retain the carrier guard of its field.
     if a.isAppOfArity ``PLift 1 then
       return ← emit (mkForall .anonymous .default a.appArg! b) ctx
@@ -1824,6 +1901,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let body := (b.instantiate1 tag).liftLooseBVars 0 1
       return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a && ctx.isEmpty then
+      if let some body := intModuleBodies? b then
+        return ← emit body [none,none]
       if let some (main,singleton) := ringBodies? b then
         return s!"({← emit main [none,none]} \\<and> {← emit singleton [none,none]})"
       if let .forallE _ cls rest _ := b then
@@ -2088,8 +2167,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if e.isAppOfArity ``Subtype.val 3 then return ← emit e.appArg! ctx
     if e.isAppOfArity ``Subtype.mk 4 then return ← emit e.appFn!.appArg! ctx
     let fn := e.getAppFn.constName?.getD .anonymous
-    if e.isAppOfArity ``HSMul.hSMul 6 && (ringKind? e.getAppArgs[1]!).isSome then
-      return ← ringScalar (fun x c => emit x c) e ctx
+    if e.isAppOfArity ``HSMul.hSMul 6 then
+      if intModuleType e.getAppArgs[1]! then
+        return ← intModuleScalar (fun x c => emit x c) e ctx
+      if (ringKind? e.getAppArgs[1]!).isSome then
+        return ← ringScalar (fun x c => emit x c) e ctx
     if e.isAppOfArity ``optParam 2 then return ← emit e.appFn!.appArg! ctx
     if e.isAppOfArity ``Nonempty 1 && e.appArg!.isAppOfArity ``Fin 1 then
       return s!"((0::nat) < {← emit e.appArg!.appArg! ctx})"
@@ -2366,6 +2448,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         let x := s!"x{ctx.length}"
         return s!"(let {x} = {← emit args[4]! ctx} in {← emit args[5]!.bindingBody! (some x :: ctx)})"
     if let some t := e.getAppArgs[0]? then
+      if intModuleType t && [``Neg.neg,``OfNat.ofNat,``HAdd.hAdd,``HSub.hSub].contains fn then
+        return ← emitIntModule (fun x c => emit x c) e t fn ctx
       if t == mkFVar ⟨`bridgeField⟩ || t == mkFVar ⟨`bridgeFieldZero⟩ ||
           (ringKind? t).isSome || t == mkFVar ⟨`bridgeOrderedField⟩ then
         if [``LE.le,``GE.ge,``LT.lt,``GT.gt,``OfNat.ofNat,``Nat.cast,``Int.cast,``Inv.inv,
@@ -6942,6 +7026,16 @@ lemma bridge_indices_small [simp]: "n \<le> 64 \<Longrightarrow> bridge_indices 
     let equations := r#"lemma bridge_foldr_sum:
   "(\<And>x a. f x a = g x + a) \<Longrightarrow> foldr f xs (0::nat) = sum_list (map g xs)"
   by (induction xs) simp_all
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "bridge_intmodule_nsmul" || out.contains "bridge_intmodule_zsmul" then
+    let equations := r#"fun bridge_intmodule_nsmul :: "nat \<Rightarrow> 'a::monoid_add \<Rightarrow> 'a" where
+  "bridge_intmodule_nsmul 0 x = 0"
+| "bridge_intmodule_nsmul (Suc n) x = bridge_intmodule_nsmul n x + x"
+definition bridge_intmodule_zsmul :: "int \<Rightarrow> 'a::ab_group_add \<Rightarrow> 'a" where
+  "bridge_intmodule_zsmul z x = (if z < 0 then - bridge_intmodule_nsmul (nat (-z)) x else bridge_intmodule_nsmul (nat z) x)"
+lemma bridge_intmodule_zsmul_one [simp]: "bridge_intmodule_zsmul (1::int) x = x"
+  by (simp add: bridge_intmodule_zsmul_def)
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "simp add: bridge_folds" then

@@ -63,6 +63,24 @@ jobs:
           mkdir -p build/driver
           lean -o build/driver/Bridge.olean Bridge.lean
           LEAN_PATH=build/driver lean PointwiseLatticeRegression.lean
+      - name: Check generic IntModule lowering and dictionary rejection
+        run: |
+          mkdir -p build/intmodule-lowering
+          printf '5,8,12,16,20' > build/intmodule-lowering/manifest.txt
+          lean --run Bridge.lean --survey IntModuleLoweringRegression.lean build/intmodule-lowering/Replay.thy build/intmodule-lowering/manifest.txt > build/intmodule-lowering/bridge.log
+          test "$(grep -c '^l[0-9]' build/intmodule-lowering/bridge.log)" -eq 5
+          grep -F 'bridge_intmodule_nsmul' build/intmodule-lowering/Replay.thy
+          grep -F 'bridge_intmodule_zsmul' build/intmodule-lowering/Replay.thy
+          grep -F 'k \<noteq> 0 \<longrightarrow>' build/intmodule-lowering/Replay.thy
+          printf 'session IntModuleLowering = HOL +\n  theories\n    Replay\n' > build/intmodule-lowering/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/intmodule-lowering
+          printf '5' > build/intmodule-lowering/mismatch-manifest.txt
+          if lean --run Bridge.lean --survey IntModuleDictionaryMismatchRegression.lean build/intmodule-lowering/Mismatch.thy build/intmodule-lowering/mismatch-manifest.txt > build/intmodule-lowering/mismatch.log 2>&1; then
+            echo 'second, distinct IntModule dictionary unexpectedly translated' >&2
+            exit 1
+          fi
+          grep -E 'REJECT unsupported .*intmodule_duplicate_dictionary' build/intmodule-lowering/mismatch.log
+          grep -F 'uncaught exception: no named theorems' build/intmodule-lowering/mismatch.log
       - name: Audit and replay exact fixtures
         env:
           FOCUSED_FIXTURE_PATHS: ${{ inputs.fixtures }}
