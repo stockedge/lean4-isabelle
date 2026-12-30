@@ -125,12 +125,19 @@ test('credited report requires a guarded emitted theory and successful Isabelle 
   const audit = String.raw`ML \<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\<close>`
   writeFileSync(join(dir, 'FrontendRecoveryPart0000.thy'),
     `theory FrontendRecoveryPart0000 imports Main begin\nlemma l0: "True" by simp\n${audit}\nend\n`)
+  writeFileSync(join(dir, 'Replay.thy'),
+    `theory Replay imports Main begin\nlemma l0: "True" by simp\n${audit}\nend\n`)
   writeFileSync(join(dir, 'isabelle-part-0000.log'), 'Running FrontendRecovery ...\nFinished FrontendRecovery (0:00:01 elapsed time)\n')
   writeFileSync(join(dir, 'isabelle-root-0000.txt'), 'session FrontendRecovery = HOL +\n  theories\n    FrontendRecoveryPart0000\n')
   const row = { artifactDirectory: 'file', isabelle: { checkedLemmaIds: ['l0'], attempts: [
     { theory: 'FrontendRecoveryPart0000', statementCount: 1, exitCode: 0, runnerError: null }
   ] } }
   assert.deepEqual(verifyFrontendRecoveryArtifacts(row, root), { checkedLemmaIds: ['l0'], attemptCount: 1 })
+  writeFileSync(join(dir, 'FrontendRecoveryPart0000.thy'),
+    `theory FrontendRecoveryPart0000 imports Main begin\nlemma l0: "False" by simp\n${audit}\nend\n`)
+  assert.throws(() => verifyFrontendRecoveryArtifacts(row, root), /statements differ from the original Replay/)
+  writeFileSync(join(dir, 'FrontendRecoveryPart0000.thy'),
+    `theory FrontendRecoveryPart0000 imports Main begin\nlemma l0: "True" by simp\n${audit}\nend\n`)
   writeFileSync(join(dir, 'isabelle-part-0000.log'), 'Running FrontendRecovery ...\n')
   assert.throws(() => verifyFrontendRecoveryArtifacts(row, root), /no finished session/)
   rmSync(root, { recursive: true, force: true })

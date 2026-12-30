@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { auditFiles } from './declaration-audit.mjs'
-import { runFrontendRecovery, verifiedRecoveryCount } from './frontend-recovery.mjs'
+import { partitionRecoveryTheory, runFrontendRecovery, verifiedRecoveryCount } from './frontend-recovery.mjs'
 import { auditOracleGuards } from './parser-survey.mjs'
 
 export const FRONTEND_EVIDENCE_PIN = '6be762c4573d467cf3159beda61a8e74cc269a36'
@@ -92,6 +92,15 @@ export function verifyFrontendRecoveryArtifacts(row, artifactRoot) {
   const checked = new Set(row.isabelle.checkedLemmaIds)
   const reproduced = new Set()
   const dir = resolve(artifactRoot, row.artifactDirectory)
+  const replayPath = join(dir, 'Replay.thy')
+  if (!existsSync(replayPath)) throw Error('missing original recovery Replay theory')
+  const replay = partitionRecoveryTheory(readFileSync(replayPath, 'utf8'))
+  const sourceBlocks = new Map()
+  for (const block of replay.blocks) {
+    const id = block.match(/^lemma (l\d+):/m)?.[1]
+    if (!id || sourceBlocks.has(id)) throw Error('original recovery Replay has invalid or duplicate lemma ids')
+    sourceBlocks.set(id, block)
+  }
   for (const [index, attempt] of row.isabelle.attempts.entries()) {
     if (!attempt || typeof attempt.theory !== 'string' || !Number.isSafeInteger(attempt.statementCount) || attempt.statementCount < 1)
       throw Error('invalid Isabelle recovery attempt')
@@ -107,6 +116,16 @@ export function verifyFrontendRecoveryArtifacts(row, artifactRoot) {
       throw Error('saved Isabelle session root does not build the reported theory')
     const ids = [...theory.matchAll(/^lemma (l\d+):/gm)].map(match => match[1])
     if (ids.length !== attempt.statementCount) throw Error('Isabelle theory lemma count differs from recovery attempt')
+    const prefix = `theory ${attempt.theory} imports `
+    if (!theory.startsWith(prefix)) throw Error('Isabelle attempt theory name differs from its saved file')
+    const normalized = `theory Replay imports ${theory.slice(prefix.length)}`
+    const attemptParts = partitionRecoveryTheory(normalized)
+    if (attemptParts.blocks.length !== ids.length || new Set(ids).size !== ids.length ||
+        ids.some((id, blockIndex) => sourceBlocks.get(id) !== attemptParts.blocks[blockIndex]))
+      throw Error('Isabelle attempt statements differ from the original Replay theory')
+    const expectedTheory = replay.header.replace('theory Replay ', `theory ${attempt.theory} `) +
+      ids.map(id => sourceBlocks.get(id)).join('') + 'end\n'
+    if (theory !== expectedTheory) throw Error('Isabelle attempt theory is not an exact Replay partition')
     const oracle = auditOracleGuards(theory)
     if (!oracle.ok) throw Error('emitted Isabelle theory lacks a per-lemma oracle guard')
     if (attempt.exitCode === 0 && !attempt.runnerError) {
