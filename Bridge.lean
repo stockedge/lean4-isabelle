@@ -4327,6 +4327,18 @@ definition bridge_signed_nat :: "nat \<Rightarrow> nat \<Rightarrow> int" where
 lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
   by (simp add: bridge_signed_nat_def)
+lemma bridge_signed_nat_all_ones:
+  "(if 2 * ((2::nat)^w - 1) < (2::nat)^w then int ((2::nat)^w - 1) else int ((2::nat)^w - 1) - int ((2::nat)^w)) = (if 0 < w then -1 else 0)"
+proof (cases w)
+  case 0 then show ?thesis by simp
+next
+  case (Suc k)
+  have hp: "0 < (2::nat)^k" by simp
+  have h: "2 * ((2::nat)^Suc k - 1) \<ge> (2::nat)^Suc k"
+    using hp by (simp only: power_Suc; arith)
+  then show ?thesis using Suc by simp
+qed
+
 lemma bridge_signed_abs_midpoint:
   assumes "m = 2*h" "0 < h" "x < m"
   shows "(if 2*(if 2*x < m then x else m-x) < m
@@ -4402,6 +4414,10 @@ qed
 lemma bridge_bit_at:
   "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
   by (simp add: bit_iff_odd odd_iff_mod_2_eq_one)
+lemma bridge_bit_mod_pow:
+  "bit (x mod (2::nat)^w) i = (i < w \<and> bit x i)" for x w i :: nat
+  by (simp flip: take_bit_eq_mod add: bit_take_bit_iff)
+
 lemma bridge_bit_and_at:
   "(((x AND y) div 2^i) mod 2 = 1) \<longleftrightarrow>
     (((x div 2^i) mod 2 = 1) \<and> ((y div 2^i) mod 2 = 1))" for x y i :: nat
@@ -5743,6 +5759,54 @@ partial def containsBitVecType (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return containsBitVecType b
   | _ => return false
 
+partial def hasBitVecAllOnesToInt (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``BitVec.toInt 2 then
+    let args := e.getAppArgs
+    if args[1]!.isAppOfArity ``BitVec.allOnes 1 then return true
+  match e with
+  | .app f a => return hasBitVecAllOnesToInt f || hasBitVecAllOnesToInt a
+  | .forallE _ t b _ | .lam _ t b _ => return hasBitVecAllOnesToInt t || hasBitVecAllOnesToInt b
+  | .letE _ t v b _ => return hasBitVecAllOnesToInt t || hasBitVecAllOnesToInt v || hasBitVecAllOnesToInt b
+  | .mdata _ b | .proj _ _ b => return hasBitVecAllOnesToInt b
+  | _ => return false
+
+partial def hasBitVecGetLsbDOfNat (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``BitVec.getLsbD 3 then
+    let args := e.getAppArgs
+    if args[1]!.isAppOfArity ``BitVec.ofNat 2 then return true
+  match e with
+  | .app f a => return hasBitVecGetLsbDOfNat f || hasBitVecGetLsbDOfNat a
+  | .forallE _ t b _ | .lam _ t b _ => return hasBitVecGetLsbDOfNat t || hasBitVecGetLsbDOfNat b
+  | .letE _ t v b _ => return hasBitVecGetLsbDOfNat t || hasBitVecGetLsbDOfNat v || hasBitVecGetLsbDOfNat b
+  | .mdata _ b | .proj _ _ b => return hasBitVecGetLsbDOfNat b
+  | _ => return false
+
+partial def hasBitVecAllOnesToIntConclusion (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Eq 3 then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Int then
+      return hasBitVecAllOnesToInt args[1]! || hasBitVecAllOnesToInt args[2]!
+  match e with
+  | .forallE _ _ body _ | .lam _ _ body _ => return hasBitVecAllOnesToIntConclusion body
+  | .letE _ _ _ body _ => return hasBitVecAllOnesToIntConclusion body
+  | .mdata _ body | .proj _ _ body => return hasBitVecAllOnesToIntConclusion body
+  | _ => return false
+
+partial def hasBitVecGetLsbDOfNatConclusion (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Eq 3 then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Bool then
+      return hasBitVecGetLsbDOfNat args[1]! || hasBitVecGetLsbDOfNat args[2]!
+  match e with
+  | .forallE _ _ body _ | .lam _ _ body _ => return hasBitVecGetLsbDOfNatConclusion body
+  | .letE _ _ _ body _ => return hasBitVecGetLsbDOfNatConclusion body
+  | .mdata _ body | .proj _ _ body => return hasBitVecGetLsbDOfNatConclusion body
+  | _ => return false
+
 partial def hasBoolEqConclusion (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``Eq 3 && e.getAppArgs[0]!.isConstOf ``Bool then return true
@@ -6246,7 +6310,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
+          if hasBitVecAllOnesToIntConclusion info.type then
+            "  by (((rule allI)+; simp only: Let_def bridge_signed_nat_all_ones; fail) | (" ++ standard ++ "))"
+          else if hasBitVecGetLsbDOfNatConclusion info.type then
+            "  by (((rule allI)+; simp only: bridge_bit_at bridge_bit_mod_pow; fail) | (" ++ standard ++ "))"
+          else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (" ++ standard ++ "))"
@@ -6479,7 +6547,8 @@ lemma bridge_lexD:
   by (induction xs arbitrary: ys) (case_tac ys; auto split: if_splits)+
 "#
     out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
-  if out.contains "bridge_signed_abs_pow" || out.contains "bridge_signed_abs_nat_mod" || out.contains "bridge_bit_at" ||
+  if out.contains "bridge_signed_abs_pow" || out.contains "bridge_signed_abs_nat_mod" ||
+      out.contains "bridge_signed_nat_all_ones" || out.contains "bridge_bit_at" ||
       out.contains "bridge_pow_bit_top" || out.contains "bridge_msb_bit" ||
       out.contains "bridge_bit_last_iff" || out.contains "bridge_bit_reverse_index" ||
       out.contains "bridge_bit_and_at" || out.contains "bridge_bit_or_at" then

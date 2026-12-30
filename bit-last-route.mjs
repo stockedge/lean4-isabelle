@@ -60,3 +60,13 @@ for (const lemma of ['l0', 'l1']) {
   assert.doesNotMatch(block, /bridge_nat_mask|bridge_bit_and_div_power2|bridge_bit_or_div_power2|bit_eqI/,
     `ground bitwise lemma ${lemma} must keep its ordinary proof path`)
 }
+
+const normalizationDirectory = resolve('build/bitvec-normalization')
+const normalizationTheory = renderFixture('BitVecNormalizationFixture.lean', normalizationDirectory, 'BitVecNormalization')
+const normalizationLog = readFileSync(resolve(normalizationDirectory, 'bridge.log'), 'utf8')
+assert.match(normalizationLog, /getLsbD_ofNat/)
+assert.match(normalizationLog, /toInt_allOnes/)
+assert.match(normalizationTheory, /lemma l0:[\s\S]*?bridge_bit_mod_pow/)
+assert.match(normalizationTheory, /lemma l1:[\s\S]*?bridge_signed_nat_all_ones/)
+assert.match(normalizationTheory, /Thm_Deps\.all_oracles @\{thms l0\}/)
+assert.match(normalizationTheory, /Thm_Deps\.all_oracles @\{thms l1\}/)
