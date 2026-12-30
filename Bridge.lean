@@ -2745,8 +2745,8 @@ partial def steps (e : Expr) : Option (List String) := do
     if e.isAppOfArity ``Nat.succ_ne_zero 1 then return ["rule Suc_not_Zero"]
     -- Boolean proof reflection carries propositions through equalities with
     -- true/false; replay the corresponding source premise explicitly.
-    if e.isAppOfArity ``eq_true 2 then return "rule eq_TrueI" :: (← steps e.appArg!)
-    if e.isAppOfArity ``eq_false 2 then return "rule eq_FalseI" :: (← steps e.appArg!)
+    if e.isAppOfArity ``eq_true 2 then return "rule bridge_eq_true" :: (← steps e.appArg!)
+    if e.isAppOfArity ``eq_false 2 then return "rule bridge_eq_false" :: (← steps e.appArg!)
     -- Both propositional equality and iff are equality on HOL bool.
     -- Eq.mp at higher universes transports data, not a proof of a proposition.
     if e.isAppOfArity ``propext 3 then return ← steps e.appArg!
@@ -5433,6 +5433,13 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
     out := out.replace "lemma l0:" (zeroCountLemmas ++ "lemma l0:")
   if out.contains "drule low_digits" then out := out.replace "lemma l0:" (lowDigits ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
+  if out.contains "bridge_eq_true" || out.contains "bridge_eq_false" then
+    let reflected := r#"lemma bridge_eq_true: "P \<Longrightarrow> P = True" for P
+  by blast
+lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
+  by blast
+"#
+    out := out.replace "lemma l0:" (reflected ++ "lemma l0:")
   return out ++ "end\n"
 end Bridge
 

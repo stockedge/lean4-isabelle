@@ -46,6 +46,9 @@ jobs:
           }
           for (const name of ['proofsteps_ccontr_apply', 'proofsteps_ccontr_parametric'])
             a.match(blockFor(lines.find(value => value.includes(` ${name} `))), /apply \(rule notE\)/)
+          const generated = lines.find(value => value.includes(' proofsteps_generated_helper '))
+          a.match(blockFor(generated), /rule bridge_eq_true/)
+          a.match(blockFor(generated), /rule bridge_eq_false/)
           const ordinary = lines.find(value => value.includes(' proofsteps_true_intro '))
           a.ok(ordinary && ordinary.endsWith(' true'))
           a.doesNotMatch(blockFor(ordinary), /rule ccontr/)
