@@ -4989,6 +4989,16 @@ partial def hasNonNumeralNatDiv (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return hasNonNumeralNatDiv b
   | _ => return false
 
+partial def hasBitVecGetLsbD (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``BitVec.getLsbD 3 then return true
+  match e with
+  | .app f a => return hasBitVecGetLsbD f || hasBitVecGetLsbD a
+  | .forallE _ t b _ | .lam _ t b _ => return hasBitVecGetLsbD t || hasBitVecGetLsbD b
+  | .letE _ t v b _ => return hasBitVecGetLsbD t || hasBitVecGetLsbD v || hasBitVecGetLsbD b
+  | .mdata _ b | .proj _ _ b => return hasBitVecGetLsbD b
+  | _ => return false
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -5304,7 +5314,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           else if bitModOneOccurrences prop >= 3 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if hasBitModOne prop && (prop.contains "2 ^" || prop.contains "(2::nat) ^") &&
-              hasNonNumeralNatDiv info.type then
+              (hasNonNumeralNatDiv info.type || hasBitVecGetLsbD info.type) then
             if prop.contains "2 *" then
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (" ++ standard ++ "))"
             else

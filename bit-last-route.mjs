@@ -32,6 +32,10 @@ assert.match(bitTheory, /lemma l0:[\s\S]*?simp only: bridge_bit_last_iff/,
 assert.doesNotMatch(bitTheory, /bridge_nat_mod_add_cancel/,
   'the modular-add route must not shadow the bit-last route')
 
+const getLsbTheory = renderFixture('BitVecGetLsbDLastFixture.lean', resolve('build/bitvec-get-lsb-last'), 'BitVecGetLsbLast')
+assert.match(getLsbTheory, /lemma l0:[\s\S]*?simp only: bridge_bit_last_iff/,
+  'a variable BitVec.getLsbD last-bit theorem must select bridge_bit_last_iff')
+
 const modTheory = renderFixture('ModularCancellationFixture.lean', resolve('build/modular-cancel'), 'ModularCancel')
 for (const lemma of ['l2', 'l3', 'l4', 'l5']) {
   const block = modTheory.match(new RegExp(`^lemma ${lemma}:[\\s\\S]*?(?=^ML |^end$)`, 'm'))?.[0]
