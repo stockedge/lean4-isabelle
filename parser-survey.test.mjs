@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { additiveCoverageGate, auditOracleGuards, classifyLineGroups, classifyNoNamedTheorems,
+import { additiveCoverageGate, auditGuidedLetUnfolding, auditOracleGuards, classifyLineGroups, classifyNoNamedTheorems,
   additionsForCohort, expectedLineCounts, prepareParserSurveyInput, validateSelectedSources } from './parser-survey.mjs'
 
 test('rewrites parser-located examples inside command wrappers and on the same line', () => {
@@ -61,6 +61,22 @@ end
   assert.deepEqual(auditOracleGuards(good), { expected: 1, guarded: ['l0'], missing: [], ok: true })
   assert.deepEqual(auditOracleGuards('theory T imports Main begin\nlemma l0: "True" by simp\nend\n'),
     { expected: 1, guarded: [], missing: ['l0'], ok: false })
+})
+
+test('requires Let_def before guided disjunction steps while keeping the statement unchanged', () => {
+  const statement = 'lemma l15: "(let x0 = 1 in True ∨ 0 < x0)"'
+  const good = `theory T imports Main begin\n${statement}\n  unfolding Let_def\n  apply (rule disjI1)\n  apply (rule TrueI)\n  done\nend\n`
+  assert.deepEqual(auditGuidedLetUnfolding(good), { checked: ['l15'], missing: [], ok: true })
+  assert.deepEqual(auditGuidedLetUnfolding(good, { requireGuidedLet: true }),
+    { checked: ['l15'], missing: [], ok: true })
+  assert.equal(good.includes(statement), true)
+  const absent = good.replace('  unfolding Let_def\n', '')
+  assert.deepEqual(auditGuidedLetUnfolding(absent), { checked: [], missing: ['l15'], ok: false })
+  const late = good.replace('  unfolding Let_def\n', '').replace('  done\n', '  unfolding Let_def\n  done\n')
+  assert.deepEqual(auditGuidedLetUnfolding(late), { checked: [], missing: ['l15'], ok: false })
+  const absentFromExpectedFixture = 'theory T imports Main begin\nlemma l0: "True" by simp\nend\n'
+  assert.deepEqual(auditGuidedLetUnfolding(absentFromExpectedFixture, { requireGuidedLet: true }),
+    { checked: [], missing: ['no-guided-let-disjunction'], ok: false })
 })
 
 test('rejects empty inventories and any count below the expected additive total', () => {

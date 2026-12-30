@@ -88,6 +88,25 @@ export function auditOracleGuards(theory) {
     ok: missing.length === 0 && guarded.length === (theory.match(/^lemma l\d+:/gm) || []).length }
 }
 
+export function auditGuidedLetUnfolding(theory, { requireGuidedLet = false } = {}) {
+  const blocks = theory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
+  const checked = []
+  const missing = []
+  for (const block of blocks) {
+    const id = block.match(/^lemma (l\d+):/m)?.[1]
+    if (!id) continue
+    const statement = block.slice(0, block.indexOf('\n'))
+    const proof = block.slice(block.indexOf('\n')).split(/^ML /m, 1)[0]
+    const guidedDisjunction = proof.match(/^\s*apply \(rule disjI[12]\)/m)
+    if (!statement.includes('(let ') || !guidedDisjunction) continue
+    const unfold = proof.indexOf('unfolding Let_def')
+    if (unfold >= 0 && unfold < guidedDisjunction.index) checked.push(id)
+    else missing.push(id)
+  }
+  if (requireGuidedLet && checked.length === 0) missing.push('no-guided-let-disjunction')
+  return { checked, missing, ok: missing.length === 0 }
+}
+
 export function additiveCoverageGate(totals) {
   if (!Number.isSafeInteger(totals?.additions) || totals.additions <= 0)
     return { ok: false, reason: 'zero or invalid additive candidate count' }
@@ -244,6 +263,14 @@ export function runParserSurvey({ upstreamRoot, additionsPath, fixture, outputDi
     if (!oracleGuards.ok) {
       results.push({ id: theoryName, file, status: 'oracle-guard-missing', additions, expected,
         sourceCount, sources, statementCount: statements, oracleGuards, rejects, programs, unmapped })
+      continue
+    }
+    const guidedLetAudit = auditGuidedLetUnfolding(thy, {
+      requireGuidedLet: cohort === 'partial' && file === 'tests/elab/simpUnusedArgs.lean'
+    })
+    if (!guidedLetAudit.ok) {
+      results.push({ id: theoryName, file, status: 'guided-let-unfold-missing', additions, expected,
+        sourceCount, sources, statementCount: statements, guidedLetAudit, rejects, programs, unmapped })
       continue
     }
     writeFileSync(resolve(out, `${theoryName}.thy`), thy.replace(/^theory Replay /, `theory ${theoryName} `))
