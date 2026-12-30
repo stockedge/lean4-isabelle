@@ -6305,7 +6305,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           "  by (auto intro: nth_equalityI simp: hd_map last_map map_tl hd_rev last_rev hd_conv_nth last_conv_nth nth_tl nth_butlast nth_append list_update_append split: if_splits; (linarith | presburger)?)"
         else if prop.contains "(lists A" && prop.contains "else undefined" &&
             (prop.contains "(map " || prop.contains "(foldr ") then
-          "  by ((intro allI impI; (rule ext)?; simp only: bridge_map_id bridge_filter_some bridge_fold_cons cong: if_cong; fail) | auto intro!: ext split: option.splits if_splits)"
+          "  by ((intro allI impI; (rule ext)?; simp only: bridge_map_id bridge_filter_some bridge_fold_cons cong: if_cong; fail) | auto intro!: ext)"
         else if prop.contains "else f z = undefined" && prop.contains "(lists " then
           -- Simplify set, append and map operations before searching over
           -- the quantified carrier assumptions of polymorphic list functions.
