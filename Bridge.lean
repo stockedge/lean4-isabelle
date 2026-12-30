@@ -3927,6 +3927,46 @@ next
 qed
 "#
 
+private def natModAddLaws : String := r#"lemma bridge_nat_mod_add_cancel:
+  "((c+a) mod m = (c+b) mod m) = (a=b)"
+  if "a < m" "b < m" for a b c m :: nat
+proof -
+  have mpos: "0 < int m" using that(1) by linarith
+  have forward: "(c+a) mod m = (c+b) mod m \<Longrightarrow> a=b"
+  proof -
+    assume eq: "(c+a) mod m = (c+b) mod m"
+    have eqi: "int (c+a) mod int m = int (c+b) mod int m"
+      using eq by (simp only: of_nat_mod eq)
+    have dvd: "int m dvd int a - int b"
+      using eqi by (simp add: mod_eq_dvd_iff algebra_simps)
+    have lower: "- int m < int a - int b" using that(2) by linarith
+    have upper: "int a - int b < int m" using that(1) by linarith
+    have small: "abs (int a - int b) < int m"
+      using lower upper by (simp add: abs_less_iff)
+    have zero: "int a - int b = 0"
+    proof (rule ccontr)
+      assume nz: "int a - int b \<noteq> 0"
+      have dvd_abs: "int m dvd abs (int a - int b)" using dvd by simp
+      have le': "abs (int m) \<le> abs (abs (int a - int b))"
+        using nz dvd_abs by (rule dvd_imp_le_int)
+      have le: "int m \<le> abs (int a - int b)" using le' mpos by simp
+      with small show False by linarith
+    qed
+    then show "a=b" by simp
+  qed
+  show ?thesis using forward by auto
+qed
+lemma bridge_nat_mod_add_zero:
+  "((a+b) mod m = a) = (b=0)"
+  if "a < m" "b < m" for a b m :: nat
+proof -
+  have mpos: "0 < m" using that(1) by arith
+  have eq: "((a+b) mod m = (a+0) mod m) = (b=0)"
+    using bridge_nat_mod_add_cancel[of b 0 a m] that mpos by simp
+  show ?thesis using eq that by simp
+qed
+"#
+
 def focusedArith? (prop : String) : Option String := do
   let parts := prop.splitOn "\\<longrightarrow>"
   let goal := parts.getLast!
@@ -4871,11 +4911,74 @@ def bitModOneOccurrences (prop : String) : Nat :=
 def hasBitParityRewrite (prop : String) : Bool :=
   (prop.contains " AND " || prop.contains " OR ") && bitModOneOccurrences prop >= 3
 
+partial def containsNatMod (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``HMod.hMod 6 then
+    let args := e.getAppArgs
+    if args[3]!.isAppOfArity ``instHMod 2 && args[3]!.appArg!.isConstOf ``Nat.instMod then
+      return true
+  match e with
+  | .app f a => return containsNatMod f || containsNatMod a
+  | .forallE _ t b _ | .lam _ t b _ => return containsNatMod t || containsNatMod b
+  | .letE _ t v b _ => return containsNatMod t || containsNatMod v || containsNatMod b
+  | .mdata _ b | .proj _ _ b => return containsNatMod b
+  | _ => return false
+
+partial def containsNatAdd (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``HAdd.hAdd 6 then
+    let args := e.getAppArgs
+    if args[3]!.isAppOfArity ``instHAdd 2 && args[3]!.appArg!.isConstOf ``instAddNat then
+      return true
+  match e with
+  | .app f a => return containsNatAdd f || containsNatAdd a
+  | .forallE _ t b _ | .lam _ t b _ => return containsNatAdd t || containsNatAdd b
+  | .letE _ t v b _ => return containsNatAdd t || containsNatAdd v || containsNatAdd b
+  | .mdata _ b | .proj _ _ b => return containsNatAdd b
+  | _ => return false
+
+partial def hasNatModAddEquivalence (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Eq 3 then
+    let args := e.getAppArgs
+    if args[1]!.isAppOfArity ``Eq 3 && args[2]!.isAppOfArity ``Eq 3 &&
+        containsNatMod e && containsNatAdd e then
+      return true
+  match e with
+  | .app f a => return hasNatModAddEquivalence f || hasNatModAddEquivalence a
+  | .forallE _ t b _ | .lam _ t b _ => return hasNatModAddEquivalence t || hasNatModAddEquivalence b
+  | .letE _ t v b _ => return hasNatModAddEquivalence t || hasNatModAddEquivalence v || hasNatModAddEquivalence b
+  | .mdata _ b | .proj _ _ b => return hasNatModAddEquivalence b
+  | _ => return false
+
+partial def containsBitVecType (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``BitVec 1 then return true
+  match e with
+  | .app f a => return containsBitVecType f || containsBitVecType a
+  | .forallE _ t b _ | .lam _ t b _ => return containsBitVecType t || containsBitVecType b
+  | .letE _ t v b _ => return containsBitVecType t || containsBitVecType v || containsBitVecType b
+  | .mdata _ b | .proj _ _ b => return containsBitVecType b
+  | _ => return false
+
+partial def hasBoolEqConclusion (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Eq 3 && e.getAppArgs[0]!.isConstOf ``Bool then return true
+  match e with
+  | .forallE _ _ body _ => return hasBoolEqConclusion body
+  | .letE _ _ _ body _ => return hasBoolEqConclusion body
+  | .mdata _ body | .proj _ _ body => return hasBoolEqConclusion body
+  | _ => return false
+
+def hasBitVecModAddEquivalence (e : Expr) (prop : String) : Bool :=
+  containsBitVecType e && hasBoolEqConclusion e && prop.contains " mod " && prop.contains " + " &&
+    prop.contains ") = (" && prop.contains "::nat"
+
 partial def hasNonNumeralNatDiv (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``HDiv.hDiv 6 then
     let args := e.getAppArgs
-    if args[3]!.isAppOfArity ``instHDiv 2 && args[3]!.appArg!.isConstOf ``Nat.instDiv &&
+    if args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat && args[2]!.isConstOf ``Nat &&
         !numeralLiteral args[4]! then
       return true
   match e with
@@ -5052,13 +5155,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "::comm_ring_1" && !prop.contains "\\<longrightarrow>" &&
             !prop.contains "of_nat " && !prop.contains "of_int " then
           "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
-        else if (prop.contains " AND " || prop.contains " OR ") && prop.contains " div (2 ^ " &&
+        else if info.type.isForall && (prop.contains " AND " || prop.contains " OR ") &&
+            prop.contains " div (2 ^ " &&
             !hasBitParityRewrite prop then
           "  by (intro allI impI; simp add: bridge_bit_and_div_power2 bridge_bit_or_div_power2)"
-        else if prop.contains "::nat" && (prop.contains " OR " || prop.contains " XOR ") &&
+        else if info.type.isForall && prop.contains "::nat" &&
+            (prop.contains " OR " || prop.contains " XOR ") &&
             !hasBitParityRewrite prop then
           "  by ((intro allI impI; simp only: int_int_eq; ((rule conjI; (rule bit_eqI; simp add: bit_simps)) | (rule bit_eqI; simp add: bit_simps)); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
-        else if prop.contains "::nat" && prop.contains " AND " &&
+        else if info.type.isForall && prop.contains "::nat" && prop.contains " AND " &&
             prop.contains " div " && prop.contains " mod " &&
             !hasBitParityRewrite prop then
           "  by ((intro allI impI; bridge_nat_mask; (simp add: ac_simps | presburger); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
@@ -5197,11 +5302,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; blast; fail) | (" ++ standard ++ "))"
           else if bitModOneOccurrences prop >= 3 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
-          else if hasBitModOne prop && prop.contains "2 ^" && hasNonNumeralNatDiv info.type then
+          else if hasBitModOne prop && (prop.contains "2 ^" || prop.contains "(2::nat) ^") &&
+              hasNonNumeralNatDiv info.type then
             if prop.contains "2 *" then
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (" ++ standard ++ "))"
             else
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
+          else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
+            "  by (((rule allI | rule impI)+; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_zero ac_simps; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
@@ -5413,6 +5521,8 @@ lemma bridge_lexD:
       out.contains "bridge_bit_last_iff" || out.contains "bridge_bit_reverse_index" ||
       out.contains "bridge_bit_and_at" || out.contains "bridge_bit_or_at" then
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
+  if out.contains "bridge_nat_mod_add_cancel" then
+    out := out.replace "lemma l0:" (natModAddLaws ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
     -- domain-based solver this also works in rings with zero divisors.

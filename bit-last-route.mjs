@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
+import {delimiter, resolve} from 'node:path'
+
+const directory = resolve('build/bit-last-route')
+const driver = resolve('build/driver')
+mkdirSync(driver, {recursive: true})
+const modulePath = resolve(driver, 'Bridge.olean')
+const launcher = resolve(driver, 'Launch.lean')
+const compile = spawnSync('lean', ['-o', modulePath, 'Bridge.lean'], {stdio: 'inherit'})
+if (compile.error) throw compile.error
+assert.equal(compile.status, 0, 'Bridge.lean must compile')
+writeFileSync(launcher, 'import Bridge\n')
+const env = {...process.env, LEAN_PATH: [driver, process.env.LEAN_PATH].filter(Boolean).join(delimiter)}
+function renderFixture(file, dir, session) {
+  mkdirSync(dir, {recursive: true})
+  const theoryPath = resolve(dir, 'Replay.thy')
+  const render = spawnSync('lean', ['--run', launcher, '--survey', file, theoryPath], {
+    env, encoding: 'utf8', maxBuffer: 4_000_000
+  })
+  if (render.error) throw render.error
+  assert.equal(render.status, 0, render.stderr || `Bridge fixture must render: ${file}`)
+  const theory = readFileSync(theoryPath, 'utf8')
+  writeFileSync(resolve(dir, 'ROOT'), `session ${session} = HOL + theories Replay\n`)
+  return theory
+}
+
+const bitTheory = renderFixture('BitLastRouteFixture.lean', directory, 'BitLastRoute')
+assert.match(bitTheory, /lemma l0:[\s\S]*?simp only: bridge_bit_last_iff/,
+  'a variable Nat dividend must still select bridge_bit_last_iff')
+assert.doesNotMatch(bitTheory, /bridge_nat_mod_add_cancel/,
+  'the modular-add route must not shadow the bit-last route')
+
+const modTheory = renderFixture('ModularCancellationFixture.lean', resolve('build/modular-cancel'), 'ModularCancel')
+for (const lemma of ['l2', 'l3', 'l4', 'l5']) {
+  const block = modTheory.match(new RegExp(`^lemma ${lemma}:[\\s\\S]*?(?=^ML |^end$)`, 'm'))?.[0]
+  assert.ok(block, `missing generated modular lemma ${lemma}`)
+  assert.match(block, /bridge_nat_mod_add_cancel/,
+    `modular cancellation route must handle ${lemma}`)
+}
+for (const lemma of ['l0', 'l1']) {
+  const block = modTheory.match(new RegExp(`^lemma ${lemma}:[\\s\\S]*?(?=^ML |^end$)`, 'm'))?.[0]
+  assert.ok(block, `missing ground bitwise lemma ${lemma}`)
+  assert.doesNotMatch(block, /bridge_nat_mask|bridge_bit_and_div_power2|bridge_bit_or_div_power2|bit_eqI/,
+    `ground bitwise lemma ${lemma} must keep its ordinary proof path`)
+}
