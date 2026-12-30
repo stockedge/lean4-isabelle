@@ -145,7 +145,7 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "complete_lattice"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Sup"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Inf"
-#assert_abstract_lattice_emits propositionIndexedISupRegression "\\<exists>"
+#assert_abstract_lattice_emits propositionIndexedISupRegression "x0 \\<and> x1 ()"
 #assert_abstract_lattice_emits propositionIndexedISupRegression "()"
 #assert_abstract_lattice_emits propositionEmptyFunctionRegression "if x0 then UNIV else {}"
 #assert_abstract_lattice_emits abstractPiOrderRegression "\\<le>"

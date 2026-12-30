@@ -4684,12 +4684,16 @@ qed
 
 private def completeLatticeHeytingBoundLemma : String := r#"lemma bridge_himp_top:
   fixes a b :: "'a::complete_lattice"
-  assumes distribution: "\<forall>a. \<forall>S. inf a (Sup S) = Sup (image (inf a) S)"
+  assumes distribution: "\<forall>a::'a::complete_lattice. \<forall>S::'a::complete_lattice set. inf a (Sup S) = Sup (image (inf a) S)"
     and top_le: "top \<le> Sup {x. inf a x \<le> b}"
   shows "a \<le> b"
 proof -
   let ?S = "{x::'a. inf a x \<le> b}"
-  have sup_top: "Sup ?S = top" using top_le by (rule order.antisym) simp
+  have sup_top: "Sup ?S = top"
+  proof (rule order.antisym)
+    show "top \<le> Sup ?S" using top_le .
+    show "Sup ?S \<le> top" by simp
+  qed
   have dist: "inf a (Sup ?S) = Sup (image (inf a) ?S)"
     using distribution by blast
   have "a \<le> inf a (Sup ?S)" by (simp add: sup_top)
