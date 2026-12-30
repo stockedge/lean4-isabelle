@@ -11,6 +11,7 @@ const rejectedStatuses = new Set([
   'count-mismatch', 'no-theorems', 'resource-error', 'negative-suite',
   'unexpected-acceptance', 'expected-hol-rejection', 'batch-unconfirmed'
 ])
+const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical)
@@ -31,6 +32,13 @@ function theoryBlocks(text) {
   const blocks = text.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
   const header = blocks.shift() ?? ''
   return { header, blocks }
+}
+
+function hasOracleGuard(block, id) {
+  const ranges = Array.from(block.matchAll(/^lemma (range_\d+_\d+):/gm), match => match[1])
+  const names = [id, ...ranges].join(' ')
+  const audit = `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${names}}) then () else error "oracle dependency: ${id}"\\<close>`
+  return block.trimEnd().endsWith('\n' + audit)
 }
 
 function validateCheckedRecord(record, expected, shardDir) {
@@ -70,18 +78,25 @@ function validateCheckedRecord(record, expected, shardDir) {
     const segment = blocks.slice(all.length, all.length + ids.length)
     const prefix = header.replace(`theory ${record.theory} `, `theory ${part.name} `)
     if (text !== prefix + segment.join('') + 'end\n') return fail(`${part.name} content differs from original theory`)
-    if (part.status === 'batch-checked') verified.push(...part.map)
+    if (part.status === 'batch-checked') {
+      for (const [i, id] of ids.entries()) if (!hasOracleGuard(segment[i], id))
+        return fail(`${part.name} ${id} is missing its oracle guard`)
+      verified.push(...part.map)
+    }
     else if (part.status !== 'batch-unconfirmed') return fail(`unknown part status ${part.status}`)
     all.push(...part.map)
   }
   if (all.length !== blocks.length) return fail('parts do not cover original theory')
   if (JSON.stringify(record.mapping) !== JSON.stringify(verified)) return fail('checked mapping differs from checked parts')
-  if ((record.status === 'batch-checked') !== (verified.length === all.length && record.rejected.length === 0))
+  if (!Array.isArray(record.rejected)) return fail('missing rejected declarations')
+  if (record.status === 'batch-checked' && (verified.length !== all.length || record.rejected.length !== 0))
     return fail('record status differs from part verification')
+  if (record.status === 'partial-checked' && verified.length === 0)
+    return fail('partial result has no checked part')
   return { ok: true, verified: verified.length, unconfirmed: all.length - verified.length }
 }
 
-function loadRun(root, expectedInventory, shardCount) {
+function loadRun(root, expectedInventory, shardCount, { allowTestInventory = false } = {}) {
   const issues = []
   const shardDirs = new Map()
   let inventory
@@ -99,6 +114,8 @@ function loadRun(root, expectedInventory, shardCount) {
   if (inventory === undefined) issues.push('no readable inventory')
   else if (expectedInventory !== undefined && JSON.stringify(canonical(inventory)) !== JSON.stringify(canonical(expectedInventory)))
     issues.push('inventory differs from the other run')
+  if (inventory && !allowTestInventory && inventory.summary?.commit !== pinnedCommit)
+    issues.push(`inventory commit is not pinned upstream commit ${pinnedCommit}`)
 
   const records = new Map()
   const expected = (inventory?.rows ?? []).filter(row => row.candidates?.length)
@@ -173,11 +190,11 @@ function loadRun(root, expectedInventory, shardCount) {
     [...Array(shardCount).keys()].every(shard => shardDirs.has(shard) &&
       existsSync(join(shardDirs.get(shard), 'survey', 'summary.json')) &&
       existsSync(join(shardDirs.get(shard), 'survey', 'results.jsonl')))
-  if (completeArtifacts && inventory.summary?.commit === '6be762c4573d467cf3159beda61a8e74cc269a36') {
+  if (completeArtifacts && inventory.summary?.commit === pinnedCommit && !allowTestInventory) {
     const scratch = mkdtempSync(join(tmpdir(), 'survey-report-'))
     try {
       const reportPath = resolve(fileURLToPath(new URL('./report.mjs', import.meta.url)))
-      const checked = spawnSync(process.execPath, [reportPath, root], { cwd: scratch, encoding: 'utf8' })
+      const checked = spawnSync(process.execPath, [reportPath, root, '--require-oracles'], { cwd: scratch, encoding: 'utf8' })
       reportVerified = checked.status === 0
       if (!reportVerified) issues.push(`report.mjs validation failed: ${(checked.stderr || checked.stdout || `exit ${checked.status}`).trim().slice(-1000)}`)
     } finally { rmSync(scratch, { recursive: true, force: true }) }
@@ -185,10 +202,10 @@ function loadRun(root, expectedInventory, shardCount) {
   return { root, inventory, expected: expectedByFile, outcomes, issues, reportVerified }
 }
 
-export function compareSurveyRuns(leftRoot, rightRoot, { shards = 4 } = {}) {
-  if (![4, 8].includes(shards)) throw new Error('shards must be 4 or 8')
-  const left = loadRun(resolve(leftRoot), undefined, shards)
-  const right = loadRun(resolve(rightRoot), left.inventory, shards)
+export function compareSurveyRuns(leftRoot, rightRoot, { shards, leftShards = shards ?? 4, rightShards = shards ?? 4, allowTestInventory = false } = {}) {
+  if (![4, 8].includes(leftShards) || ![4, 8].includes(rightShards)) throw new Error('leftShards and rightShards must be 4 or 8')
+  const left = loadRun(resolve(leftRoot), undefined, leftShards, { allowTestInventory })
+  const right = loadRun(resolve(rightRoot), left.inventory, rightShards, { allowTestInventory })
   const files = [...new Set([...left.expected.keys(), ...right.expected.keys()])].sort()
   const comparisons = files.map(file => {
     const a = left.outcomes.get(file) ?? { state: 'missing', status: null, verified: 0, unconfirmed: 0 }
@@ -205,15 +222,20 @@ export function compareSurveyRuns(leftRoot, rightRoot, { shards = 4 } = {}) {
     }
     return { root: run.root, reportVerified: run.reportVerified, counts, verifiedDeclarations: verified, unconfirmedDeclarations: unconfirmed, issues: run.issues }
   }
-  return { shards, left: summarize(left), right: summarize(right), changes: comparisons.filter(item => item.changed), files: comparisons }
+  return { leftShards, rightShards, left: summarize(left), right: summarize(right), changes: comparisons.filter(item => item.changed), files: comparisons }
 }
 
 function main(args) {
-  if (args.length < 2 || args.length > 3) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8]')
-  const option = args[2]
-  const shards = option === undefined ? 4 : Number(option.replace(/^--shards=/, ''))
-  if (option !== undefined && !/^--shards=(4|8)$/.test(option)) throw new Error('shard option must be --shards=4 or --shards=8')
-  const result = compareSurveyRuns(args[0], args[1], { shards })
+  if (args.length < 2) throw new Error('usage: node compare-surveys.mjs <run-a-dir> <run-b-dir> [--shards=4|8 | --left-shards=4|8 --right-shards=4|8]')
+  const options = {}
+  for (const option of args.slice(2)) {
+    const match = option.match(/^--(left-)?(right-)?shards=(4|8)$/)
+    if (!match || (match[1] && match[2])) throw new Error(`invalid option: ${option}`)
+    if (!match[1] && !match[2]) options.shards = Number(match[3])
+    else if (match[1]) options.leftShards = Number(match[3])
+    else options.rightShards = Number(match[3])
+  }
+  const result = compareSurveyRuns(args[0], args[1], options)
   process.stdout.write(JSON.stringify(result, null, 2) + '\n')
   if (result.left.issues.length || result.right.issues.length) process.exitCode = 2
 }

@@ -12,20 +12,22 @@ const rows = [
   { file: 'd.lean', candidates: [[2, 'theorem']] }
 ]
 const inventory = { summary: { commit: 'synthetic' }, rows }
+const oracleGuard = id => `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
 
-function setupRun(root, { missing = [], badTheory = false, malformed = false, summaries = true, inventoryOverride = inventory } = {}) {
-  for (let shard = 0; shard < 4; shard++) {
+function setupRun(root, { missing = [], badTheory = false, malformed = false, summaries = true, inventoryOverride = inventory, shards = 4 } = {}) {
+  const candidates = rows.filter(row => row.candidates.length)
+  for (let shard = 0; shard < shards; shard++) {
     const dir = join(root, `survey-${shard}`)
     mkdirSync(join(dir, 'survey'), { recursive: true })
     writeFileSync(join(dir, 'inventory.json'), JSON.stringify(inventoryOverride))
-    const resultFile = rows[shard]
-    const candidate = resultFile.candidates.length > 0
+    const assigned = candidates.filter((_, index) => index % shards === shard)
     const records = []
-    if (candidate && !missing.includes(resultFile.file)) {
+    for (const [index, resultFile] of assigned.entries()) {
+      if (missing.includes(resultFile.file)) continue
       const isBad = badTheory && resultFile.file === 'a.lean'
-      const body = `theory Survey${shard} imports Main\n\nlemma l0: True by simp\nend\n`
-      const theoryName = `Survey${shard}`
-      writeFileSync(join(dir, 'survey', `${theoryName}.thy`), isBad ? body.replace('True by simp', 'False by simp') : body)
+      const body = `theory Survey${candidates.indexOf(resultFile)} imports Main\n\nlemma l0: True by simp\n${oracleGuard('l0')}\nend\n`
+      const theoryName = `Survey${candidates.indexOf(resultFile)}`
+      writeFileSync(join(dir, 'survey', `${theoryName}.thy`), body)
       records.push({
         file: resultFile.file,
         status: 'batch-checked',
@@ -57,7 +59,7 @@ test('verified artifacts and missing results stay distinct', t => {
   mkdirSync(left); mkdirSync(right)
   setupRun(left)
   setupRun(right, { missing: ['a.lean', 'summary-1', 'summary-2', 'summary-3'] })
-  const result = compareSurveyRuns(left, right)
+  const result = compareSurveyRuns(left, right, { allowTestInventory: true })
   assert.equal(result.left.counts['artifact-verified'], 4)
   assert.equal(result.left.verifiedDeclarations, 4)
   assert.equal(result.right.counts.missing, 1)
@@ -72,7 +74,7 @@ test('a checked result with altered theory text is an error, not coverage', t =>
   mkdirSync(left); mkdirSync(right)
   setupRun(left)
   setupRun(right, { badTheory: true })
-  const result = compareSurveyRuns(left, right)
+  const result = compareSurveyRuns(left, right, { allowTestInventory: true })
   assert.equal(result.right.counts.error, 1)
   assert.equal(result.right.verifiedDeclarations, 3)
   assert.match(result.right.issues.find(issue => issue.includes('a.lean')), /checked mapping differs/)
@@ -85,7 +87,7 @@ test('malformed lines and mismatched inventory are reported', t => {
   mkdirSync(left); mkdirSync(right)
   setupRun(left)
   setupRun(right, { malformed: true, inventoryOverride: { ...inventory, summary: { commit: 'other' } } })
-  const result = compareSurveyRuns(left, right)
+  const result = compareSurveyRuns(left, right, { allowTestInventory: true })
   assert.ok(result.right.issues.some(issue => issue.includes('inventory differs')))
   assert.ok(result.right.issues.some(issue => issue.includes('invalid JSON')))
 })
@@ -99,8 +101,8 @@ test('partial theories separate verified and unconfirmed mappings', t => {
   const shard = join(left, 'survey-0', 'survey')
   const original = readFileSync(join(shard, 'Survey0.thy'), 'utf8')
   const header = original.slice(0, original.indexOf('lemma l0:'))
-  const block0 = 'lemma l0: True by simp\n\n'
-  const block1 = 'lemma l1: True by simp\n'
+  const block0 = `lemma l0: True by simp\n${oracleGuard('l0')}\n\n`
+  const block1 = `lemma l1: True by simp\n${oracleGuard('l1')}\n`
   const twice = header + block0 + block1 + 'end\n'
   writeFileSync(join(shard, 'Survey0.thy'), twice)
   writeFileSync(join(shard, 'Survey0P0.thy'), header.replace('Survey0 ', 'Survey0P0 ') + block0 + 'end\n')
@@ -116,8 +118,51 @@ test('partial theories separate verified and unconfirmed mappings', t => {
   }
   writeFileSync(join(shard, 'results.jsonl'), JSON.stringify(record) + '\n')
   writeFileSync(join(shard, 'summary.json'), JSON.stringify({ 'partial-checked': 1 }))
-  const result = compareSurveyRuns(left, left)
+  const result = compareSurveyRuns(left, left, { allowTestInventory: true })
   assert.equal(result.left.counts.mixed, 1)
   assert.equal(result.left.verifiedDeclarations, 4)
   assert.equal(result.left.unconfirmedDeclarations, 1)
+  const unguarded = block0.replace(oracleGuard('l0') + '\n', '')
+  writeFileSync(join(shard, 'Survey0.thy'), header + unguarded + block1 + 'end\n')
+  writeFileSync(join(shard, 'Survey0P0.thy'), header.replace('Survey0 ', 'Survey0P0 ') + unguarded + 'end\n')
+  const invalid = compareSurveyRuns(left, left, { allowTestInventory: true })
+  assert.equal(invalid.left.counts.error, 1)
+  assert.match(invalid.left.issues.find(issue => issue.includes('a.lean')), /missing its oracle guard/)
+})
+
+test('checked theorem without its oracle guard is an error', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const left = join(dir, 'left')
+  mkdirSync(left)
+  setupRun(left)
+  const path = join(left, 'survey-0', 'survey', 'Survey0.thy')
+  writeFileSync(path, 'theory Survey0 imports Main\n\nlemma l0: True by simp\nend\n')
+  const result = compareSurveyRuns(left, left, { allowTestInventory: true })
+  assert.equal(result.left.counts.error, 1)
+  assert.match(result.left.issues.find(issue => issue.includes('a.lean')), /missing its oracle guard/)
+})
+
+test('four shard and eight shard runs compare with identical inventories', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const left = join(dir, 'left'), right = join(dir, 'right')
+  mkdirSync(left); mkdirSync(right)
+  setupRun(left, { shards: 4 })
+  setupRun(right, { shards: 8 })
+  const result = compareSurveyRuns(left, right, { leftShards: 4, rightShards: 8, allowTestInventory: true })
+  assert.equal(result.leftShards, 4)
+  assert.equal(result.rightShards, 8)
+  assert.equal(result.left.verifiedDeclarations, 4)
+  assert.equal(result.right.verifiedDeclarations, 4)
+})
+
+test('production comparisons require the pinned inventory', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'compare-surveys-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const run = join(dir, 'run')
+  mkdirSync(run)
+  setupRun(run)
+  const result = compareSurveyRuns(run, run)
+  assert.ok(result.left.issues.some(issue => issue.includes('inventory commit is not pinned upstream commit')))
 })
