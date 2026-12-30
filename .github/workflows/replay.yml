@@ -24,6 +24,34 @@ jobs:
           echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
           tar -xzf isabelle.tar.gz
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Replay compositional contradiction proofs
+        run: |
+          mkdir -p build/source-steps
+          lean --run Bridge.lean --survey SourceProofStepsFixture.lean build/source-steps/Replay.thy > build/source-steps/bridge.log
+          node <<'JS'
+          const fs = require('fs'), a = require('assert/strict')
+          const log = fs.readFileSync('build/source-steps/bridge.log', 'utf8')
+          const theory = fs.readFileSync('build/source-steps/Replay.thy', 'utf8')
+          const lines = log.split(/\r?\n/).filter(line => /^l\d+ proofsteps_/.test(line))
+          a.equal(lines.length, 4)
+          const blocks = theory.split(/(?=^lemma l\d+:)/m)
+          const blockFor = line => {
+            const id = line.split(' ')[0]
+            return blocks.find(block => block.startsWith(`lemma ${id}:`))
+          }
+          for (const name of ['proofsteps_ccontr_assumption', 'proofsteps_ccontr_apply', 'proofsteps_ccontr_parametric']) {
+            const line = lines.find(value => value.includes(` ${name} `))
+            a.ok(line && line.endsWith(' true'), `source proof was not guided: ${name}`)
+            a.match(blockFor(line), /apply \(rule ccontr\)/)
+          }
+          for (const name of ['proofsteps_ccontr_apply', 'proofsteps_ccontr_parametric'])
+            a.match(blockFor(lines.find(value => value.includes(` ${name} `))), /apply \(rule notE\)/)
+          const ordinary = lines.find(value => value.includes(' proofsteps_true_intro '))
+          a.ok(ordinary && ordinary.endsWith(' true'))
+          a.doesNotMatch(blockFor(ordinary), /rule ccontr/)
+          JS
+          echo 'session SourceProofSteps = HOL + theories Replay' > build/source-steps/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/source-steps
       - name: Check translation and replay
         run: |
           lean --version
@@ -350,6 +378,8 @@ jobs:
             build/tchecks/Replay.thy
             build/survey/Survey2165*.thy
             build/typecases/Replay.thy
+            build/source-steps/Replay.thy
+            build/source-steps/bridge.log
             build/survey/Survey2046*.thy
             build/survey/Survey1933*.thy
             build/survey/Survey559*.thy
