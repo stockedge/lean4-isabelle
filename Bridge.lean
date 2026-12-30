@@ -1,5 +1,6 @@
 import Lean.Elab.Frontend
 import Lean.Util.CollectAxioms
+import Lean.Meta.Reduce
 import Std.WP
 import Lean.AutoDecl
 open Lean
