@@ -3786,8 +3786,12 @@ proof -
   have qbound: "x div 2^k < 2" using that by (simp add: div_less_iff_less_mult)
   have threshold: "2^k \<le> x \<longleftrightarrow> 1 \<le> x div 2^k"
     using qpos by (simp add: less_eq_div_iff_mult_less_eq)
-  show ?thesis using qbound threshold
-    by (simp add: bit_iff_odd odd_iff_mod_2_eq_one; presburger)
+  have q01: "x div 2^k = 0 \<or> x div 2^k = 1" using qbound by presburger
+  have high: "1 \<le> x div 2^k \<longleftrightarrow> (x div 2^k) mod 2 = 1"
+    using q01 by (cases q01; simp)
+  have bit: "bit x k \<longleftrightarrow> (x div 2^k) mod 2 = 1"
+    by (simp add: bit_iff_odd odd_iff_mod_2_eq_one)
+  show ?thesis using threshold high bit by blast
 qed
 lemma bridge_pow_bit_top:
   "2^(w - Suc 0) \<le> x \<longleftrightarrow> bit x (w - Suc 0)" if "x < 2^w" for x w :: nat
