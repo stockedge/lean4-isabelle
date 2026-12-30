@@ -1,0 +1,88 @@
+name: String position lookup replay
+on:
+  push:
+    branches: [verify-string-pos-get]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  string-pos-get:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned Lean and Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            doc/examples
+      - name: Check Lean UTF-8 mapping and replay official fixture
+        env:
+          LEAN_BIN: ${{ runner.temp }}/lean-4.37.1-linux/bin/lean
+          PRECOMPILE_BRIDGE: '1'
+        run: |
+          node audit.mjs upstream
+          node survey.mjs upstream /12457.lean
+          LEAN_PATH=build/driver lean StringPosGetTest.lean
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          const rows = readFileSync('build/survey/results.jsonl', 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+          assert.equal(rows.length, 1)
+          assert.equal(rows[0].file, 'tests/elab/12457.lean')
+          assert.equal(rows[0].status, 'batch-checked')
+          assert.equal(rows[0].sources.length, 1)
+          assert.deepEqual(rows[0].missing, [])
+          const theory = readFileSync('build/survey/Survey123.thy', 'utf8')
+          assert.match(theory, /lemma l0:[\s\S]*?bridge_string_pos_get \(\[97,98,99\]::nat list\) \(1::nat\)/)
+          assert.match(theory, /= \(98::nat\)/)
+          JS
+          mkdir -p build/string-pos-get
+          printf '1,2,3,4' > build/string-pos-get/lines
+          LEAN_PATH=build/driver lean --run build/driver/Launch.lean --survey StringPosGetReplay.lean build/string-pos-get/Replay.thy build/string-pos-get/lines > build/string-pos-get/bridge.log
+          printf 'session StringPosGet = HOL +\n  theories Replay\n' > build/string-pos-get/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/string-pos-get
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          const theory = readFileSync('build/string-pos-get/Replay.thy', 'utf8')
+          for (const fragment of [
+            'bridge_string_pos_get ([97,98,99]::nat list) (1::nat)',
+            'bridge_string_pos_get ([97,233,119070,122]::nat list) (1::nat)',
+            'bridge_string_pos_get ([97,233,119070,122]::nat list) (3::nat)',
+            'bridge_string_pos_get ([97,233,119070,122]::nat list) (7::nat)'
+          ]) assert.ok(theory.includes(fragment), `missing explicit HOL lookup: ${fragment}`)
+          assert.equal((theory.match(/^lemma l\d+:/gm) || []).length, 4)
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: string-pos-get-replay
+          path: |
+            build/survey/results.jsonl
+            build/survey/123-tests_elab_12457.lean.log
+            build/survey/Survey123.thy
+            build/string-pos-get/bridge.log
+            build/string-pos-get/Replay.thy
+          if-no-files-found: warn
+
