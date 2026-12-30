@@ -4677,6 +4677,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         if let some script := relProof then script
         else if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
           "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
+        else if prop.contains "(map the (filter " && prop.contains "(concat (map " then
+          "  by (intro allI impI; rule bridge_filter_map_concat; auto split: option.splits)"
+        else if prop.contains "(foldl " && prop.contains "(concat (map " && prop.contains " @ " then
+          "  by (intro allI impI; rule bridge_foldl_append_guard; auto simp: lists_eq_set)"
+        else if prop.contains "(concat (map " && (prop.splitOn "(concat (map ").length >= 2 then
+          "  by (intro allI impI; rule bridge_concat_map_congr_mem; auto)"
         else if prop.contains "bridge_rtc" then
           if prop.contains "\\<exists>" then "  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)"
           else "  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))"
@@ -5192,6 +5198,26 @@ lemma bridge_foldl_rev: "foldl (\<lambda>y x. f x @ y) z xs = concat (rev (map f
   by (induction xs arbitrary: z) auto
 lemmas bridge_folds = bridge_foldr_guard bridge_foldl_guard bridge_foldr_map bridge_foldr_filter
   bridge_foldl_map bridge_foldr_concat bridge_foldl_concat bridge_foldr_rev bridge_foldl_rev
+"#
+    out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "(concat (map " then
+    let equations := r#"lemma bridge_filter_map_concat:
+  assumes "\<And>x. x \<in> set xs \<Longrightarrow> x \<in> A"
+  shows "map the (filter (\<lambda>v. \<exists>y. v = Some y) (map f xs)) =
+    concat (map (\<lambda>x. if x \<in> A then if f x = None then [] else [the (f x)] else undefined) xs)"
+  using assms by (induction xs) (auto split: option.splits)
+lemma bridge_concat_map_congr_mem:
+  assumes "\<And>x. x \<in> set xs \<Longrightarrow> x \<in> A"
+    and "\<And>x. x \<in> A \<Longrightarrow> x \<in> set xs \<Longrightarrow> f x = g x"
+  shows "concat (map f xs) = concat (map g xs)"
+  using assms by (induction xs) auto
+lemma bridge_foldl_append_guard:
+  assumes "\<And>x. x \<in> set xs \<Longrightarrow> x \<in> A"
+    and "z \<in> lists B"
+    and "\<And>x. x \<in> A \<Longrightarrow> f x \<in> lists B"
+  shows "foldl (\<lambda>acc x. if acc \<in> lists B then if x \<in> A then acc @ f x else undefined else undefined) z xs =
+    z @ concat (map (\<lambda>x. if x \<in> A then f x else undefined) xs)"
+  using assms by (induction xs arbitrary: z) (auto simp: lists_eq_set)
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "simp only: bridge_map_id" then
