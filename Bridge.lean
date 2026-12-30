@@ -5540,8 +5540,7 @@ private def recoverySpan? (fileMap : FileMap) (stx : Syntax) : Option RecoverySo
   | some startPos, some stopPos =>
     let start := fileMap.toPosition startPos
     let stop := fileMap.toPosition stopPos
-    some { startLine := start.line, startColumn := start.column,
-      endLine := stop.line, endColumn := stop.column }
+    some { startLine := start.line, startColumn := start.column, endLine := stop.line, endColumn := stop.column }
   | _, _ => none
 
 private def sourcePositionLE (left right : Nat × Nat) : Bool :=
@@ -5586,7 +5585,7 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Arr
     match command.elabSnap.infoTreeSnap.get.infoTree? with
     | none => snapshots
     | some tree =>
-      let (decls, bodies) := tree.foldInfo (init := (#[] : Array RecoveryDeclaration, #[] : Array RecoveryBody)) fun context info rows =>
+      let (decls, bodies) := tree.foldInfo (init := ((#[] : Array RecoveryDeclaration), (#[] : Array RecoveryBody))) fun context info rows =>
         match info with
         | .ofCustomInfo custom =>
           if let some decl := custom.value.get? Elab.Term.DeclValueInfo then
