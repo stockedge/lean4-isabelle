@@ -29,6 +29,9 @@ def abstractCompleteCCPOIndex? (type dictionary : Expr) : Option Nat := do
   guard (abstractCompleteDictIndex? args[1]! == some i)
   return i
 
+private def pointwiseMarker (name : String) : Expr :=
+  mkFVar ⟨.str .anonymous name⟩
+
 def abstractCompleteOrderIndex? (type dictionary : Expr) : Option Nat := do
   guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
   let args := dictionary.getAppArgs
@@ -108,15 +111,14 @@ def productMk? (type left right : Expr) : Option Expr :=
     some (mkAppN (mkConst ``Prod.mk [u, v]) #[args[0]!, args[1]!, left, right])
   | none => none
 
-partial def lowerBinary (op : Binary) (levels : List Level)
-    (type dictionary left right : Expr) : Option Expr := do
+partial def lowerBinary (op : Binary) (type dictionary left right : Expr) : Option Expr := do
   let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
     return if op == .join then mkApp2 (mkConst ``Or) left right else mkApp2 (mkConst ``And) left right
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
     let x := mkBVar 0
     let pointwise := (mkApp (pointwise.liftLooseBVars 0 1) x).headBeta
-    let body ← lowerBinary op levels codomain pointwise
+    let body ← lowerBinary op codomain pointwise
       (mkApp (left.liftLooseBVars 0 1) x)
       (mkApp (right.liftLooseBVars 0 1) x)
     return .lam name domain body binderInfo
@@ -125,12 +127,12 @@ partial def lowerBinary (op : Binary) (levels : List Level)
     let leftB ← productSnd? type left
     let rightA ← productFst? type right
     let rightB ← productSnd? type right
-    let lowerA ← lowerBinary op levels α leftDictionary leftA rightA
-    let lowerB ← lowerBinary op levels β rightDictionary leftB rightB
+    let lowerA ← lowerBinary op α leftDictionary leftA rightA
+    let lowerB ← lowerBinary op β rightDictionary leftB rightB
     return ← productMk? type lowerA lowerB
   if (abstractCompletePairIndex? type dictionary).isSome then
-    let name := if op == .join then ``Lean.Order.join else ``Lean.Order.meet
-    return mkAppN (mkConst name levels) #[type, dictionary, left, right]
+    let name := if op == .join then "abstractCompleteJoin" else "abstractCompleteMeet"
+    return mkAppN (pointwiseMarker name) #[type, dictionary, left, right]
   none
 
 partial def lowerIndexed (op : Indexed) (type dictionary indexType fn : Expr) (indexLevel : Level) : Option Expr := do
@@ -170,6 +172,9 @@ partial def lowerExtreme (op : Extreme) (type dictionary : Expr) : Option Expr :
     let left ← lowerExtreme op α leftDictionary
     let right ← lowerExtreme op β rightDictionary
     return ← productMk? type left right
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    let name := if op == .top then "abstractCompleteTop" else "abstractCompleteBot"
+    return mkAppN (pointwiseMarker name) #[type, dictionary]
   none
 
 partial def lowerEmbedding (type dictionary proposition : Expr) : Option Expr := do
@@ -185,6 +190,8 @@ partial def lowerEmbedding (type dictionary proposition : Expr) : Option Expr :=
     let left ← lowerEmbedding α leftDictionary proposition
     let right ← lowerEmbedding β rightDictionary proposition
     return ← productMk? type left right
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    return mkAppN (pointwiseMarker "abstractCompleteOfProp") #[type, dictionary, proposition]
   none
 
 partial def lowerImplication (type dictionary left right : Expr) : Option Expr := do
@@ -206,6 +213,8 @@ partial def lowerImplication (type dictionary left right : Expr) : Option Expr :
     let lowerA ← lowerImplication α leftDictionary leftA rightA
     let lowerB ← lowerImplication β rightDictionary leftB rightB
     return ← productMk? type lowerA lowerB
+  if (abstractCompletePairIndex? type dictionary).isSome then
+    return mkAppN (pointwiseMarker "abstractCompleteHimp") #[type, dictionary, left, right]
   none
 
 partial def lowerBottom (type dictionary : Expr) : Option Expr := do
@@ -251,9 +260,9 @@ def lower? (expression : Expr) : Option Expr := do
         args[1]!.isConstOf ``Lean.Order.instCCPOUnit then
       return mkConst ``Unit.unit
   if fn.isConstOf ``Lean.Order.join && args.size >= 4 then
-    return applyTrailing (← lowerBinary .join fn.constLevels! args[0]! args[1]! args[2]! args[3]!) args 4
+    return applyTrailing (← lowerBinary .join args[0]! args[1]! args[2]! args[3]!) args 4
   if fn.isConstOf ``Lean.Order.meet && args.size >= 4 then
-    return applyTrailing (← lowerBinary .meet fn.constLevels! args[0]! args[1]! args[2]! args[3]!) args 4
+    return applyTrailing (← lowerBinary .meet args[0]! args[1]! args[2]! args[3]!) args 4
   if fn.isConstOf ``Lean.Order.iSup && args.size >= 4 then
     let .const _ levels := fn | none
     let some indexLevel := levels[1]? | none
@@ -292,7 +301,20 @@ private partial def reducePredTrans (fuel : Nat) (e : Expr) : MetaM Expr := do
   if isCompleteLatticeOperator e then return e
   let fuel := fuel - 1
   match e with
-  | .app f a => return mkApp (← reducePredTrans fuel f) (← reducePredTrans fuel a)
+  | .app .. =>
+    let f ← reducePredTrans fuel e.getAppFn
+    let mut args := e.getAppArgs
+    let finfo? ← try
+      some <$> Meta.getFunInfoNArgs f args.size
+    catch _ => pure none
+    if let some finfo := finfo? then
+      for i in [:args.size] do
+        if let some info := finfo.paramInfo[i]? then
+          if info.isExplicit then
+            args := args.set! i (← reducePredTrans fuel args[i]!)
+        else
+          args := args.set! i (← reducePredTrans fuel args[i]!)
+    return mkAppN f args
   | .lam .. => Meta.lambdaTelescope e fun xs body => do
     Meta.mkLambdaFVars xs (← reducePredTrans fuel body)
   | .forallE .. => Meta.forallTelescope e fun xs body => do
@@ -1508,6 +1530,30 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   | _ =>
     let args := e.getAppArgs
     let fn := e.getAppFn.constName?.getD .anonymous
+    if e.getAppFn == pointwiseMarker "abstractCompleteJoin" then
+      unless args.size == 4 do throw "invalid pointwise join marker"
+      return s!"(sup {← emit args[2]! ctx} {← emit args[3]! ctx})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteMeet" then
+      unless args.size == 4 do throw "invalid pointwise meet marker"
+      return s!"(inf {← emit args[2]! ctx} {← emit args[3]! ctx})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteTop" then
+      unless args.size == 2 do throw "invalid pointwise top marker"
+      return s!"(top::{← ty args[0]!})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteBot" then
+      unless args.size == 2 do throw "invalid pointwise bottom marker"
+      return s!"(bot::{← ty args[0]!})"
+    if e.getAppFn == pointwiseMarker "abstractCompleteOfProp" then
+      unless args.size == 3 do throw "invalid pointwise ofProp marker"
+      let kind ← ty args[0]!
+      return s!"(if {← emit args[2]! ctx} then (top::{kind}) else (bot::{kind}))"
+    if e.getAppFn == pointwiseMarker "abstractCompleteHimp" then
+      unless args.size == 4 do throw "invalid pointwise implication marker"
+      let kind ← ty args[0]!
+      let left ← emit args[2]! ctx
+      let right ← emit args[3]! ctx
+      let value := s!"latticeValue{ctx.length}"
+      return "(Sup {" ++ value ++ "::" ++ kind ++ ". inf " ++ left ++ " " ++ value ++
+        " \\<le> " ++ right ++ "})"
     if fn == ``Lean.Order.bot && args.size == 2 then
       if let some i := abstractCompleteCCPOIndex? args[0]! args[1]! then
         return s!"(bot::'a{i}::complete_lattice)"
@@ -4872,7 +4918,7 @@ next
   then show ?thesis using False by simp
 qed
 
-lemma bridge_Sup_bool_split:
+lemma bridge_Sup_bool_split [simp]:
   fixes p :: "'i \<Rightarrow> bool"
   shows "Sup (((\<lambda>i. (top::'a::complete_lattice)) ` {i. p i}) \<union>
       ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) =
@@ -5309,7 +5355,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
               prop.contains "then (top::" && prop.contains "else (bot::" then
             "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
               "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
-              "simp add: ac_simps; fail) | " ++
+              "(auto intro: Sup_upper Sup_least simp: ac_simps; fail)) | " ++
               "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
           else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
               prop.contains "Inf (range " then
@@ -5350,7 +5396,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             prop.contains "then (top::" && prop.contains "else (bot::" then
           "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
             "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
-            "simp add: ac_simps; fail) | " ++
+            "(auto intro: Sup_upper Sup_least simp: ac_simps; fail)) | " ++
             "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&

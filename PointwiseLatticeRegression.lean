@@ -108,6 +108,21 @@ theorem abstractCompleteLatticeRegression (x y : l) (Φ Ψ : Nat → l)
 theorem abstractPiOrderRegression (f g : Nat → l) (h : f ⊑ g) : f 0 ⊑ g 0 := by
   exact h 0
 
+theorem abstractPiMeetRegression (P Q : Nat → l) :
+    (P ⊓ Q) = (fun i => P i ⊓ Q i) := by
+  funext i
+  exact meet_apply P Q i
+
+theorem abstractPiJoinRegression (P Q : Nat → l) :
+    (P ⊔ Q) = (fun i => P i ⊔ Q i) := by
+  funext i
+  exact join_apply P Q i
+
+theorem abstractPiOfPropRegression (p : Prop) :
+    (⌜p⌝ : Nat → l) = (fun _ => (⌜p⌝ : l)) := by
+  funext i
+  exact CompleteLattice.ofProp_apply p i
+
 theorem abstractOfPropRegression (p q : Prop) (r : Nat → Prop) (x y : l) :
     (⌜True⌝ ⊓ x ⊔ (⨆ _ : Nat, ⊥) ⊔ ⌜False⌝ ⊓ y : l) = x ⊓ (⨅ _ : Nat, ⊤) ∧
       (⌜p⌝ ⊓ ⌜q⌝ ⊔ ⨆ i, ⌜r i⌝ : l) = ⌜(p ∧ q) ∨ ∃ i, r i⌝ := by
@@ -150,6 +165,9 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
 #assert_abstract_lattice_emits propositionIndexedISupRegression "()"
 #assert_abstract_lattice_emits propositionEmptyFunctionRegression "if x0 then UNIV else {}"
 #assert_abstract_lattice_emits abstractPiOrderRegression "\\<le>"
+#assert_abstract_lattice_emits abstractPiMeetRegression "inf"
+#assert_abstract_lattice_emits abstractPiJoinRegression "sup"
+#assert_abstract_lattice_emits abstractPiOfPropRegression "if"
 #assert_abstract_lattice_emits abstractOfPropRegression "if"
 #assert_abstract_lattice_emits abstractOfPropRegression "top::'a0::complete_lattice"
 #assert_abstract_lattice_emits abstractOfPropRegression "bot::'a0::complete_lattice"
