@@ -7,6 +7,8 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
+import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
+  surveyMapDeclarationName} from './survey-provenance.mjs'
 const root = process.argv[2]
 const {rows} = JSON.parse(readFileSync('build/inventory.json','utf8'))
 const candidates=rows.filter(r=>r.candidates.length)
@@ -32,7 +34,7 @@ writeFileSync(resultPath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
-  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
+  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
 }
 const shardCount=Number(process.env.SHARD_COUNT ?? 4)
 const shard=process.env.SHARD === undefined ? undefined : Number(process.env.SHARD)
@@ -68,11 +70,7 @@ for (const [i,r] of candidates.entries()){
   rmSync(output,{force:true})
   // Conservative naming pass. If a fixture cannot be elaborated in isolation
   // with these names, no theorem from it gets credit.
-  let n=0
-  const examples=new Set(r.candidates.filter(([,kind])=>kind==='example').map(([line])=>line))
-  writeFileSync(input,raw.split('\n').map((line,i)=>examples.has(i+1)
-    ? line.replace(/^([ \t]*)example\b/,(_,ws)=>ws+'noncomputable def SurveyExample'+(++n))
-    : line).join('\n'))
+  writeFileSync(input,rewriteSurveyExamples(raw,r.candidates))
   const manifest=base+'/lines'
   const lines=r.candidates.map(([line])=>line)
   writeFileSync(manifest,lines.join(','))
@@ -84,12 +82,27 @@ for (const [i,r] of candidates.entries()){
     env:useLake?process.env:leanEnv,timeout:process.platform==='win32'?300000:45000,
     maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
-  r.rejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
-  r.programs=log.split(/\r?\n/).filter(s=>s.startsWith("PROGRAM "))
-  r.sources=[...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(m=>[Number(m[1]),m[2]])
+  const rawRejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
+  const rawPrograms=log.split(/\r?\n/).filter(s=>s.startsWith("PROGRAM "))
+  const parsedSources=[...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(m=>({line:Number(m[1]),name:m[2]}))
+  const separated=separateGeneratedExtIff(parsedSources,raw)
+  const generatedNames=new Set(separated.generated.map(row=>row.name))
+  r.generated=separated.generated
+  r.sources=separated.sources.map(({line,name})=>[line,name])
+  const declarationName=line=>line.startsWith('REJECT ')?line.trim().split(/\s+/)[2]:line.slice('PROGRAM '.length).trim()
+  r.rejected=rawRejected.filter(line=>!generatedNames.has(declarationName(line)))
+  r.programs=rawPrograms.filter(line=>!generatedNames.has(declarationName(line)))
   r.unmapped=log.split(/\r?\n/).filter(s=>s.startsWith('UNMAPPED '))
-  const seen=new Set(r.sources.map(([line])=>line))
-  r.missing=lines.filter(line=>!seen.has(line))
+  const rawMap=log.split(/\r?\n/).filter(s=>/^l\d+ .* (true|false)$/.test(s))
+  const mapName=surveyMapDeclarationName
+  const sourceCounts=new Map()
+  for(const [line] of r.sources)sourceCounts.set(line,(sourceCounts.get(line)||0)+1)
+  const remaining=new Map(sourceCounts)
+  r.missing=lines.filter(line=>{
+    const count=remaining.get(line)||0
+    if(count){remaining.set(line,count-1);return false}
+    return true
+  })
   if(p.status!==0 || !existsSync(output)){
     const status=surveyFailureStatus({candidateCount:lines.length,programs:r.programs,missing:r.missing,
       sources:r.sources,log,error:p.error})
@@ -97,25 +110,34 @@ for (const [i,r] of candidates.entries()){
     continue
   }
   const thy=readFileSync(output,'utf8')
-  const statements=thy.match(/^lemma l\d+:/gm)||[]
-  const map=log.split(/\r?\n/).filter(s=>/^l\d+ .* (true|false)$/.test(s))
-  if(seen.size!==r.sources.length || r.missing.length ||
-     statements.length+r.rejected.length+r.programs.length!==r.sources.length || statements.length!==map.length){
-    report(r,'count-mismatch',{emitted:statements.length});continue
+  const rawStatements=thy.match(/^lemma l\d+:/gm)||[]
+  let separatedTheory
+  try { separatedTheory=removeGeneratedSurveyLemmas(thy,rawMap,generatedNames) }
+  catch(error){report(r,'count-mismatch',{emitted:rawStatements.length,detail:error.message});continue}
+  const sourceTheory=separatedTheory.theory
+  const statements=sourceTheory.match(/^lemma l\d+:/gm)||[]
+  const map=separatedTheory.mapLines
+  if(r.sources.length!==lines.length || r.missing.length ||
+     rawStatements.length+rawRejected.length+rawPrograms.length!==parsedSources.length || rawStatements.length!==rawMap.length ||
+     statements.length+r.rejected.length+r.programs.length!==r.sources.length || statements.length!==map.length ||
+     r.generated.some(row=>!rawRejected.concat(rawPrograms).some(line=>declarationName(line)===row.name) &&
+       !rawMap.some(line=>mapName(line)===row.name))){
+    report(r,'count-mismatch',{emitted:statements.length,generatedRemoved:separatedTheory.removed});continue
   }
   const name='Survey'+i
-  writeFileSync(base+'/'+name+'.thy',thy.replace(/^theory Replay /,'theory '+name+' '))
+  writeFileSync(base+'/'+name+'.thy',sourceTheory.replace(/^theory Replay /,'theory '+name+' '))
   // All generated declarations precede the lemmas. Each proof is independent.
   // Retain original lemma IDs across parts so the log maps back to Lean names.
-  const blocks=thy.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
+  const blocks=sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
   const header=blocks.shift()
-  if(blocks.length!==map.length || blocks.some((b,j)=>!b.startsWith('lemma l'+j+':') || !map[j].startsWith('l'+j+' ')))
+  if(blocks.length!==map.length || blocks.some((b,j)=>
+    b.match(/^lemma (l\d+):/)?.[1]!==map[j].match(/^(l\d+) /)?.[1]))
     throw Error('inconsistent theory mapping: '+r.file)
   const parts=[]
   // Separate large guarded-list suites into one theory per lemma. Isabelle
   // can still build twenty together, and successful siblings are rechecked
   // whenever any theory in their session fails.
-  const splitLists=map.length>30 && thy.includes('(lists ')
+  const splitLists=map.length>30 && sourceTheory.includes('(lists ')
   const limit=process.env.SCOPE==='division'?12:splitLists?1:48
   for(let start=0;start<map.length;start+=limit){
     const part=map.length<=limit?name:name+'P'+parts.length

@@ -113,7 +113,7 @@ function writeFailure(root, message) {
 
 function makeWorkspace(inventory, upstream) {
   const workspace = mkdtempSync(join(tmpdir(), 'focused-survey-'))
-  for (const name of ['survey.mjs', 'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs', 'Bridge.lean'])
+  for (const name of ['survey.mjs', 'survey-provenance.mjs', 'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs', 'Bridge.lean'])
     copyFileSync(join(here, name), join(workspace, name))
   mkdirSync(join(workspace, 'build'), { recursive: true })
   writeFileSync(join(workspace, 'build', 'inventory.json'), JSON.stringify(inventory))
