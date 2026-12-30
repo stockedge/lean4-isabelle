@@ -26,21 +26,25 @@ inductive Extreme where
 def isProp (type : Expr) : Bool := type.consumeMData == .sort .zero
 
 def piParts? (type dictionary : Expr) : Option (Name × Expr × Expr × BinderInfo × Expr) :=
-  match type.consumeMData with
+  let type := type.consumeMData
+  let dictionary := dictionary.consumeMData
+  match type with
   | .forallE name domain codomain binderInfo =>
     if dictionary.isAppOfArity ``Lean.Order.instCompleteLatticePi 3 then
       let args := dictionary.getAppArgs
-      if args[0]! == domain then some (name, domain, codomain, binderInfo, args[2]!) else none
+      if args[0]!.consumeMData == domain.consumeMData then some (name, domain, codomain, binderInfo, args[2]!) else none
     else none
   | _ => none
 
 def productParts? (type dictionary : Expr) : Option (Expr × Expr × Expr × Expr) :=
+  let type := type.consumeMData
+  let dictionary := dictionary.consumeMData
   if type.isAppOfArity ``Prod 2 && dictionary.isAppOfArity ``Lean.Order.instCompleteLatticeProd 4 then
     let argsType := type.getAppArgs
     let argsDict := dictionary.getAppArgs
     let α := argsType[0]!
     let β := argsType[1]!
-    if argsDict[0]! == α && argsDict[1]! == β then
+    if argsDict[0]!.consumeMData == α.consumeMData && argsDict[1]!.consumeMData == β.consumeMData then
       some (α, β, argsDict[2]!, argsDict[3]!)
     else none
   else none
@@ -72,6 +76,7 @@ def productMk? (type left right : Expr) : Option Expr :=
   | none => none
 
 partial def lowerBinary (op : Binary) (type dictionary left right : Expr) : Option Expr := do
+  let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
     return if op == .join then mkApp2 (mkConst ``Or) left right else mkApp2 (mkConst ``And) left right
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
@@ -92,6 +97,7 @@ partial def lowerBinary (op : Binary) (type dictionary left right : Expr) : Opti
   none
 
 partial def lowerIndexed (op : Indexed) (type dictionary indexType fn : Expr) (indexLevel : Level) : Option Expr := do
+  let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
     let body := mkApp (fn.liftLooseBVars 0 1) (mkBVar 0)
     if op == .inf then return .forallE `i indexType body .default
@@ -115,6 +121,7 @@ partial def lowerIndexed (op : Indexed) (type dictionary indexType fn : Expr) (i
   none
 
 partial def lowerExtreme (op : Extreme) (type dictionary : Expr) : Option Expr := do
+  let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
     return mkConst (if op == .top then ``True else ``False)
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
@@ -129,6 +136,7 @@ partial def lowerExtreme (op : Extreme) (type dictionary : Expr) : Option Expr :
   none
 
 partial def lowerEmbedding (type dictionary proposition : Expr) : Option Expr := do
+  let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
     return proposition
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
@@ -143,6 +151,7 @@ partial def lowerEmbedding (type dictionary proposition : Expr) : Option Expr :=
   none
 
 partial def lowerImplication (type dictionary left right : Expr) : Option Expr := do
+  let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instCompleteLatticeProp then
     return .forallE `h left (right.liftLooseBVars 0 1) .default
   if let some (name, domain, codomain, binderInfo, pointwise) := piParts? type dictionary then
@@ -163,10 +172,11 @@ partial def lowerImplication (type dictionary left right : Expr) : Option Expr :
   none
 
 partial def lowerBottom (type dictionary : Expr) : Option Expr := do
-  if dictionary.isAppOfArity ``Lean.Order.instCCPOOfCompleteLattice 2 && dictionary.getAppArgs[0]! == type then
+  let dictionary := dictionary.consumeMData
+  if dictionary.isAppOfArity ``Lean.Order.instCCPOOfCompleteLattice 2 && dictionary.getAppArgs[0]!.consumeMData == type.consumeMData then
     return ← lowerExtreme .bottom type dictionary.getAppArgs[1]!
   if let .forallE name domain codomain binderInfo := type.consumeMData then
-    if dictionary.isAppOfArity ``Lean.Order.instCCPOPi 3 && dictionary.getAppArgs[0]! == domain then
+    if dictionary.isAppOfArity ``Lean.Order.instCCPOPi 3 && dictionary.getAppArgs[0]!.consumeMData == domain.consumeMData then
       let pointwise := dictionary.getAppArgs[2]!
       let x := mkBVar 0
       let childDictionary := (mkApp (pointwise.liftLooseBVars 0 1) x).headBeta
@@ -264,12 +274,14 @@ def ringKind? (t : Expr) : Option (RingKind × Bool) := do
 namespace PointwiseLattice
 
 partial def lowerRelation? (type dictionary left right : Expr) (levels : List Level) : Option Expr := do
+  let type := type.consumeMData
+  let dictionary := dictionary.consumeMData
   if isProp type && dictionary.isConstOf ``Std.Internal.Order.instPartialOrderProp then
     return mkAppN (mkConst ``Lean.Order.PartialOrder.rel levels) #[type, dictionary, left, right]
   if let .forallE name domain codomain binderInfo := type.consumeMData then
     if dictionary.isAppOfArity ``Lean.Order.instOrderPi 3 then
       let args := dictionary.getAppArgs
-      if args[0]! == domain then
+      if args[0]!.consumeMData == domain.consumeMData then
         let index := mkBVar 0
         let pointwise := (args[2]!.liftLooseBVars 0 1).app index |>.headBeta
         let body ← lowerRelation? codomain pointwise
@@ -289,6 +301,7 @@ partial def lowerRelation? (type dictionary left right : Expr) (levels : List Le
   none
 
 def lowerRelationApp? (e : Expr) : Option Expr := do
+  let e := e.consumeMData
   unless e.isAppOfArity ``Lean.Order.PartialOrder.rel 4 do none
   let args := e.getAppArgs
   lowerRelation? args[0]! args[1]! args[2]! args[3]! e.appFn!.appFn!.appFn!.constLevels!
