@@ -4997,7 +4997,6 @@ proof -
     from step.IH[OF w(3)] show ?case using w bridge_rtc_end[OF step.prems] by (blast intro: bridge_rtc.step)
   qed
 qed
-
 "#
 
 private def completeLatticeRangeBoundLemma : String := r#"lemma bridge_complete_lattice_range_bound:
