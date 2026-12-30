@@ -374,6 +374,43 @@ private partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := 
   | .proj n i b => return .proj n i (← reducePredTransWhnf fuel b)
   | _ => return e
 
+def logicalImplicationKey : Name := `Bridge.logicalImplication
+
+-- Preserve the distinction between a proposition-valued Pi and a data-valued
+-- function type. `emit` is syntax-directed, so attach metadata after asking the
+-- kernel for the domain's type; metadata does not affect definitional equality.
+partial def markLogicalImplications (e : Expr) : MetaM Expr := do
+  match e with
+  | .forallE name domain body binderInfo =>
+    let domain ← markLogicalImplications domain
+    Meta.withLocalDecl name binderInfo domain fun x => do
+      let originalBody := body.instantiate1 x
+      let domainType ← Meta.whnf (← Meta.inferType domain)
+      let bodyType ← Meta.whnf (← Meta.inferType originalBody)
+      let isImplication := domainType == mkSort .zero && bodyType == mkSort .zero
+      let body ← markLogicalImplications originalBody
+      let result ← Meta.mkForallFVars #[x] body
+      if isImplication then
+        return mkMData (KVMap.empty.setBool logicalImplicationKey true) result
+      return result
+  | .lam name domain body binderInfo =>
+    let domain ← markLogicalImplications domain
+    Meta.withLocalDecl name binderInfo domain fun x => do
+      Meta.mkLambdaFVars #[x] (← markLogicalImplications (body.instantiate1 x))
+  | .app fn arg => return mkApp (← markLogicalImplications fn) (← markLogicalImplications arg)
+  | .letE name type value body nondep =>
+    let type ← markLogicalImplications type
+    let value ← markLogicalImplications value
+    Meta.withLetDecl name type value (nondep := nondep) fun x => do
+      let body ← markLogicalImplications (body.instantiate1 x)
+      Meta.mkLetFVars #[x] body (usedLetOnly := false) (generalizeNondepLet := false)
+  | .mdata data body =>
+    if data.getBool logicalImplicationKey then
+      markLogicalImplications body
+    else return .mdata data (← markLogicalImplications body)
+  | .proj name index body => return .proj name index (← markLogicalImplications body)
+  | _ => return e
+
 -- Exact nanoseconds per fixed-length unit. Calendar months and years
 -- have no fixed scale and are deliberately excluded.
 def timeScales : List (Name × Nat) :=
@@ -1362,7 +1399,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
   let e := (Bridge.PointwiseLattice.lowerRelationApp? e).getD e
   let e := (Bridge.PointwiseLattice.lower? e).getD e
   match e with
-  | .mdata _ a => emit a ctx
+  | .mdata metadata a =>
+    if metadata.getBool logicalImplicationKey then
+      let .forallE _ antecedent consequent _ := a | throw "invalid logical implication marker"
+      return s!"({← emit antecedent ctx} \\<longrightarrow> {← emit consequent (none :: ctx)})"
+    emit a ctx
   | .bvar i =>
     let some (some x) := ctx[i]? | throw "dependent proof or loose variable"
     return x
@@ -5277,18 +5318,20 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           | .ok evidenceType => pure ((Kernel.isDefEq env {} evidenceType expected).toOption == some true)
           | .error _ => pure false
       | none => pure false
-    let baseType := if tripleMappingVerified then
+    let rawBaseType := if tripleMappingVerified then
         match tripleLowering? with
         | some (lowered, _) => lowered
         | none => info.type
       else info.type
+    let baseType ← try Meta.MetaM.run' (markLogicalImplications rawBaseType) catch _ => pure rawBaseType
     let hasPredTrans := (baseType.find? fun e =>
       e.isApp && e.getAppFn.isConstOf ``Lean.Order.PredTrans.apply).isSome
     let needsWpReduction := tripleMappingVerified || hasPredTrans
     let mut candidates := #[baseType]
     if needsWpReduction then
       try
-        let candidate ← Meta.MetaM.run' (reducePredTrans baseType)
+        let reduced ← Meta.MetaM.run' (reducePredTrans baseType)
+        let candidate ← Meta.MetaM.run' (markLogicalImplications reduced)
         if (Kernel.isDefEq env {} baseType candidate).toOption == some true then
           candidates := #[candidate, baseType]
       catch _ => pure ()
@@ -5320,7 +5363,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
     if needsWpReduction then
       if let .error _ := ordinary then
         try
-          let fallback ← Meta.MetaM.run' (reducePredTransWhnf 4096 baseType)
+          let reduced ← Meta.MetaM.run' (reducePredTransWhnf 4096 baseType)
+          let fallback ← Meta.MetaM.run' (markLogicalImplications reduced)
           if (Kernel.isDefEq env {} baseType fallback).toOption == some true then
             let direct := match deriv with
               | some (stmt, _) => if tripleMappingVerified then translateType env ds fallback else .ok (stmt, #[])

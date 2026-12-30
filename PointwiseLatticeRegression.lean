@@ -259,3 +259,24 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 
 #assert_triple_iff_mapping idTripleIffRegression
 #assert_triple_iff_mapping stateTripleIffRegression
+
+theorem proofIndexedImplicationRegression (P Q : Prop) (hpq : P → Q) (hqp : Q → P) :
+    P ↔ Q := ⟨hpq, hqp⟩
+
+#assert_abstract_lattice_emits proofIndexedImplicationRegression "x0 \\<longrightarrow> x1"
+
+open Lean Elab Command Meta in
+elab "#assert_source_implication_marker_is_untrusted" : command => do
+  let emitted ← liftTermElabM do
+    let functionType := mkArrow (mkSort .zero) (mkConst ``Nat)
+    let equality := mkApp3 (mkConst ``Eq [Level.succ .zero]) functionType (mkBVar 0) (mkBVar 0)
+    let sourceType := Expr.forallE `f functionType equality .default
+    let forged := mkMData (KVMap.empty.setBool Bridge.logicalImplicationKey true) sourceType
+    let cleaned ← Bridge.markLogicalImplications forged
+    match Bridge.emit cleaned with
+    | .ok text => pure text
+    | .error error => throwError "marker sanitization regression failed to emit: {error}"
+  unless emitted.contains "prop \\<Rightarrow> nat" && !emitted.contains "\\<longrightarrow>" do
+    throwError "source metadata changed a data function into a logical implication: {emitted}"
+
+#assert_source_implication_marker_is_untrusted
