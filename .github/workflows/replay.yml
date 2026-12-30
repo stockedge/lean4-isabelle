@@ -24,6 +24,12 @@ jobs:
           echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
           tar -xzf isabelle.tar.gz
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Check signed, bit-last, and modular proof routes
+        run: |
+          node bit-last-route.mjs
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/bit-last-route
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/bitvec-get-lsb-last
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/modular-cancel
       - name: Replay flatMap append and congruence dispatch
         run: |
           mkdir -p build/flatmap
