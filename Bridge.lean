@@ -4740,6 +4740,45 @@ next
   then show ?thesis using False by simp
 qed
 
+lemma bridge_Sup_bool_split:
+  fixes p :: "'i \<Rightarrow> bool"
+  shows "Sup (((\<lambda>i. (top::'a::complete_lattice)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) =
+    (if \<exists>i. p i then (top::'a) else (bot::'a))"
+proof (cases "\<exists>i. p i")
+  case True
+  then obtain i where pi: "p i" by blast
+  have top_mem: "(top::'a::complete_lattice) \<in>
+      ((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})" using pi by blast
+  have top_le: "(top::'a) \<le> Sup
+      (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+       ((\<lambda>i. (bot::'a)) ` {i. \<not> p i}))"
+    by (rule Sup_upper[OF top_mem])
+  have "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) = (top::'a)"
+  proof (rule order.antisym)
+    show "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+        ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) \<le> (top::'a)" by simp
+    show "(top::'a) \<le> Sup
+        (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+         ((\<lambda>i. (bot::'a)) ` {i. \<not> p i}))" using top_le .
+  qed
+  then show ?thesis using True by simp
+next
+  case False
+  have bot_le: "(bot::'a::complete_lattice) \<le> Sup
+      (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+       ((\<lambda>i. (bot::'a)) ` {i. \<not> p i}))" by simp
+  have sup_le: "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) \<le> (bot::'a)"
+    by (rule Sup_least) (use False in auto)
+  have "Sup (((\<lambda>i. (top::'a)) ` {i. p i}) \<union>
+      ((\<lambda>i. (bot::'a)) ` {i. \<not> p i})) = (bot::'a)"
+    using bot_le sup_le by (rule order.antisym)
+  then show ?thesis using False by simp
+qed
+
 lemma bridge_Sup_singleton:
   fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
   shows "Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i))) = f k"
@@ -5130,6 +5169,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((auto split: if_splits; fail) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
         else if prop.contains "else f z = undefined" then
           if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
+              prop.contains "then (top::" && prop.contains "else (bot::" then
+            "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
+              "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
+              "simp add: ac_simps; fail) | " ++
+              "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
+          else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
               prop.contains "Inf (range " then
             -- Use explicit generic complete-lattice bounds for the two image sets.
             "  by ((rule allI | rule impI)+; erule bridge_complete_lattice_range_bound)"
@@ -5166,7 +5211,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by ((rule allI | rule impI)+; auto intro: bridge_himp_top simp: ac_simps)"
         else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
             prop.contains "then (top::" && prop.contains "else (bot::" then
-          "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_singleton " ++
+          "  by ((intro allI impI; simp only: bridge_Sup_bool bridge_Sup_bool_split bridge_Sup_singleton " ++
             "bridge_Sup_singleton_rev bridge_Sup_singleton_right bridge_Sup_singleton_rev_right; " ++
             "simp add: ac_simps; fail) | " ++
             "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
