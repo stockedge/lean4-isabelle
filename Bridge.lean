@@ -366,17 +366,21 @@ def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
     let args := body.getAppArgs
     let sourceDecl ← getConstInfo ``Std.WP.Triple
     let theoremDecl ← getConstInfo ``Std.WP.Triple.iff
-    let sourceNames ← Meta.forallTelescopeReducing sourceDecl.type fun sourceParams _ => do
-      sourceParams.mapM fun param => return (← param.fvarId!.getDecl).userName
-    let theoremNames ← Meta.forallTelescopeReducing theoremDecl.type fun theoremParams _ => do
-      theoremParams.mapM fun param => return (← param.fvarId!.getDecl).userName
-    unless sourceNames.size == args.size do
-      throwError "could not align Triple application arguments"
-    let mut theoremArgs := #[]
-    for theoremName in theoremNames do
-      let sourceIndex? := (List.range sourceNames.size).find? fun i => sourceNames[i]! == theoremName
-      theoremArgs := theoremArgs.push (sourceIndex?.map fun i => args[i]!)
-    let iffProof ← Meta.mkAppOptM ``Std.WP.Triple.iff theoremArgs
+    let sourceArgCount ← Meta.forallTelescopeReducing sourceDecl.type fun sourceParams _ =>
+      pure sourceParams.size
+    let theoremArgCount ← Meta.forallTelescopeReducing theoremDecl.type fun theoremParams _ =>
+      pure theoremParams.size
+    unless args.size == 11 && sourceArgCount == args.size && theoremArgCount == args.size do
+      throwError "pinned Triple and Triple.iff parameter layouts changed"
+    let theoremLevels := body.getAppFn.constLevels!
+    unless theoremLevels.length == theoremDecl.levelParams.length do
+      throwError "Triple.iff universe levels do not match its declaration"
+    -- `Triple` stores `x` before its WP instance, while `Triple.iff` takes
+    -- the WP instance before `x`. Keep every source argument, especially the
+    -- explicit Prog and WP instance, and only reorder those two positions.
+    let theoremArgs := #[args[0]!, args[1]!, args[2]!, args[3]!, args[4]!,
+      args[5]!, args[7]!, args[6]!, args[8]!, args[9]!, args[10]!]
+    let iffProof := mkAppN (mkConst ``Std.WP.Triple.iff theoremLevels) theoremArgs
     let iffType ← Meta.inferType iffProof
     let iffArgs := iffType.getAppArgs
     unless iffType.isAppOf ``Iff && iffArgs.size == 2 do
@@ -397,7 +401,10 @@ def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
       Meta.mkLambdaFVars #[lowered] sourceLambda
     let evidence ← Meta.mkAppM ``Iff.intro #[forward, backward]
     let expected ← Meta.mkAppM ``Iff #[e, result]
-    unless (← Meta.isDefEq (← Meta.inferType evidence) expected) do
+    let checkedEvidenceType ← match Kernel.check (← getEnv) {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "constructed Triple equivalence evidence failed kernel checking"
+    unless (← Meta.isDefEq checkedEvidenceType expected) do
       throwError "constructed Triple equivalence evidence has the wrong type"
     return some (← instantiateMVars result, ← instantiateMVars evidence)
 
@@ -410,7 +417,7 @@ private def isCompleteLatticeOperator (e : Expr) : Bool :=
 
 private def isArithmeticPredicateBoundary (e : Expr) : Bool :=
   let fn := e.getAppFn
-  [``Eq, ``LT.lt, ``LE.le, ``GT.gt, ``GE.ge, ``Nat.ble, ``Nat.blt].any
+  [``LT.lt, ``LE.le, ``GT.gt, ``GE.ge, ``Nat.ble, ``Nat.blt].any
     (fun n => fn.isConstOf n)
 
 -- Bounded definitional reduction is a secondary candidate for WP forms not
@@ -430,8 +437,7 @@ partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
       unless (← Meta.isProof arg) do
         args := args.set! i (← reducePredTransWhnf fuel arg)
     return mkAppN f args
-  | .lam .. => Meta.lambdaTelescope e fun xs body => do
-    Meta.mkLambdaFVars xs (← reducePredTransWhnf fuel body)
+  | .lam .. => return e
   | .forallE .. => Meta.forallTelescope e fun xs body => do
     Meta.mkForallFVars xs (← reducePredTransWhnf fuel body)
   | .mdata md b => return .mdata md (← reducePredTransWhnf fuel b)
@@ -6046,6 +6052,26 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       if let some (some (candidate, eqProof)) := pinned? then
         reducedCandidates := reducedCandidates.push candidate
         candidateEqProofs := candidateEqProofs.push (candidate, eqProof)
+        let whnf? ← if hasPredicateTransformer candidate then try
+            attemptMetaBounded 20000 do
+              let reduced ← reducePredTransWhnf 512 candidate
+              let cleaned := stripLogicalImplicationMarkers reduced
+              let expanded ← markLogicalImplicationsCore 512 cleaned
+              let mappingVerified ← if (Kernel.isDefEq env {} candidate expanded).toOption != some true then
+                  pure false
+                else if tripleMappingVerified then
+                  match tripleLowering? with
+                  | some (lowered, tripleIff) => do
+                      verifyTripleCandidateIff env info.type lowered expanded tripleIff eqProof
+                  | none => pure false
+                else pure ((Kernel.isDefEq env {} baseType expanded).toOption == some true)
+              if mappingVerified then pure (some (expanded, eqProof)) else pure none
+          catch _ => pure none
+          else pure none
+        if let some (some (expanded, expandedProof)) := whnf? then
+          if expanded != candidate then
+            reducedCandidates := reducedCandidates.push expanded
+            candidateEqProofs := candidateEqProofs.push (expanded, expandedProof)
       candidates := reducedCandidates ++ candidates
     let baseMappingVerified ← if tripleMappingVerified then
         match tripleLowering? with

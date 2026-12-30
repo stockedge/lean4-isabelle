@@ -428,6 +428,119 @@ elab "#assert_state_m_run_reduced " target:ident : command => do
 #assert_state_m_run_reduced stateMatchTripleRegression
 #assert_state_m_run_reduced stateBindTripleRegression
 
+inductive defeqAbuseExp where
+  | lit (k : Nat)
+  | add (a b : defeqAbuseExp)
+
+def defeqAbuseEval : defeqAbuseExp → Nat
+  | .lit k => k
+  | .add a b => defeqAbuseEval a + defeqAbuseEval b
+
+def defeqAbuseTagged (_n : Nat) (α : Type) := α
+
+instance {n : Nat} : Std.WP.WP (defeqAbuseTagged n defeqAbuseExp) Nat
+    (Fin (n + 1) → Prop) EStack⟨⟩ where
+  trans e := PredTrans.mk (fun Q _ i => Q (defeqAbuseEval e) i)
+    fun hQ _ i h => hQ _ i h
+
+theorem defeqAbuseTripleRegression :
+    Std.WP.Triple (Prog := defeqAbuseTagged 3 defeqAbuseExp)
+      (defeqAbuseExp.add (.lit 1) (.lit 2)) (fun _ => True)
+      (fun r _ => r = 3) (⊥ : EStack⟨⟩) := by
+  apply Std.WP.Triple.iff.mpr
+  intro i _
+  rfl
+
+theorem defeqAbuseForallTriple (n : Nat) :
+    Std.WP.Triple (Prog := defeqAbuseTagged n defeqAbuseExp)
+      (defeqAbuseExp.add (.lit 1) (.lit 2)) (fun _ => True)
+      (fun r _ => r = 3) (⊥ : EStack⟨⟩) := by
+  apply Std.WP.Triple.iff.mpr
+  intro i _
+  rfl
+
+theorem defeqAbuseExpected : ∀ i : Fin 4, True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+theorem defeqAbuseWrongIndex : ∀ i : Fin 5, True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+theorem defeqAbuseForallExpected (n : Nat) :
+    ∀ i : Fin (n + 1), True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+theorem defeqAbuseForallWrongIndex (n : Nat) :
+    ∀ i : Fin (n + 2), True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+open Lean Elab Command Meta in
+elab "#assert_triple_keeps_program_index" : command => do
+  let source ← getConstInfo `defeqAbuseTripleRegression
+  let expected ← getConstInfo `defeqAbuseExpected
+  let wrong ← getConstInfo `defeqAbuseWrongIndex
+  let forallSource ← getConstInfo `defeqAbuseForallTriple
+  let forallExpected ← getConstInfo `defeqAbuseForallExpected
+  let forallWrong ← getConstInfo `defeqAbuseForallWrongIndex
+  let (mappingChecked, reducedMatchesIndex, wrongIndexRejected) ← liftTermElabM do
+    let some (lowered, evidence) ← Bridge.lowerTripleType? source.type
+      | throwError "tagged WP Triple did not produce its exact mapping"
+    let env ← getEnv
+    let evidenceType ← match Kernel.check env {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "tagged WP Triple mapping failed kernel checking"
+    let expectedIff ← mkAppM ``Iff #[source.type, lowered]
+    let mappingChecked ← isDefEq evidenceType expectedIff
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
+    let (reduced, reductionProof) ← Bridge.reducePredTransWithProof normalized
+    let reductionType ← match Kernel.check env {} reductionProof with
+      | .ok type => pure type
+      | .error _ => throwError "tagged WP reduction failed kernel checking"
+    let expectedEq ← mkAppM ``Eq #[normalized, reduced]
+    unless (← isDefEq reductionType expectedEq) do
+      throwError "tagged WP reduction proof has the wrong endpoints"
+    let expanded ← Bridge.reducePredTransWhnf 512 reduced
+    let reducedMatchesIndex ← isDefEq expanded expected.type
+    let wrongIndexMatches ← isDefEq expanded wrong.type
+    let noWpHead := (expanded.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
+    let wrongIndexRejected := !wrongIndexMatches
+    pure (mappingChecked, reducedMatchesIndex && noWpHead, wrongIndexRejected)
+  unless mappingChecked && reducedMatchesIndex && wrongIndexRejected do
+    throwError "tagged WP lowering changed or inferred the Fin index"
+  let (forallMappingChecked, forallReducedMatchesIndex, forallWrongIndexRejected) ← liftTermElabM do
+    let some (lowered, evidence) ← Bridge.lowerTripleType? forallSource.type
+      | throwError "forall-wrapped tagged WP Triple did not produce its exact mapping"
+    let env ← getEnv
+    let evidenceType ← match Kernel.check env {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "forall-wrapped tagged mapping failed kernel checking"
+    let expectedIff ← mkAppM ``Iff #[forallSource.type, lowered]
+    let forallMappingChecked ← isDefEq evidenceType expectedIff
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
+    let (reduced, reductionProof) ← Bridge.reducePredTransWithProof normalized
+    let reductionType ← match Kernel.check env {} reductionProof with
+      | .ok type => pure type
+      | .error _ => throwError "forall-wrapped tagged reduction failed kernel checking"
+    let expectedEq ← mkAppM ``Eq #[normalized, reduced]
+    unless (← isDefEq reductionType expectedEq) do
+      throwError "forall-wrapped tagged reduction proof has the wrong endpoints"
+    let expanded ← Bridge.reducePredTransWhnf 512 reduced
+    let forallReducedMatchesIndex ← isDefEq expanded forallExpected.type
+    let forallWrongIndexMatches ← isDefEq expanded forallWrong.type
+    let noWpHead := (expanded.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
+    let forallWrongIndexRejected := !forallWrongIndexMatches
+    pure (forallMappingChecked, forallReducedMatchesIndex && noWpHead, forallWrongIndexRejected)
+  unless forallMappingChecked && forallReducedMatchesIndex && forallWrongIndexRejected do
+    throwError "forall-wrapped tagged WP lowering changed or inferred the Fin index"
+
+#assert_triple_keeps_program_index
+#assert_triple_iff_mapping defeqAbuseForallTriple
+
 def RegressionOpaqueHeapProp : Type := Nat → Prop
 
 instance : CompleteLattice RegressionOpaqueHeapProp :=
