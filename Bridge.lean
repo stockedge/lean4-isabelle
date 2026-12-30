@@ -3215,7 +3215,17 @@ def typeEquation? (env : Environment) (e : Expr) : Option String := do
   guard (e.isAppOfArity ``Eq 3 && e.getAppArgs[0]! == mkSort (.succ .zero))
   return s!"({← typeCode? env e.appFn!.appArg! 96} = {← typeCode? env e.appArg! 96})"
 
+-- `autoParam` is reducible to its proposition argument. Its syntax payload
+-- controls Lean's default-argument elaboration and has no logical content.
+-- Erase only this wrapper before translating a declaration type, retaining
+-- the proposition as an ordinary premise for the independent HOL proof.
+partial def stripAutoParams (e : Expr) : Expr :=
+  e.replace fun sub =>
+    if sub.isAppOfArity ``Lean.autoParam 2 then some sub.getAppArgs[0]!
+    else none
+
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
+  let input := stripAutoParams input
   if let some prop := typeEquation? env input then return (prop, #[])
   if let some prop := keyFormula? input then return (prop, #[])
   -- Abstract after each unfolding step. A local alias can hide a second
