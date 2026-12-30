@@ -268,15 +268,17 @@ theorem proofIndexedImplicationRegression (P Q : Prop) (hpq : P → Q) (hqp : Q 
 open Lean Elab Command Meta in
 elab "#assert_source_implication_marker_is_untrusted" : command => do
   let emitted ← liftTermElabM do
-    let functionType := mkArrow (mkSort .zero) (mkConst ``Nat)
-    let equality := mkApp3 (mkConst ``Eq [Level.succ .zero]) functionType (mkBVar 0) (mkBVar 0)
-    let sourceType := Expr.forallE `f functionType equality .default
-    let forged := mkMData (KVMap.empty.setBool Bridge.logicalImplicationKey true) sourceType
-    let cleaned ← Bridge.markLogicalImplications forged
-    match Bridge.emit cleaned with
-    | .ok text => pure text
-    | .error error => throwError "marker sanitization regression failed to emit: {error}"
-  unless emitted.contains "prop \\<Rightarrow> nat" && !emitted.contains "\\<longrightarrow>" do
-    throwError "source metadata changed a data function into a logical implication: {emitted}"
+    withLocalDeclD `P (mkSort .zero) fun p => do
+      let functionType := mkArrow p (mkConst ``Nat)
+      withLocalDeclD `f functionType fun f => do
+        let equality ← mkEq f f
+        let sourceType ← Meta.mkForallFVars #[p, f] equality
+        let forged := mkMData (KVMap.empty.setBool Bridge.logicalImplicationKey true) sourceType
+        let cleaned ← Bridge.markLogicalImplications forged
+        match Bridge.emit cleaned with
+        | .ok text => pure text
+        | .error error => throwError "marker sanitization regression failed to emit: {error}"
+  unless emitted.contains "bool \\<Rightarrow> nat" && !emitted.contains "\\<longrightarrow>" do
+    throwError "source metadata changed a proof-indexed data function into a logical implication: {emitted}"
 
 #assert_source_implication_marker_is_untrusted
