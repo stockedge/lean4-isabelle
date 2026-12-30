@@ -4860,6 +4860,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
         else if (prop.contains " AND " || prop.contains " OR ") && prop.contains " div (2 ^ " then
           "  by (intro allI impI; simp add: bridge_bit_and_div_power2 bridge_bit_or_div_power2)"
+        else if prop.contains "::nat" && prop.contains " AND " then
+          "  by ((intro allI impI; bridge_nat_mask; (simp add: ac_simps | presburger); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains " ^ " && prop.contains " * " && info.type.isForall && intPolynomialEq info.type then
           "  by (intro allI; bridge_poly)"
         else if prop.contains "::comm_semiring_1" ||
@@ -5108,6 +5110,57 @@ lemma bridge_bit_or_div_power2:
   by (rule bit_eqI; simp add: bit_or_iff bridge_bit_div_power2)
 "#
     out := out.replace "lemma l0:" (bitwiseShift ++ "lemma l0:")
+  if out.contains " AND " then
+    let natMask := r#"lemma bridge_nat_and_mask_slice:
+  "(x AND ((2::nat)^m - 1) * 2^n) = (x div 2^n mod 2^m) * 2^n" for x m n :: nat
+  by (simp add: slice_eq_mask push_bit_mask_eq
+      flip: push_bit_eq_mult take_bit_eq_mod drop_bit_eq_div mask_eq_exp_minus_1)
+method_setup bridge_nat_mask = \<open>
+  Scan.succeed (fn ctxt =>
+    SIMPLE_METHOD' (fn i st =>
+      let
+        fun factor value =
+          if value <= 0 then NONE
+          else
+            let
+              fun strip_twos (v,k) =
+                if v mod 2 = 0 then strip_twos (v div 2,k + 1) else (v,k)
+              val (ones,low) = strip_twos (value,0)
+              val width = ones + 1
+              val high = Integer.log2 width
+            in if Integer.pow high 2 = width then SOME (high,low) else NONE end
+        fun numeral t = SOME (snd (HOLogic.dest_number t)) handle TERM _ => NONE
+        fun and_mask t =
+          (case Term.strip_comb t of
+            (Const (name,_), [a,b]) =>
+              if name = @{const_name Bit_Operations.AND} then
+                (case (numeral a,numeral b) of
+                  (SOME c,NONE) => if fastype_of a = HOLogic.natT then factor c else NONE
+                | (NONE,SOME c) => if fastype_of b = HOLogic.natT then factor c else NONE
+                | _ => NONE)
+              else NONE
+          | _ => NONE)
+        fun facts t =
+          let
+            val own = (case and_mask t of
+                NONE => []
+              | SOME (m,n) =>
+                  [Drule.infer_instantiate' ctxt
+                    [NONE,
+                     SOME (Thm.cterm_of ctxt (HOLogic.mk_number HOLogic.natT m)),
+                     SOME (Thm.cterm_of ctxt (HOLogic.mk_number HOLogic.natT n))]
+                    @{thm bridge_nat_and_mask_slice}])
+            val nested = (case t of
+                f $ a => facts f @ facts a
+              | Abs (_,_,body) => facts body
+              | _ => [])
+          in own @ nested end
+        val goal = Thm.term_of (Thm.cprem_of st i)
+        val rules = facts goal
+      in if null rules then no_tac st else Method.insert_tac ctxt rules i st end))
+\<close>
+"#
+    out := out.replace "lemma l0:" (natMask ++ "lemma l0:")
   if ["bridge_order","BridgeEQ","BridgeLT","BridgeGT","bridge_lex","bridge_nat_cmp"].any (out.contains ·) then
     let ordering := r#"datatype bridge_order = BridgeLT | BridgeEQ | BridgeGT
 definition bridge_nat_cmp :: "nat \<Rightarrow> nat \<Rightarrow> bridge_order" where
