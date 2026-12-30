@@ -4709,6 +4709,58 @@ proof -
 qed
 "#
 
+private def completeLatticeSupImageLemmas : String := r#"lemma bridge_Sup_bool:
+  fixes p :: "'i \<Rightarrow> bool"
+  shows "Sup (range (\<lambda>i. if p i then top else bot)) =
+    (if \<exists>i. p i then top else bot)"
+proof (cases "\<exists>i. p i")
+  case True
+  then obtain i where pi: "p i" by blast
+  have top_mem: "top \<in> range (\<lambda>i. if p i then top else bot)"
+    using pi by (auto intro: rangeI)
+  have top_le: "top \<le> Sup (range (\<lambda>i. if p i then top else bot))"
+    by (rule Sup_upper[OF top_mem])
+  have "Sup (range (\<lambda>i. if p i then top else bot)) = top"
+  proof (rule order.antisym)
+    show "Sup (range (\<lambda>i. if p i then top else bot)) \<le> top" by simp
+    show "top \<le> Sup (range (\<lambda>i. if p i then top else bot))" using top_le .
+  qed
+  then show ?thesis using True by simp
+next
+  case False
+  have sup_le: "Sup (range (\<lambda>i. if p i then top else bot)) \<le> bot"
+    by (rule Sup_least) (use False in auto)
+  have "Sup (range (\<lambda>i. if p i then top else bot)) = bot"
+  proof (rule order.antisym)
+    show "Sup (range (\<lambda>i. if p i then top else bot)) \<le> bot" using sup_le .
+    show "bot \<le> Sup (range (\<lambda>i. if p i then top else bot))" by simp
+  qed
+  then show ?thesis using False by simp
+qed
+
+lemma bridge_Sup_singleton:
+  fixes f :: "'i \<Rightarrow> 'a::complete_lattice" and k :: 'i
+  shows "Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i))) = f k"
+proof (rule order.antisym)
+  show "Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i))) \<le> f k"
+  proof (rule Sup_least)
+    fix z
+    assume z: "z \<in> range (\<lambda>i. inf (if i = k then top else bot) (f i))"
+    then obtain i where "z = inf (if i = k then top else bot) (f i)" by auto
+    then show "z \<le> f k" by (cases "i = k") auto
+  qed
+  show "f k \<le> Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i)))"
+  proof -
+    have "inf (if k = k then top else bot) (f k) \<in>
+      range (\<lambda>i. inf (if i = k then top else bot) (f i))" by (rule rangeI)
+    then have "inf (if k = k then top else bot) (f k) \<le>
+      Sup (range (\<lambda>i. inf (if i = k then top else bot) (f i)))"
+      by (rule Sup_upper)
+    then show ?thesis by simp
+  qed
+qed
+"#
+
 -- Reconstruct a closed value of an indexed derivation family as a proof
 -- of inhabitation. Every use of a constructor is replayed separately.
 private partial def derivationSteps (ds : DataEnv) (env : Environment) (owner : Name)
@@ -5080,6 +5132,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "::complete_lattice" && prop.contains "image (inf a) S" &&
             prop.contains "Sup {" then
           "  by ((rule allI | rule impI)+; auto intro: bridge_himp_top simp: ac_simps)"
+        else if prop.contains "::complete_lattice" && prop.contains "Sup (range " &&
+            prop.contains "then (top::" && prop.contains "else (bot::" then
+          "  by ((intro allI impI; simp add: bridge_Sup_bool bridge_Sup_singleton ac_simps; fail) | " ++
+            "(auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains "::nat" && prop.contains "\\<exists>x" &&
             prop.contains "\\<forall>x" && prop.contains "\\<longrightarrow>" &&
             prop.contains " + (1::nat)" && prop.contains "\\<or> False" then
@@ -5581,6 +5637,8 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
     out := out.replace "lemma l0:" (completeLatticeRangeBoundLemma ++ "lemma l0:")
   if out.contains "bridge_himp_top" then
     out := out.replace "lemma l0:" (completeLatticeHeytingBoundLemma ++ "lemma l0:")
+  if out.contains "bridge_Sup_bool" then
+    out := out.replace "lemma l0:" (completeLatticeSupImageLemmas ++ "lemma l0:")
   if out.contains "rat" then out := out.replace "imports Main begin" "imports Main \"HOL.Rat\" begin"
   return out ++ "end\n"
 end Bridge

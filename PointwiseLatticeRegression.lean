@@ -139,8 +139,9 @@ elab "#assert_abstract_lattice_emits " target:ident expected:str : command => do
   let emitted ← match Bridge.emit constant.type with
     | .ok text => pure text
     | .error reason => throwError "abstract lattice emission failed: {reason}"
+  logInfo m!"abstract lattice emission {target.getId}: {emitted}"
   unless emitted.contains expected.getString do
-    throwError "abstract lattice emission did not contain `{expected.getString}`"
+    throwError "abstract lattice emission did not contain `{expected.getString}`; emitted: {emitted}"
 
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "complete_lattice"
 #assert_abstract_lattice_emits abstractCompleteLatticeRegression "Sup"
