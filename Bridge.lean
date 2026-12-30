@@ -6343,6 +6343,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else if prop.contains "bridge_rtc" then
           if prop.contains "\\<exists>" then "  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)"
           else "  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))"
+        else if prop.contains "bridge_intmodule_nsmul" &&
+            (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
+          "  by (((rule impI | rule allI)+; (rule bridge_intmodule_nsmul_cancel; (assumption | presburger)); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
@@ -7036,6 +7039,13 @@ definition bridge_intmodule_zsmul :: "int \<Rightarrow> 'a::ab_group_add \<Right
   "bridge_intmodule_zsmul z x = (if z < 0 then - bridge_intmodule_nsmul (nat (-z)) x else bridge_intmodule_nsmul (nat z) x)"
 lemma bridge_intmodule_zsmul_one [simp]: "bridge_intmodule_zsmul (1::int) x = x"
   by (simp add: bridge_intmodule_zsmul_def)
+lemma bridge_intmodule_nsmul_cancel:
+  fixes x y :: "'a::monoid_add"
+  assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::monoid_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
+    and equal: "bridge_intmodule_nsmul n x = bridge_intmodule_nsmul n y"
+    and nonzero: "n \<noteq> 0"
+  shows "x = y"
+  using inj equal nonzero by blast
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "simp add: bridge_folds" then
