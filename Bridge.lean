@@ -4871,6 +4871,20 @@ def bitModOneOccurrences (prop : String) : Nat :=
 def hasBitParityRewrite (prop : String) : Bool :=
   (prop.contains " AND " || prop.contains " OR ") && bitModOneOccurrences prop >= 3
 
+partial def hasNonNumeralNatDiv (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``HDiv.hDiv 6 then
+    let args := e.getAppArgs
+    if args[3]!.isAppOfArity ``instHDiv 2 && args[3]!.appArg!.isConstOf ``Nat.instDiv &&
+        !numeralLiteral args[4]! then
+      return true
+  match e with
+  | .app f a => return hasNonNumeralNatDiv f || hasNonNumeralNatDiv a
+  | .forallE _ t b _ | .lam _ t b _ => return hasNonNumeralNatDiv t || hasNonNumeralNatDiv b
+  | .letE _ t v b _ => return hasNonNumeralNatDiv t || hasNonNumeralNatDiv v || hasNonNumeralNatDiv b
+  | .mdata _ b | .proj _ _ b => return hasNonNumeralNatDiv b
+  | _ => return false
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -5183,7 +5197,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; blast; fail) | (" ++ standard ++ "))"
           else if bitModOneOccurrences prop >= 3 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
-          else if hasBitModOne prop && prop.contains "2 ^" then
+          else if hasBitModOne prop && prop.contains "2 ^" && hasNonNumeralNatDiv info.type then
             if prop.contains "2 *" then
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_at bridge_msb_bit; fail) | (" ++ standard ++ "))"
             else
