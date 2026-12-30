@@ -14,3 +14,5 @@ node compare-surveys.mjs path/to/run-a path/to/run-b --shards=20
 ```
 
 The current pinned inventory assigns 23,039 candidates in 2,530 files. The 875-candidate `tests/elab_bench/grind_bitvec2.lean` and 855-candidate `tests/lean/grind/experiments/bitvec.lean` files each have their own shard. The other 21,309 candidates are distributed across the remaining 18 shards at 1,183–1,184 candidates per shard. No candidate file is omitted.
+
+See [the 20-shard run 52734356523](full-survey-20-shards.md) for a report generated from all 20 downloaded artifacts, its partial-coverage failure status, and a reproducible command sequence.
