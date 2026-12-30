@@ -12,7 +12,13 @@ lemma l583: "(\<forall>x0::nat. (\<forall>x1::nat. x1 < 2 ^ x0 \<longrightarrow>
   by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?))
 
 lemma l125: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. x2 < 2 ^ x0 \<longrightarrow> (\<forall>x3::nat. x3 < 2 ^ x0 \<longrightarrow> ((((x2 AND x3) div (2 ^ x1)) mod 2 = (1::nat)) = (((x2 div (2 ^ x1)) mod 2 = (1::nat)) \<and> ((x3 div (2 ^ x1)) mod 2 = (1::nat))))))))"
-  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
+  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
 
 lemma l147: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. x2 < 2 ^ x0 \<longrightarrow> (\<forall>x3::nat. x3 < 2 ^ x0 \<longrightarrow> ((((x2 OR x3) div (2 ^ x1)) mod 2 = (1::nat)) = (((x2 div (2 ^ x1)) mod 2 = (1::nat)) \<or> ((x3 div (2 ^ x1)) mod 2 = (1::nat))))))))"
-  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
+  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; blast; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
+
+lemma l174: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. x2 < 2 ^ x0 \<longrightarrow> (\<forall>x3::nat. x3 < 2 ^ x0 \<longrightarrow> ((x1 < x0 \<and> (((x2 AND x3) div (2 ^ (x0 - 1 - x1))) mod 2 = (1::nat))) = ((x1 < x0 \<and> ((x2 div (2 ^ (x0 - 1 - x1))) mod 2 = (1::nat))) \<and> (x1 < x0 \<and> ((x3 div (2 ^ (x0 - 1 - x1))) mod 2 = (1::nat)))))))))"
+  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))
+
+lemma l191: "(\<forall>x0::nat. (\<forall>x1::nat. (\<forall>x2::nat. x2 < 2 ^ x0 \<longrightarrow> (\<forall>x3::nat. x3 < 2 ^ x0 \<longrightarrow> ((x1 < x0 \<and> (((x2 OR x3) div (2 ^ (x0 - 1 - x1))) mod 2 = (1::nat))) = ((x1 < x0 \<and> ((x2 div (2 ^ (x0 - 1 - x1))) mod 2 = (1::nat))) \<or> (x1 < x0 \<and> ((x3 div (2 ^ (x0 - 1 - x1))) mod 2 = (1::nat)))))))))"
+  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; blast; fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))

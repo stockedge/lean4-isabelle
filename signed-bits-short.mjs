@@ -27,7 +27,9 @@ const expectedTactics = new Map([
   ['l133', routeTactic('bridge_bit_reverse_index')],
   ['l583', routeTactic('bridge_signed_abs_pow', 'auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where \'a=int], simp))?')],
   ['l125', routeTactic('bridge_bit_and_at')],
-  ['l147', routeTactic('bridge_bit_or_at')]
+  ['l147', routeTactic('bridge_bit_or_at')],
+  ['l174', routeTactic('bridge_bit_and_at')],
+  ['l191', routeTactic('bridge_bit_or_at')]
 ])
 for (const [name, expected] of expectedTactics) {
   const match = goals.match(new RegExp(`^lemma ${name}:.*\\r?\\n  (.*)$`, 'm'))

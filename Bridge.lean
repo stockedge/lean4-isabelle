@@ -4868,6 +4868,9 @@ def bitModOneOccurrences (prop : String) : Nat :=
   (prop.splitOn "mod 2 = (1::nat)").length - 1 +
     (prop.splitOn "mod (2::nat)) = (1::nat)").length - 1
 
+def hasBitParityRewrite (prop : String) : Bool :=
+  (prop.contains " AND " || prop.contains " OR ") && bitModOneOccurrences prop >= 3
+
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut count := 0
@@ -5036,14 +5039,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
             !prop.contains "of_nat " && !prop.contains "of_int " then
           "  by (rule conjI; (intro allI; (bridge_poly | simp)))"
         else if (prop.contains " AND " || prop.contains " OR ") && prop.contains " div (2 ^ " &&
-            !hasBitModOne prop then
+            !hasBitParityRewrite prop then
           "  by (intro allI impI; simp add: bridge_bit_and_div_power2 bridge_bit_or_div_power2)"
         else if prop.contains "::nat" && (prop.contains " OR " || prop.contains " XOR ") &&
-            !hasBitModOne prop then
+            !hasBitParityRewrite prop then
           "  by ((intro allI impI; simp only: int_int_eq; ((rule conjI; (rule bit_eqI; simp add: bit_simps)) | (rule bit_eqI; simp add: bit_simps)); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains "::nat" && prop.contains " AND " &&
             prop.contains " div " && prop.contains " mod " &&
-            !hasBitModOne prop then
+            !hasBitParityRewrite prop then
           "  by ((intro allI impI; bridge_nat_mask; (simp add: ac_simps | presburger); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains " ^ " && prop.contains " * " && info.type.isForall && intPolynomialEq info.type then
           "  by (intro allI; bridge_poly)"
@@ -5174,10 +5177,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
-          else if prop.contains " AND " && hasBitModOne prop then
-            "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; fail) | (" ++ standard ++ "))"
-          else if prop.contains " OR " && hasBitModOne prop then
-            "  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; fail) | (" ++ standard ++ "))"
+          else if prop.contains " AND " && hasBitParityRewrite prop then
+            "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (" ++ standard ++ "))"
+          else if prop.contains " OR " && hasBitParityRewrite prop then
+            "  by (((rule allI | rule impI)+; simp only: bridge_bit_or_at; blast; fail) | (" ++ standard ++ "))"
           else if bitModOneOccurrences prop >= 3 then
             "  by (((rule allI | rule impI)+; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
           else if hasBitModOne prop && prop.contains "2 ^" then
