@@ -61,3 +61,22 @@ export function manifestRecoveryAccounting(lines, outcomes) {
     recovered: outcomes.filter(outcome => outcome.status === 'ok').flatMap(outcome => outcome.lines),
     unresolved: outcomes.filter(outcome => outcome.status !== 'ok').flatMap(outcome => outcome.lines) }
 }
+
+export function manifestSourceAccounting(expectedCounts, chunks) {
+  const actual = new Map()
+  const names = new Set()
+  let invalid = false
+  for (const chunk of chunks) for (const row of chunk.sources) {
+    if (!chunk.lines.includes(row.line) || names.has(row.name)) invalid = true
+    names.add(row.name)
+    actual.set(row.line, (actual.get(row.line) || 0) + 1)
+  }
+  const missing = []
+  for (const [line, count] of expectedCounts) {
+    if ((actual.get(line) || 0) < count) missing.push(line)
+    else if ((actual.get(line) || 0) > count) invalid = true
+  }
+  for (const line of actual.keys()) if (!expectedCounts.has(line)) invalid = true
+  return { exact: !invalid && missing.length === 0, invalid, missing,
+    actual: [...actual].sort(([a], [b]) => a - b) }
+}

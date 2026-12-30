@@ -1,6 +1,8 @@
 import {readFileSync,writeFileSync,readdirSync,existsSync} from 'node:fs'
+import {basename} from 'node:path'
 import assert from 'node:assert/strict'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
+import {verifyRecoveryEvidence} from './survey-recovery-report.mjs'
 const root = process.argv[2]
 const commit='6be762c4573d467cf3159beda61a8e74cc269a36'
 const inventory=readFileSync(root+'/survey-0/inventory.json','utf8')
@@ -38,7 +40,9 @@ for(let i=0;i<shardCount;i++){
    const candidates=expectedRow.candidates
    assert.equal(candidates.length,possibleDeclarations,file)
    totals[status]=(totals[status]||0)+1
-   const passed=['batch-checked','partial-checked','unreachable-batch-checked','unreachable-partial-checked'].includes(status)
+   const recoveryPassed=['manifest-recovery-checked','manifest-recovery-partial'].includes(status)
+   const passed=['batch-checked','partial-checked','unreachable-batch-checked','unreachable-partial-checked',
+     'manifest-recovery-checked','manifest-recovery-partial'].includes(status)
    const candidateRows=candidates.map(([line,kind])=>({line,kind}))
    const expectedUnreachable=expectedRow.exitLine
      ? candidateRows.filter(row=>row.line>expectedRow.exitLine).map(row=>({line:row.line,kind:row.kind,reason:'after-#exit',exitLine:expectedRow.exitLine}))
@@ -63,8 +67,26 @@ for(let i=0;i<shardCount;i++){
    if(passed){
      assert.equal(theory,'Survey'+id,file)
      const reachableRows=candidateRows.filter(candidate=>!unreachable.some(row=>row.line===candidate.line&&row.kind===candidate.kind))
-     assert.deepEqual([...sources.map(([n])=>n),...unresolvedDiagnostics.map(row=>row.line)].sort((a,b)=>a-b),
+     if(recoveryPassed){
+       assert.deepEqual([...sources.map(([n])=>n),...missing,...unresolvedDiagnostics.map(row=>row.line)].sort((a,b)=>a-b),
+         reachableRows.map(({line})=>line).sort((a,b)=>a-b),file)
+       assert.ok(recovery,'missing recovery evidence '+file)
+       const evidence=verifyRecoveryEvidence({theory,status,recovery,parts,mapping,sources,missing,unresolvedDiagnostics,rejected,programs,
+         expectedLines:reachableRows.map(({line})=>line),readTheory:name=>readFileSync(base+'survey/'+name+'.thy','utf8'),
+         readArtifact:name=>{assert.equal(name,basename(name),file+' recovery source path');return readFileSync(base+'survey/'+name,'utf8')},
+         requireOracles:process.argv.includes('--require-oracles')})
+       const remaining=new Set(sources.map(([,name])=>name))
+       const names=evidence.mapRows.map(item=>item.match(/^l\d+ (.+) #\[/)?.[1]).filter(Boolean)
+       for(const item of programs)names.push(item.slice('PROGRAM '.length))
+       for(const name of names)assert.ok(remaining.delete(name),file+' '+name)
+       assert.equal(remaining.size,rejected.length,file)
+       for(const name of remaining)assert.ok(rejected.some(x=>x.startsWith('REJECT unsupported '+name+' ')||x.startsWith('REJECT axiom '+name+' ')),file)
+       if(status==='manifest-recovery-checked')assert.equal(missing.length+unresolvedDiagnostics.length+rejected.length,0,file)
+       if(status==='manifest-recovery-partial')assert.ok(missing.length||unresolvedDiagnostics.length||rejected.length||
+         recovery.outcomes.some(outcome=>outcome.status!=='ok')||parts.some(part=>part.status==='batch-unconfirmed'),file)
+     }else assert.deepEqual([...sources.map(([n])=>n),...unresolvedDiagnostics.map(row=>row.line)].sort((a,b)=>a-b),
        reachableRows.map(({line})=>line).sort((a,b)=>a-b),file)
+     if(!recoveryPassed){
      if(['batch-checked','unreachable-batch-checked'].includes(status))assert.equal(unresolvedDiagnostics.length,0,file)
      assert.equal(missing.length,0,file)
      assert.ok(mapping.length>0,file)
@@ -114,6 +136,7 @@ for(let i=0;i<shardCount;i++){
      for(const name of names)assert.ok(remaining.delete(name),file+' '+name)
      assert.equal(remaining.size,rejected.length,file)
      for(const name of remaining)assert.ok(rejected.some(x=>x.startsWith('REJECT unsupported '+name+' ')||x.startsWith('REJECT axiom '+name+' ')),file)
+     }
    }
    const directed=mapping.filter(x=>x.endsWith(' true')).length
    list.push({file,status,possibleDeclarations,theory,programCount:programs.length,missingLines:missing,unreachableCount:unreachable.length,

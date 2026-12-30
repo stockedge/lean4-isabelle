@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { manifestRecoveryAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
+import { manifestRecoveryAccounting, manifestSourceAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
 
 test('timeout bisection preserves original global line ids and isolates a slow declaration', async () => {
   const calls = []
@@ -42,4 +42,24 @@ test('accounting rejects duplicate or missing line credit', () => {
     { lines: [1], status: 'ok' }, { lines: [1], status: 'ok' }
   ]).exact, false)
   assert.equal(manifestRecoveryAccounting([1, 2], [{ lines: [1], status: 'ok' }]).exact, false)
+})
+
+test('a timed out half leaves its lines unresolved while successful sibling lines remain recoverable', () => {
+  const expected = new Map([[78, 1], [115, 1], [167, 1]])
+  const result = manifestSourceAccounting(expected, [
+    { lines: [78, 115], sources: [{ line: 78, name: 'Demo.first' }, { line: 115, name: 'Demo.second' }] }
+  ])
+  assert.equal(result.exact, false)
+  assert.equal(result.invalid, false)
+  assert.deepEqual(result.missing, [167])
+  assert.deepEqual(result.actual, [[78, 1], [115, 1]])
+})
+
+test('overlapping declaration ranges across chunks cannot credit one source twice', () => {
+  const result = manifestSourceAccounting(new Map([[10, 1], [20, 1]]), [
+    { lines: [10], sources: [{ line: 10, name: 'Demo.outer' }] },
+    { lines: [20], sources: [{ line: 20, name: 'Demo.outer' }] }
+  ])
+  assert.equal(result.invalid, true)
+  assert.equal(result.exact, false)
 })

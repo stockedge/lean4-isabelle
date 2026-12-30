@@ -1,13 +1,14 @@
 // Exploratory file-level coverage. Run only in an isolated disposable checkout.
 // Lean tests may execute arbitrary code. Do not run against pull requests.
 import {readFileSync,writeFileSync,mkdirSync,appendFileSync,rmSync,existsSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {delimiter,resolve} from 'node:path'
 import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
-import {manifestRecoveryAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
+import {manifestRecoveryAccounting,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
@@ -133,22 +134,22 @@ for (const [i,r] of candidates.entries()){
     r.missing=[];r.unresolvedDiagnostics=[]
     const expectedCounts=new Map()
     for(const [line] of reachableCandidates)expectedCounts.set(line,(expectedCounts.get(line)||0)+1)
-    const seenCounts=new Map(),parts=[]
+    const sourceChunks=[],parts=[],pendingScripts=[]
     let recoveryValid=accounting.exact
     for(const outcome of recovered.outcomes){
       if(outcome.status!=='ok'){
-        parts.push({name:`Survey${i}Timeout${parts.length}`,map:[],status:'batch-unconfirmed'})
+        parts.push({name:`Survey${i}Timeout${parts.length}`,map:[],status:'batch-unconfirmed',manifestLines:outcome.lines})
         continue
       }
       const {output:chunkOutput,log:chunkLog}=outcome.value
       const chunkSources=[...chunkLog.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(m=>({line:Number(m[1]),name:m[2]}))
       if(chunkSources.some(row=>!outcome.lines.includes(row.line))){recoveryValid=false;continue}
-      for(const row of chunkSources)seenCounts.set(row.line,(seenCounts.get(row.line)||0)+1)
       const chunkRejected=chunkLog.split(/\r?\n/).filter(line=>line.startsWith('REJECT '))
       const chunkPrograms=chunkLog.split(/\r?\n/).filter(line=>line.startsWith('PROGRAM '))
       const chunkUnmapped=chunkLog.split(/\r?\n/).filter(line=>line.startsWith('UNMAPPED '))
       const chunkRawMap=chunkLog.split(/\r?\n/).filter(line=>/^l\d+ .* (true|false)$/.test(line))
       const separatedChunk=separateGeneratedExtIff(chunkSources,raw)
+      sourceChunks.push({lines:outcome.lines,sources:separatedChunk.sources})
       const generatedNames=new Set(separatedChunk.generated.map(row=>row.name))
       const chunkMapNames=chunkRawMap.map(line=>line.match(/^l\d+ (.+?) #\[/)?.[1]).filter(Boolean)
       const chunkRejectNames=chunkRejected.map(line=>line.trim().split(/\s+/)[2]).filter(Boolean)
@@ -162,7 +163,6 @@ for (const [i,r] of candidates.entries()){
       r.sources.push(...separatedChunk.sources.map(({line,name})=>[line,name]))
       r.rejected.push(...chunkRejected.filter(line=>!generatedNames.has(line.trim().split(/\s+/)[2])))
       r.programs.push(...chunkPrograms.filter(line=>!generatedNames.has(line.slice('PROGRAM '.length).trim())))
-      r.unmapped.push(...chunkUnmapped)
       let separatedTheory
       try {separatedTheory=removeGeneratedSurveyLemmas(readFileSync(chunkOutput,'utf8'),chunkRawMap,generatedNames)}
       catch {recoveryValid=false;continue}
@@ -170,9 +170,15 @@ for (const [i,r] of candidates.entries()){
       const chunkStatements=chunkTheory.match(/^lemma l\d+:/gm)||[]
       const chunkMap=separatedTheory.mapLines
       if(chunkStatements.length!==chunkMap.length){recoveryValid=false;continue}
-      if(!chunkMap.length){parts.push({name:`Survey${i}Empty${parts.length}`,map:[],status:'batch-checked'});continue}
+      if(!chunkMap.length)continue
       const name=`Survey${i}Recovery${parts.length}`
+      outcome.theory=name
       const renamed=chunkTheory.replace(/^theory Replay /,`theory ${name} `)
+      const sourceArtifact=`${name}.recovery-source`
+      const sourceHash=createHash('sha256').update(renamed).digest('hex')
+      writeFileSync(resolve(base,sourceArtifact),renamed)
+      outcome.sourceArtifact=sourceArtifact
+      outcome.sourceHash=sourceHash
       const blocks=renamed.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
       const header=blocks.shift()
       if(blocks.length!==chunkMap.length){recoveryValid=false;continue}
@@ -182,27 +188,34 @@ for (const [i,r] of candidates.entries()){
       for(let start=0;start<chunkMap.length;start+=limit){
         const partName=chunkMap.length<=limit?name:`${name}P${chunkParts.length}`
         if(partName!==name)writeFileSync(resolve(base,`${partName}.thy`),header.replace(`theory ${name} `,`theory ${partName} `)+blocks.slice(start,start+limit).join('')+'end\n')
-        chunkParts.push({name:partName,r,map:chunkMap.slice(start,start+limit)})
+        chunkParts.push({name:partName,r,map:chunkMap.slice(start,start+limit),sourceTheory:name,
+          sourceArtifact,sourceHash,manifestLines:outcome.lines})
       }
       parts.push(...chunkParts)
-      for(const part of chunkParts)scripts.push({...part,parts,original:`Survey${i}`,interpretation:false,modularPower:false})
+      for(const part of chunkParts)pendingScripts.push({...part,parts,original:`Survey${i}`,interpretation:false,modularPower:false})
     }
-    r.missing=lines.filter(line=>(seenCounts.get(line)||0)!==(expectedCounts.get(line)||0))
+    const sourceAccounting=manifestSourceAccounting(expectedCounts,sourceChunks)
+    if(sourceAccounting.invalid)recoveryValid=false
+    r.missing=sourceAccounting.missing
     const guardedByLine=new Map((r.diagnosticCases||[]).map(row=>[row.line,row]))
     r.unresolvedDiagnostics=r.missing.filter(line=>guardedByLine.has(line)).map(line=>guardedByLine.get(line))
     r.missing=r.missing.filter(line=>!guardedByLine.has(line))
     if(!recoveryValid || !accounting.exact){
-      report(r,'count-mismatch',{recovery:{attempts:recovered.attempts,accounting}});continue
+      report(r,'count-mismatch',{recovery:{attempts:recovered.attempts,accounting,sourceAccounting}});continue
     }
-    if(!scripts.some(script=>script.r===r)){
-      const status=r.missing.length?'resource-error':r.rejected.length?'partial-checked':
+    if(!pendingScripts.length){
+      const status=r.missing.length||r.rejected.length?'manifest-recovery-partial':
         r.programs.length===r.sources.length?'program-only':'unsupported'
-      report(r,status,{recovery:{attempts:recovered.attempts,accounting,parts}});continue
+      report(r,status,{recovery:{attempts:recovered.attempts,accounting,sourceAccounting,
+        outcomes:recovered.outcomes.map(({lines,status,error,value,theory})=>
+          ({lines,status,...(error?{error}:{}),...(value?.logPath?{diagnosticLog:value.logPath}:{}),...(theory?{theory}:{})}))}});continue
     }
-    if(r.missing.length)parts.push({name:`Survey${i}Missing`,map:[],status:'batch-unconfirmed'})
-    for(const script of scripts.filter(script=>script.r===r))script.parts=parts
-    r.recovery={attempts:recovered.attempts,accounting,outcomes:recovered.outcomes.map(({lines,status,error,value})=>
-      ({lines,status,...(error?{error}:{}),...(value?.logPath?{diagnosticLog:value.logPath}:{} )}))}
+    if(r.missing.length)parts.push({name:`Survey${i}Missing`,map:[],status:'batch-unconfirmed',manifestLines:r.missing})
+    for(const script of pendingScripts)script.parts=parts
+    scripts.push(...pendingScripts)
+    r.recovery={attempts:recovered.attempts,accounting,sourceAccounting,outcomes:recovered.outcomes.map(({lines,status,error,value,theory,sourceArtifact,sourceHash})=>
+      ({lines,status,...(error?{error}:{}),...(value?.logPath?{diagnosticLog:value.logPath}:{}),...(theory?{theory}:{}),
+        ...(sourceArtifact?{sourceArtifact,sourceHash}:{})}))}
     continue
   }
   const rawRejected=log.split(/\r?\n/).filter(s=>s.startsWith("REJECT "))
@@ -302,12 +315,18 @@ function record(s,status){
   let final=s.parts.length===1 && !checked.length?status:
     !checked.length?'batch-unconfirmed':
     checked.length!==s.parts.length || s.r.rejected.length || s.r.unresolvedDiagnostics?.length?'partial-checked':'batch-checked'
+  if(s.r.recovery){
+    const complete=checked.length===s.parts.length&&!s.r.rejected.length&&!s.r.missing.length&&
+      !s.r.unresolvedDiagnostics?.length
+    final=complete?'manifest-recovery-checked':'manifest-recovery-partial'
+  }
   if(s.r.unreachable?.length){
     if(final==='batch-checked')final='unreachable-batch-checked'
     else if(final==='partial-checked')final='unreachable-partial-checked'
     else final=`unreachable-${final}`
   }
-  report(s.r,final,{theory:s.original,mapping,parts:s.parts.map(({name,status,map})=>({name,status,map})),
+  report(s.r,final,{theory:s.original,mapping,parts:s.parts.map(({name,status,map,sourceTheory,sourceArtifact,sourceHash,manifestLines})=>
+    ({name,status,map,...(sourceTheory?{sourceTheory}:{}),...(sourceArtifact?{sourceArtifact,sourceHash}:{}),...(manifestLines?{manifestLines}:{})})),
     ...(s.r.recovery?{recovery:s.r.recovery}:{})})
 }
 // Keep the original source order and partition even a single failed theory.
@@ -325,7 +344,8 @@ function isolate(s){
     const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
     if(prefix===header)throw Error('invalid header '+s.name)
     writeFileSync(base+'/'+name+'.thy',prefix+blocks.slice(start,end).join('')+'end\n')
-    return {name,r:s.r,map:s.map.slice(start,end)}
+    return {name,r:s.r,map:s.map.slice(start,end),...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
+      ...(s.manifestLines?{manifestLines:s.manifestLines}:{})}
   })
   s.parts.splice(index,1,...children)
   for(const child of children)check([{...child,parts:s.parts,original:s.original}])
@@ -352,7 +372,8 @@ function queueLemmas(s){
     const name=s.name+(s.name===s.original?'P'+i:path.replaceAll('0','L').replaceAll('1','R'))
     const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
     writeFileSync(base+'/'+name+'.thy',prefix+block+'end\n')
-    return {name,r:s.r,map:[s.map[i]]}
+    return {name,r:s.r,map:[s.map[i]],...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
+      ...(s.manifestLines?{manifestLines:s.manifestLines}:{})}
   })
   s.parts.splice(index,1,...children)
   for(const child of children)retries.push({...child,parts:s.parts,original:s.original,modularPower:s.modularPower})
