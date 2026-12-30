@@ -3758,6 +3758,70 @@ lemma bridge_add: "(n*k + r) + (n*j + s) = n*(k+j) + (r+s)" for n k r j s :: int
   by (simp add: algebra_simps)
 "#
 
+def signedBitNormalizers : String :=
+  r#"lemma bridge_signed_abs_nat:
+  "nat (abs (if 2*u < m then int u else int u - int m)) =
+    (if 2*u < m then u else m-u)" if "u < m" for u m :: nat
+  using that by (cases "2*u < m"; auto simp: of_nat_diff)
+lemma bridge_signed_abs_nat_mod:
+  "nat (abs (if 2*u < m then int u else int u - int m)) mod m =
+    (if 2*u < m then u else m-u)" if "u < m" for u m :: nat
+proof (cases "2*u < m")
+  case True
+  then show ?thesis using that by (simp add: bridge_signed_abs_nat)
+next
+  case False
+  have pos: "0 < u" using False that by arith
+  have small: "m-u < m" using pos by simp
+  show ?thesis using False that small by (simp add: bridge_signed_abs_nat)
+qed
+lemma bridge_bit_at:
+  "((x div 2^i) mod 2 = 1) \<longleftrightarrow> bit x i" for x i :: nat
+  by (simp add: bit_iff_odd odd_iff_mod_2_eq_one)
+lemma bridge_bit_top:
+  "2^k \<le> x \<longleftrightarrow> bit x k" if "x < 2^(Suc k)" for x k :: nat
+proof -
+  have qpos: "0 < 2^k" by simp
+  have qbound: "x div 2^k < 2" using that by (simp add: div_less_iff_less_mult)
+  have threshold: "2^k \<le> x \<longleftrightarrow> 1 \<le> x div 2^k"
+    using qpos by (simp add: less_eq_div_iff_mult_less_eq)
+  show ?thesis using qbound threshold
+    by (simp add: bit_iff_odd odd_iff_mod_2_eq_one; presburger)
+qed
+lemma bridge_pow_bit_top:
+  "2^(w - Suc 0) \<le> x \<longleftrightarrow> bit x (w - Suc 0)" if "x < 2^w" for x w :: nat
+  using that by (cases w) (simp_all add: bridge_bit_top)
+lemma bridge_msb_bit:
+  "2*x \<ge> 2^w \<longleftrightarrow> bit x (w - Suc 0)" if "x < 2^w" for x w :: nat
+proof (cases w)
+  case 0
+  then show ?thesis using that by simp
+next
+  case (Suc k)
+  then show ?thesis using that
+    by (simp add: bridge_bit_top power_Suc mult.commute; arith)
+qed
+lemma bridge_bit_reverse_index:
+  "((x div 2^i) mod 2 = 1) \<longleftrightarrow>
+    (i < w \<and> (w - Suc 0 - i < w \<and>
+      ((x div 2^(w - Suc 0 - (w - Suc 0 - i))) mod 2 = 1)))"
+    if "x < 2^w" for x i w :: nat
+proof (cases "i < w")
+  case True
+  have inner: "w - Suc 0 - (w - Suc 0 - i) = i" using True by arith
+  have bound: "w - Suc 0 - i < w" using True by arith
+  show ?thesis using True inner by simp
+next
+  case False
+  have wi: "w \<le> i" using False by arith
+  have pow: "2^w \<le> 2^i" using wi by (rule power_increasing; simp)
+  have xi: "x < 2^i" using that pow by arith
+  have qlt: "x div 2^i < 1" using xi by (simp add: div_less_iff_less_mult)
+  have zero: "x div 2^i = 0" using qlt by simp
+  show ?thesis using False zero by simp
+qed
+"#
+
 def focusedArith? (prop : String) : Option String := do
   let parts := prop.splitOn "\\<longrightarrow>"
   let goal := parts.getLast!
@@ -4985,7 +5049,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
+          if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
+            "  by (((rule allI | rule impI)+; solves \<open>simp add: Let_def bridge_signed_abs_nat_mod\<close>) | (" ++ standard ++ "))"
+          else if prop.contains "mod 2 = (1::nat)" &&
+              (prop.splitOn "mod 2 = (1::nat)").length >= 3 then
+            "  by (((rule allI | rule impI)+; (simp only: One_nat_def)?; (rule bridge_bit_reverse_index, assumption)) | (" ++ standard ++ "))"
+          else if prop.contains "mod 2 = (1::nat)" && prop.contains "2 ^" then
+            "  by (((rule allI | rule impI)+; solves \<open>simp add: bridge_bit_at bridge_pow_bit_top bridge_msb_bit\<close>) | (" ++ standard ++ "))"
+          else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
@@ -5109,6 +5180,10 @@ lemma bridge_lexD:
   by (induction xs arbitrary: ys) (case_tac ys; auto split: if_splits)+
 "#
     out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
+  if out.contains "bridge_signed_abs_nat_mod" || out.contains "bridge_bit_at" ||
+      out.contains "bridge_pow_bit_top" || out.contains "bridge_msb_bit" ||
+      out.contains "bridge_bit_reverse_index" then
+    out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
     -- domain-based solver this also works in rings with zero divisors.
