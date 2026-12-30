@@ -880,6 +880,54 @@ def machineWidth? (name : Name) : Option (String × Bool) :=
 
 def machineType? (e : Expr) := e.constName?.bind machineWidth?
 
+private def literalNatValue? (e : Expr) : Option Nat :=
+  if let some value := e.rawNatLit? then some value
+  else if e.isAppOfArity ``OfNat.ofNat 3 then do
+    let #[type, value, inst] := e.getAppArgs | none
+    guard (type.consumeMData.isConstOf ``Nat)
+    guard (inst == mkApp (mkConst ``instOfNatNat) value)
+    value.rawNatLit?
+  else none
+
+def standardMinMaxOperator? (fn inst t : Expr) : Option String := do
+  let op ← if fn.isConstOf ``Min.min then pure "min"
+    else if fn.isConstOf ``Max.max then pure "max"
+    else none
+  if t.isAppOfArity ``BitVec 1 then
+    let instanceName := if op == "min" then ``BitVec.instMin else ``BitVec.instMax
+    guard (inst.isAppOfArity instanceName 1 && inst.appArg! == t.appArg!)
+    return op
+  guard (machineType? t).isSome
+  let instanceName := Name.mkSimple ((if op == "min" then "instMin" else "instMax") ++ t.constName!.toString)
+  guard (inst.isConstOf instanceName)
+  return op
+
+def minMaxCommutativityOperator? (e : Expr) : Option String := Id.run do
+  let .forallE _ firstDomain firstBody _ := e.consumeMData | return none
+  let .forallE _ secondDomain body _ := firstBody.consumeMData | return none
+  let firstDomain := firstDomain.consumeMData
+  let secondDomain := secondDomain.consumeMData
+  unless firstDomain == secondDomain do return none
+  if let .forallE .. := body.consumeMData then return none
+  let type := firstDomain
+  if type.isAppOfArity ``BitVec 1 then
+    unless (literalNatValue? type.appArg!).isSome do return none
+  else unless (machineType? type).isSome do return none
+  let body := body.consumeMData
+  unless body.isAppOfArity ``Eq 3 do return none
+  let #[eqType,left,right] := body.getAppArgs | return none
+  unless eqType.consumeMData == type do return none
+  unless left.isAppOfArity ``Min.min 4 || left.isAppOfArity ``Max.max 4 do return none
+  let fn := if left.isAppOfArity ``Min.min 4 then ``Min.min else ``Max.max
+  unless right.isAppOfArity fn 4 do return none
+  let leftArgs := left.getAppArgs
+  let rightArgs := right.getAppArgs
+  unless leftArgs[2]!.isBVar && leftArgs[2]!.bvarIdx! == 1 &&
+      leftArgs[3]!.isBVar && leftArgs[3]!.bvarIdx! == 0 do return none
+  unless leftArgs[0]! == type && rightArgs[0]! == type && leftArgs[1]! == rightArgs[1]! &&
+      leftArgs[2]! == rightArgs[3]! && leftArgs[3]! == rightArgs[2]! do return none
+  standardMinMaxOperator? left.getAppFn leftArgs[1]! type
+
 -- Distinguish data-valued Pi types from quantified propositions.
 partial def guardedType (t : Expr) : Bool :=
   if (machineType? t).isSome || (carrier? t).isSome || t.isAppOfArity ``Subtype 2 || t.isAppOfArity ``Vector 2 ||
@@ -1594,11 +1642,6 @@ def literalStringCharAtByteOffset? (value : String) (byteOffset : Nat) : Option 
       if offset == byteOffset then some char.toNat
       else go rest (offset + utf8ByteSize char)
   go value.toList 0
-
-private def literalNatValue? (e : Expr) : Option Nat :=
-  if let some value := e.rawNatLit? then some value
-  else if e.isAppOfArity ``OfNat.ofNat 3 then e.getAppArgs[1]!.rawNatLit?
-  else none
 
 private def literalStringPosGet? (e : Expr) : Option (String × Nat × Nat) := do
   unless e.isAppOfArity ``String.Pos.get 3 do none
@@ -3226,6 +3269,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           if fn == k && inst.isAppOfArity wrap 2 && inst.appArg!.isConstOf base then
             return s!"({← emit a ctx} {op} {← emit b ctx})"
     if let [t,inst,a,b] := as then
+      if let some op := standardMinMaxOperator? e.getAppFn inst t then
+        let x ← emit a ctx
+        let y ← emit b ctx
+        if t.isAppOfArity ``BitVec 1 then return s!"({op} {x} {y})"
+        let some (w,signed) := machineType? t | throw "standard machine Min/Max type changed"
+        if signed then return bitsOfInt w s!"({op} {signedBits w x} {signedBits w y})"
+        return s!"({op} {x} {y})"
       if let some rel := orderName? inst then
         if fn == ``LE.le || fn == ``LT.lt then return s!"({rel} {← emit a ctx} {← emit b ctx})"
         if fn == ``GE.ge || fn == ``GT.gt then return s!"({rel} {← emit b ctx} {← emit a ctx})"
@@ -4729,6 +4779,47 @@ def nativeCertificate? (env : Environment) (n : Name) (prop proof : Expr) : Opti
   guard (decl.type == expected)
   return ax
 
+partial def nativeReflectUsesAxiom (e : Expr) (reflect ax : Name) : Bool :=
+  if e.isApp && e.getAppFn.isConstOf reflect && e.getAppArgs.size == 3 &&
+      e.getAppArgs[2]!.getUsedConstants.contains ax then true
+  else match e with
+    | .app f a => nativeReflectUsesAxiom f reflect ax || nativeReflectUsesAxiom a reflect ax
+    | .lam _ t b _ | .forallE _ t b _ => nativeReflectUsesAxiom t reflect ax || nativeReflectUsesAxiom b reflect ax
+    | .letE _ t v b _ => nativeReflectUsesAxiom t reflect ax || nativeReflectUsesAxiom v reflect ax || nativeReflectUsesAxiom b reflect ax
+    | .mdata _ b => nativeReflectUsesAxiom b reflect ax
+    | .proj _ _ b => nativeReflectUsesAxiom b reflect ax
+    | _ => false
+
+def nativeBvReflectName : Name :=
+  Name.str (Name.str (Name.str (Name.str (Name.str Name.anonymous "Std")
+    "Tactic") "BVDecide") "Reflect") "unsat_of_verifyBVExpr_eq_true"
+
+def nativeBvDecideCertificate? (env : Environment) (n : Name) (proof : Expr)
+    (axs : Array Name) : Option (Array Name) := do
+  let standardAxioms := [``propext, ``Classical.choice, ``Quot.sound]
+  let untrusted := axs.filter fun ax => !standardAxioms.contains ax
+  guard (!untrusted.isEmpty)
+  for ax in untrusted do
+    let .str parent suffix := ax | none
+    guard (parent == n ++ `_native.bv_decide)
+    let parts := suffix.splitOn "_"
+    let "ax" :: indices := parts | none
+    guard (!indices.isEmpty && indices.all fun index => index.toNat?.isSome)
+  let reflect := nativeBvReflectName
+  let direct := untrusted.all fun ax => nativeReflectUsesAxiom proof reflect ax
+  if direct then return untrusted
+  let (expanded, fuel) := expandProofHelpers env n proof 4096
+  guard (fuel > 0)
+  guard (untrusted.all fun ax =>
+    nativeReflectUsesAxiom expanded reflect ax)
+  return untrusted
+
+def statementUsesForbiddenAxiom (env : Environment) (statement : Expr) : Bool :=
+  statement.getUsedConstants.any fun name =>
+    match env.find? name with
+    | some (.axiomInfo _) => ![``propext, ``Classical.choice, ``Quot.sound].contains name
+    | _ => false
+
 -- A sufficient HOL obligation for the fragment that observes an indexed
 -- value only via ctorIdx. Quantifying over all naturals overapproximates
 -- the possible tags. HEq gives equality of tags only at matching indices.
@@ -5898,7 +5989,8 @@ partial def hasBitVecLastBitTest (e : Expr) : Bool := Id.run do
   | _ => return false
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
-    (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[]) : CoreM String := do
+    (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])
+    (statementReplay : Bool := false) : CoreM String := do
   let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   let mut stringPosGetDefined := false
   let mut count := 0
@@ -5955,6 +6047,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       (match n with | .str _ s => s.startsWith "SurveyExample" | _ => false)
     unless info.isTheorem || namedExample do continue
     let some value := info.value? true | continue
+    let mut sourceLine := 0
     if let some lines := wanted then
       let line? ← match recoveredExampleLine? with
         | some line => pure (some line)
@@ -5971,6 +6064,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       unless lines.contains line do
         IO.println s!"UNMAPPED {n}"
         continue
+      sourceLine := line
       IO.println s!"SOURCE {line} {n}"
     else if n.isInternal then continue
     let mut deriv := none
@@ -6005,10 +6099,27 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           continue
     let axs ← collectAxioms n
     let native? := nativeCertificate? env n info.type value
+    let nativeBv? := nativeBvDecideCertificate? env n value axs
+    if statementReplay then
+      let standardAxioms := [``propext, ``Classical.choice, ``Quot.sound]
+      let untrusted := axs.filter fun ax => !standardAxioms.contains ax
+      IO.println s!"STATEMENT-AXIOMS {n} {String.intercalate "," (untrusted.toList.map toString)}"
+      if n.toString.endsWith ".SurveyExample1" || n.toString.endsWith ".SurveyExample6" then
+        let (expanded, fuel) := expandProofHelpers env n value 4096
+        let direct := untrusted.filter fun ax => nativeReflectUsesAxiom value nativeBvReflectName ax
+        let throughHelpers := untrusted.filter fun ax => nativeReflectUsesAxiom expanded nativeBvReflectName ax
+        IO.println s!"STATEMENT-PROOF-GATE {n} fuel={fuel} direct={String.intercalate "," (direct.toList.map toString)} helpers={String.intercalate "," (throughHelpers.toList.map toString)}"
+    let statementOnly := statementReplay && nativeBv?.isSome &&
+      (minMaxCommutativityOperator? info.type).isSome &&
+      !statementUsesForbiddenAxiom env info.type
     if let some ax := axs.find? (fun a => native? != some a && ![``propext, ``Classical.choice, ``Quot.sound].contains a) then
-      unless survey do throwError "{n}: forbidden axiom {ax}"
-      IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
-      continue
+      if statementOnly then
+        IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
+      else
+        unless survey do throwError "{n}: forbidden axiom {ax}"
+        IO.println s!"REJECT axiom {n} forbidden axiom {ax}"
+        continue
+    if statementReplay && !statementOnly then continue
     -- Triple.iff is an explicit equivalence conversion. Predicate-transformer
     -- normalization remains defeq-only and tries the pinned simp rules first.
     let tripleLowering? ← if (info.type.find? fun e => e.isAppOf ``Std.WP.Triple).isSome then
@@ -6231,11 +6342,16 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let (sourceProof, _) := expandProofHelpers env n value 1024
+    let sourceProof := if statementOnly then info.type else (expandProofHelpers env n value 1024).1
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
-    let rules? := if !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
-    let proof := match rules? with
+    let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    let proof := if statementOnly then
+        match minMaxCommutativityOperator? info.type with
+        | some "min" => "  by (simp add: min.commute)"
+        | some "max" => "  by (simp add: max.commute)"
+        | _ => "  by fail"
+      else match rules? with
       | some rules =>
         let rules := if prop.contains "(gcd " then
             rules.map (fun r => if r == "rule refl | simp" then "rule refl | simp add: gcd_non_0_nat" else r)
@@ -6550,11 +6666,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let proof := if rules?.isSome && prop.contains "(let " then
         "  unfolding Let_def\n" ++ proof
       else proof
-    IO.println s!"l{count} {n} {axs} {rules?.isSome || deriv.isSome}"
+    let lemmaName := if statementOnly then s!"statement_repro{count}" else s!"l{count}"
+    if statementOnly then
+      IO.println s!"STATEMENT-CANDIDATE {sourceLine} {n} {lemmaName}"
+    else
+      IO.println s!"l{count} {n} {axs} {rules?.isSome || deriv.isSome}"
     if prop.contains "bridge_string_pos_get" && !stringPosGetDefined then
       out := out ++ "fun bridge_utf8_size :: \"nat \\<Rightarrow> nat\" where\n  \"bridge_utf8_size c = (if c < 128 then 1 else if c < 2048 then 2 else if c < 65536 then 3 else 4)\"\nfun bridge_string_pos_get :: \"nat list \\<Rightarrow> nat \\<Rightarrow> nat option\" where\n  \"bridge_string_pos_get [] p = None\"\n| \"bridge_string_pos_get (c # cs) p = (if p = 0 then Some c else if p < bridge_utf8_size c then None else bridge_string_pos_get cs (p - bridge_utf8_size c))\"\n"
       stringPosGetDefined := true
-    out := out ++ s!"lemma l{count}: \"{prop}\"\n{proof}\n"
+    out := out ++ s!"lemma {lemmaName}: \"{prop}\"\n{proof}\n"
     for h : j in [:bounds.size] do
       let (params,bound) := bounds[j]
       let typed := params
@@ -6564,10 +6684,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       out := out ++ s!"lemma range_{count}_{j}: \"{goal}\"\nproof (intro allI)\n  fix {fixed}\n  show \"{bound}\" by (induction idx) (auto split: if_splits)\nqed\n"
     -- Keep the dependency check in the same block as its source theorem
     -- so partitioning a survey cannot separate it from the proofs.
-    let names := [s!"l{count}"] ++ (List.range bounds.size).map fun j => s!"range_{count}_{j}"
+    let names := [lemmaName] ++ (List.range bounds.size).map fun j => s!"range_{count}_{j}"
     out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++
-      String.intercalate " " names ++ "}) then () else error \"oracle dependency: l" ++
-      toString count ++ "\"\\<close>\n"
+      String.intercalate " " names ++ "}) then () else error \"oracle dependency: " ++
+      lemmaName ++ "\"\\<close>\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
   if out.contains "bridge_bounds)" then
@@ -7301,8 +7421,13 @@ private def runFrontendForRecovery (input : String) (opts : Options) (fileName :
 
 unsafe def main (args : List String) : IO Unit := do
   let recovery := args.head? == some "--survey-recovery"
-  let survey := args.head? == some "--survey" || recovery
+  let statementReplay := args.head? == some "--statement-replay"
+  let survey := args.head? == some "--survey" || recovery || statementReplay
   let (file,dest,wanted) ← match args with
+    | ["--statement-replay",file,dest,manifest] => do
+      let lines := (← IO.FS.readFile manifest).splitOn ","
+      let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
+      pure (file,dest,some ns.toArray)
     | ["--survey",file,dest,manifest] => do
       let lines := (← IO.FS.readFile manifest).splitOn ","
       let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
@@ -7312,7 +7437,7 @@ unsafe def main (args : List String) : IO Unit := do
       let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
       pure (file,dest,some ns.toArray)
     | ["--survey",file,dest] | [file,dest] => pure (file,dest,none)
-    | _ => throw (IO.userError "expected [--survey] INPUT.lean OUTPUT.thy [survey-lines]")
+    | _ => throw (IO.userError "expected [--survey|--statement-replay] INPUT.lean OUTPUT.thy survey-lines")
   let statusFile ← if recovery then
     match args with
     | ["--survey-recovery",_,_,_,statusFile] => pure statusFile
@@ -7365,6 +7490,6 @@ unsafe def main (args : List String) : IO Unit := do
       recoveredMappings := recoveredMappings.push (name, recovered.line)
     let env ← getEnv
     let recoverySupport := addExamples.foldl (fun names recovered => names ++ recovered.support.map Prod.fst) #[]
-    Bridge.render env survey wanted recoveredMappings recoverySupport
+    Bridge.render env survey wanted recoveredMappings recoverySupport statementReplay
   let (result,_) ← core.toIO {fileName := file, fileMap := default} {env}
   IO.FS.writeFile dest result
