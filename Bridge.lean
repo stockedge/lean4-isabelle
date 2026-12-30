@@ -5607,10 +5607,10 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (wanted : Arr
   let mut recovered := #[]
   for command in commandSnapshots?.getD #[] do
     if command.decls.size != 1 || command.bodies.size != 1 then continue
-    let decl := command.decls[0]!
+    let some decl := command.decls[0]? | continue
     let line := decl.line
     if !wanted.contains line then continue
-    let body := command.bodies[0]!
+    let some body := command.bodies[0]? | continue
     if !recoverySpanContains decl.valueSpan body.span then
       IO.println s!"EXAMPLE-REJECT {line} body-span-mismatch"
       continue
