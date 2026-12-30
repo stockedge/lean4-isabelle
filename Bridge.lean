@@ -289,7 +289,8 @@ private def isCompleteLatticeOperator (e : Expr) : Bool :=
   let fn := e.getAppFn
   [``Lean.Order.join, ``Lean.Order.meet, ``Lean.Order.iSup, ``Lean.Order.iInf,
     ``Lean.Order.top, ``Lean.Order.bot, ``Lean.Order.CompleteLattice.ofProp,
-    ``Lean.Order.himp].any (fun n => fn.isConstOf n)
+    ``Lean.Order.CompleteLattice.sup, ``Lean.Order.inf, ``Lean.Order.himp].any
+      (fun n => fn.isConstOf n)
 
 -- Reduce predicate-transformer applications to expose their state computation,
 -- while leaving complete-lattice operations intact for the pointwise lowering
@@ -1561,6 +1562,13 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if fn == ``Lean.Order.bot && args.size == 2 then
       if let some i := abstractCompleteCCPOIndex? args[0]! args[1]! then
         return s!"(bot::'a{i}::complete_lattice)"
+    if (fn == ``Lean.Order.CompleteLattice.sup || fn == ``Lean.Order.inf) && args.size == 3 then
+      let kind ← ty args[0]!
+      let predicate ← emit args[2]! ctx
+      let value := s!"latticeValue{ctx.length}"
+      let operation := if fn == ``Lean.Order.CompleteLattice.sup then "Sup" else "Inf"
+      return "(" ++ operation ++ " {" ++ value ++ "::" ++ kind ++ ". (" ++
+        predicate ++ " " ++ value ++ ")})"
     if args.size >= 2 && (abstractCompletePairIndex? args[0]! args[1]!).isSome then
       let kind ← ty args[0]!
       if fn == ``Lean.Order.join && args.size == 4 then
@@ -5355,7 +5363,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat)) : C
         else if prop.contains "else f z = undefined" && prop.contains "None" then
           "  by ((auto split: if_splits; fail) | (simp only: mem_Collect_eq if_bool_eq_conj; blast))"
         else if prop.contains "else f z = undefined" then
-          if prop.contains "::complete_lattice" && prop.contains "\\<le> (inf " then
+          if prop.contains "::complete_lattice" && prop.contains "\\<le> (inf " &&
+              prop.contains "then (top::" && prop.contains "else (bot::" then
             -- A pointwise premise bounds by a meet; `le_inf_iff` exposes
             -- both projections, including the first projection used by the
             -- conclusion, without searching for a lattice witness.
