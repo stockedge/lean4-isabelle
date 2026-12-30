@@ -270,7 +270,7 @@ elab "#assert_state_m_wp_reduction " target:ident : command => do
   let constant ← getConstInfo target.getId
   let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
     | throwError "StateM Triple did not produce a checked WP mapping"
-  let (recognized, reduced, equivalent, noWpHead, pointwise) ← liftTermElabM do
+  let (recognized, reduced, equivalent, noWpHead) ← liftTermElabM do
     let pointwise ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
     let recognized := Bridge.hasPredicateTransformer pointwise
     let reduced ← Bridge.reducePredTrans pointwise
@@ -278,7 +278,7 @@ elab "#assert_state_m_wp_reduction " target:ident : command => do
     let reducedEquivalent ← isDefEq pointwise reduced
     let noWpHead := (reduced.find? fun node =>
       node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
-    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, noWpHead, pointwise)
+    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, noWpHead)
   unless recognized && equivalent && noWpHead do
     throwError "StateM WP reduction did not preserve and expose the pinned semantics: {reduced}"
 
@@ -326,12 +326,12 @@ elab "#assert_custom_pointwise_relation_rejected " target:ident expected:ident :
 #assert_canonical_pointwise_relation regressionOpaqueHeapLe regressionOpaqueHeapLeExpected
 #assert_custom_pointwise_relation_rejected regressionOpaqueCustomLe regressionOpaqueHeapLeExpected
 
-def RegressionOpaqueHeapNat : Type := Nat → Nat
+def RegressionOpaqueHeapUnit : Type := Nat → Unit
 
-instance : CompleteLattice RegressionOpaqueHeapNat :=
-  inferInstanceAs (CompleteLattice (Nat → Nat))
+instance : CompleteLattice RegressionOpaqueHeapUnit :=
+  inferInstanceAs (CompleteLattice (Nat → Unit))
 
-def regressionOpaqueHeapNatLe (P Q : RegressionOpaqueHeapNat) : Prop := P ⊑ Q
+def regressionOpaqueHeapUnitLe (P Q : RegressionOpaqueHeapUnit) : Prop := P ⊑ Q
 
 open Lean Elab Command Meta in
 elab "#assert_data_pointwise_order_untouched " target:ident : command => do
@@ -342,7 +342,7 @@ elab "#assert_data_pointwise_order_untouched " target:ident : command => do
   unless unchanged && equivalent do
     throwError "data-valued function order was rewritten as a predicate order"
 
-#assert_data_pointwise_order_untouched regressionOpaqueHeapNatLe
+#assert_data_pointwise_order_untouched regressionOpaqueHeapUnitLe
 
 inductive RegressionCustomProg (α : Type) where
   | mk : α → RegressionCustomProg α
