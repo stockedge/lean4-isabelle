@@ -4322,6 +4322,42 @@ partial def hasUnsupportedPresburgerOp (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return hasUnsupportedPresburgerOp b
   | _ => return false
 
+partial def intLinearAtomCounts (e : Expr) : Nat × Nat := Id.run do
+  let e := e.consumeMData
+  let args := e.getAppArgs
+  let intComparison :=
+    (e.isAppOfArity ``LE.le 4 || e.isAppOfArity ``LT.lt 4 ||
+      e.isAppOfArity ``GE.ge 4 || e.isAppOfArity ``GT.gt 4) &&
+      args[0]!.isConstOf ``Int
+  if intComparison then return (1, 0)
+  if e.isAppOfArity ``Dvd.dvd 4 && args[0]!.isConstOf ``Int then return (0, 1)
+  match e with
+  | .app f a =>
+      let (fb, fd) := intLinearAtomCounts f
+      let (ab, ad) := intLinearAtomCounts a
+      return (fb + ab, fd + ad)
+  | .forallE _ t b _ | .lam _ t b _ =>
+      let (tb, td) := intLinearAtomCounts t
+      let (bb, bd) := intLinearAtomCounts b
+      return (tb + bb, td + bd)
+  | .letE _ t v b _ =>
+      let (tb, td) := intLinearAtomCounts t
+      let (vb, vd) := intLinearAtomCounts v
+      let (bb, bd) := intLinearAtomCounts b
+      return (tb + vb + bb, td + vd + bd)
+  | .mdata _ b | .proj _ _ b => return intLinearAtomCounts b
+  | _ => return (0, 0)
+
+partial def conclusionIsFalse (e : Expr) : Bool := Id.run do
+  match e.consumeMData with
+  | .forallE _ _ body _ => return conclusionIsFalse body
+  | .const name _ => return name == ``False
+  | _ => return false
+
+def isCooperLinearContradiction (e : Expr) : Bool :=
+  let (bounds, divisors) := intLinearAtomCounts e
+  conclusionIsFalse e && (bounds >= 4 || (bounds >= 2 && divisors >= 1))
+
 -- Extract only a direct native_decide certificate for this exact statement.
 -- Discard the certificate and require HOL to prove the statement from scratch.
 -- No other use of an extra axiom is permitted.
@@ -5791,7 +5827,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
           let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
-          if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
+          if prop.contains "::int" && !prop.contains "::nat" &&
+              isCooperLinearContradiction info.type && !hasUnsupportedPresburgerOp info.type then
+            "  by ((intro allI impI; presburger; fail) | (" ++ standard ++ "))"
+          else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
             "  by ((auto simp: min_def max_def; presburger; fail) | (" ++ standard ++ "))"
