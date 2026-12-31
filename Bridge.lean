@@ -6787,6 +6787,17 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else if prop.contains "bridge_rtc" then
           if prop.contains "\\<exists>" then "  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)"
           else "  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))"
+        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
+            prop.contains "bridge_intmodule_zsmul (- (3::int))" &&
+            prop.contains "bridge_intmodule_nsmul (2::nat)" then
+          "  by (((intro allI impI; (rule bridge_intmodule_nsmul_two_three_neg_cancel, assumption, assumption, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
+        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
+            prop.contains "bridge_intmodule_nsmul (3::nat)" &&
+            prop.contains "bridge_intmodule_nsmul (2::nat)" then
+          "  by (((intro allI impI; (rule bridge_intmodule_nsmul_two_three_cancel, assumption, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
+        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
+            prop.contains " + " && prop.contains "= (0::'a::ab_group_add)" then
+          "  by (((intro allI impI; (rule bridge_intmodule_double_zero_cancel, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
         else if hasIntModuleNsmulEqAssumption info.type &&
             (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
           "  by (((rule impI | rule allI)+; (rule bridge_intmodule_nsmul_cancel, assumption, assumption, simp); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
@@ -7566,6 +7577,47 @@ proof -
     using sum by (simp add: bridge_intmodule_nsmul_add)
   have "x + y = 0" by (rule bridge_intmodule_nsmul_cancel[OF inj equal nonzero])
   then show ?thesis by (simp add: add_eq_0_iff2)
+qed
+lemma bridge_intmodule_double_zero_cancel:
+  fixes x :: "'a::ab_group_add"
+  assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::ab_group_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
+    and sum: "x + x = 0"
+  shows "x = 0"
+proof -
+  have equal: "bridge_intmodule_nsmul (2::nat) x = bridge_intmodule_nsmul (2::nat) 0"
+    using sum by simp
+  show ?thesis by (rule bridge_intmodule_nsmul_cancel[OF inj equal]; simp)
+qed
+lemma bridge_intmodule_nsmul_two_three_cancel:
+  fixes x y z :: "'a::ab_group_add"
+  assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::ab_group_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
+    and sum: "bridge_intmodule_nsmul (2::nat) x + bridge_intmodule_nsmul (3::nat) y = 0"
+    and link: "y = bridge_intmodule_nsmul (2::nat) z"
+  shows "x + y + z = 0"
+proof -
+  have doubled: "bridge_intmodule_nsmul (2::nat) (x + bridge_intmodule_nsmul (3::nat) z) = 0"
+    using sum link by (simp add: bridge_intmodule_nsmul_add; abel)
+  have cancel: "x + bridge_intmodule_nsmul (3::nat) z = 0"
+  proof -
+    have equal: "bridge_intmodule_nsmul (2::nat) (x + bridge_intmodule_nsmul (3::nat) z) = bridge_intmodule_nsmul (2::nat) 0"
+      using doubled by simp
+    show ?thesis by (rule bridge_intmodule_nsmul_cancel[OF inj equal]; simp)
+  qed
+  show ?thesis using link cancel by (simp add: bridge_intmodule_nsmul_three; abel)
+qed
+lemma bridge_intmodule_nsmul_two_three_neg_cancel:
+  fixes x y z :: "'a::ab_group_add"
+  assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::ab_group_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
+    and not_zero: "x + y + z \<noteq> 0"
+    and scalar: "bridge_intmodule_zsmul (- (3::int)) y = bridge_intmodule_nsmul (2::nat) x"
+    and link: "y = bridge_intmodule_nsmul (2::nat) z"
+  shows False
+proof -
+  have sum: "bridge_intmodule_nsmul (2::nat) x + bridge_intmodule_nsmul (3::nat) y = 0"
+    using scalar by (simp add: bridge_intmodule_zsmul_neg_three; abel)
+  have result: "x + y + z = 0"
+    by (rule bridge_intmodule_nsmul_two_three_cancel[OF inj sum link])
+  with not_zero show False by contradiction
 qed
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
