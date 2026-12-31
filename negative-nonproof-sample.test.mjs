@@ -6,7 +6,7 @@ import { buildPinnedNegativeNonproofAudit, proofHoleDependenciesFromNegativeInve
   PINNED_COMMIT } from './pinned-negative-nonproof-audit.mjs'
 import { buildPinned4086NegativeSample } from './negative-nonproof-sample.mjs'
 
-const upstreamRoot = resolve('../upstream')
+const upstreamRoot = resolve(process.env.UPSTREAM_ROOT || '../upstream')
 const inventoryPath = resolve('reports/negative-inventory-52734356523.json')
 const negativeInventory = JSON.parse(readFileSync(inventoryPath, 'utf8'))
 const source = readFileSync(resolve(upstreamRoot, 'tests/elab/4086.lean'), 'utf8')

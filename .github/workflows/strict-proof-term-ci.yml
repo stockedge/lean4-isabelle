@@ -13,6 +13,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -28,10 +34,13 @@ jobs:
           tar -xzf isabelle.tar.gz
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
       - name: Check strict source proof-term replay
+        env:
+          UPSTREAM_ROOT: ${{ github.workspace }}/upstream
         run: |
           node strict-proof-terms.mjs
           node strict-proof-terms.test.mjs
           node strict-rejected-only.mjs
+          node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,3 +56,40 @@ jobs:
             build/strict-proof-rejected-only/ROOT
             build/strict-proof-rejected-only/lines.csv
             build/strict-proof-rejected-only/bridge.log
+  term-certificate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned Lean and Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Check standalone term certificate
+        run: node term-certificate-e2e.mjs
+      - name: Check term certificate parser and tamper cases
+        run: node --test term-certificate.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: standalone-term-certificate
+          path: |
+            term-certificate-source_identity.json
+            term-certificate-source_second.json
+            term-certificate-bound-manifest.json
+            term-certificate-session/ROOT
+            term-certificate-session/MinimalTermCertificate.thy
+            term-certificate-session/TermCertificateReplay.thy
+            build/term-certificate-ci/runner.log

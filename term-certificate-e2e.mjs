@@ -173,14 +173,15 @@ export function runTermCertificateE2E() {
   let output
   try {
     output = run(process.platform === 'win32' ? 'isabelle.cmd' : 'isabelle',
-      ['build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-D', 'term-certificate-session'],
+      ['build', '-c', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-D', 'term-certificate-session'],
       { maxBuffer: 8 * 1024 * 1024 })
   } catch (error) {
     writeFileSync(logPath, error instanceof Error ? error.message + '\n' : String(error) + '\n')
     throw error
   }
   writeFileSync(logPath, `isabelleExitCode=0\n${output}`)
-  if (!/elapsed time/.test(output)) throw Error(`Isabelle produced no session completion summary: ${output}`)
+  if (!/^Finished TermCertificate \(\d+:\d+:\d+ elapsed time(?:, .*? cpu time, factor \d+(?:\.\d+)?)?\)$/m.test(output))
+    throw Error(`Isabelle did not freshly finish the TermCertificate session: ${output}`)
   return { identity, second, output, theory, manifest }
 }
 
