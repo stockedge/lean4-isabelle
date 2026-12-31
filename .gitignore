@@ -1,4 +1,5 @@
 build/
+term-certificate-bound-manifest.json
 hs_err_*.log
 Check.lean
 *.olean
