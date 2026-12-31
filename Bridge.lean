@@ -7122,6 +7122,30 @@ private def strictProofEmit (expression : Expr) (context : Array StrictProofBind
     emit (expression.abstract (context.map fun binder => mkFVar binder.fvarId))
       (context.toList.reverse.map (fun binder => some binder.valueName))
 
+private partial def strictDataExpr? (env : Environment) (context : Array StrictProofBinder) (expression : Expr) : Except String Unit :=
+  match expression with
+  | .fvar id =>
+      match context.find? (fun binder => binder.fvarId == id) with
+      | some binder => if binder.proofName.isNone then .ok () else .error "proof binder used as data"
+      | none => .error "data term refers to a local variable outside its exact binder context"
+  | .const name _ =>
+      if env.isConstructor name then .ok () else .error "unsupported data constant"
+  | .lit _ => .ok ()
+  | .app fn arg => do
+      strictDataExpr? env context fn
+      strictDataExpr? env context arg
+  | .mdata _ body => strictDataExpr? env context body
+  | _ => .error "unsupported data expression form"
+
+private def strictTermEmit (env : Environment) (expression : Expr) (context : Array StrictProofBinder) : Except String String := do
+  strictDataExpr? env context expression
+  strictProofEmit expression context
+
+private def strictEqArgs? (expression : Expr) : Option (Expr × Expr × Expr) := do
+  guard (expression.isAppOfArity ``Eq 3)
+  let args := expression.getAppArgs
+  return (args[0]!, args[1]!, args[2]!)
+
 private def strictIndent (text : String) (spaces : Nat) : String :=
   let indentation := String.ofList (List.replicate spaces ' ')
   String.intercalate "\n" ((text.splitOn "\n").map fun line => indentation ++ line)
@@ -7184,7 +7208,147 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
       | none => return .error "proof refers to a local variable outside its exact binder context"
   | _, .mdata _ body => strictProofTermBody env ds goal body context
   | _, _ =>
-      if proof.isAppOfArity ``Eq.refl 2 then
+      if proof.isAppOfArity ``Eq.symm 4 then
+        unless goal.isAppOfArity ``Eq 3 do
+          return .error "equality symmetry has a non-equality goal"
+        let args := proof.getAppArgs
+        let goalArgs := goal.getAppArgs
+        unless ← Meta.isDefEq args[0]! goalArgs[0]! do
+          return .error "symmetry carrier differs from its exact goal"
+        unless ← Meta.isDefEq args[1]! goalArgs[2]! do
+          return .error "symmetry left endpoint differs from its exact goal"
+        unless ← Meta.isDefEq args[2]! goalArgs[1]! do
+          return .error "symmetry right endpoint differs from its exact goal"
+        let leftText ← match strictTermEmit env args[1]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported symmetry endpoint"
+        let rightText ← match strictTermEmit env args[2]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported symmetry endpoint"
+        let premise ← Meta.inferType args[3]!
+        let some (premiseCarrier, premiseLeft, premiseRight) := strictEqArgs? premise
+          | return .error "symmetry premise is not an exact equality"
+        unless ← Meta.isDefEq premiseCarrier args[0]! do
+          return .error "symmetry premise carrier differs from its exact source"
+        unless ← Meta.isDefEq premiseLeft args[1]! do
+          return .error "symmetry premise left endpoint differs from its exact source"
+        unless ← Meta.isDefEq premiseRight args[2]! do
+          return .error "symmetry premise right endpoint differs from its exact source"
+        let premiseText ← match strictProofEmit premise context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported symmetry premise"
+        let child ← strictProofTermBody env ds premise args[3]! context
+        match child with
+        | .error error => return .error error
+        | .ok body =>
+            return .ok ("proof (rule HOL.sym)\n" ++ strictGoalProof (s!"{leftText} = {rightText}") body ++ "\nqed")
+      if proof.isAppOfArity ``Eq.trans 6 then
+        unless goal.isAppOfArity ``Eq 3 do
+          return .error "equality transitivity has a non-equality goal"
+        let args := proof.getAppArgs
+        let goalArgs := goal.getAppArgs
+        unless ← Meta.isDefEq args[0]! goalArgs[0]! do
+          return .error "transitivity carrier differs from its exact goal"
+        unless ← Meta.isDefEq args[1]! goalArgs[1]! do
+          return .error "transitivity source differs from its exact goal"
+        unless ← Meta.isDefEq args[3]! goalArgs[2]! do
+          return .error "transitivity target differs from its exact goal"
+        let sourceText ← match strictTermEmit env args[1]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported transitivity source"
+        let middleText ← match strictTermEmit env args[2]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported transitivity intermediate"
+        let targetText ← match strictTermEmit env args[3]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported transitivity target"
+        let firstType ← Meta.inferType args[4]!
+        let secondType ← Meta.inferType args[5]!
+        let some (firstCarrier, firstLeft, firstRight) := strictEqArgs? firstType
+          | return .error "first transitivity premise is not an exact equality"
+        let some (secondCarrier, secondLeft, secondRight) := strictEqArgs? secondType
+          | return .error "second transitivity premise is not an exact equality"
+        unless ← Meta.isDefEq firstCarrier args[0]! do
+          return .error "first transitivity carrier differs from its source"
+        unless ← Meta.isDefEq firstLeft args[1]! do
+          return .error "first transitivity source differs from its exact term"
+        unless ← Meta.isDefEq firstRight args[2]! do
+          return .error "first transitivity intermediate differs from its exact term"
+        unless ← Meta.isDefEq secondCarrier args[0]! do
+          return .error "second transitivity carrier differs from its source"
+        unless ← Meta.isDefEq secondLeft args[2]! do
+          return .error "second transitivity intermediate differs from its exact term"
+        unless ← Meta.isDefEq secondRight args[3]! do
+          return .error "second transitivity target differs from its exact term"
+        let first ← strictProofTermBody env ds firstType args[4]! context
+        let second ← strictProofTermBody env ds secondType args[5]! context
+        let firstText ← match strictProofEmit firstType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported first transitivity premise"
+        let secondText ← match strictProofEmit secondType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported second transitivity premise"
+        match first, second with
+        | .ok firstProof, .ok secondProof =>
+            return .ok ("proof (rule HOL.trans)\n" ++ strictGoalProof firstText firstProof ++ "\nnext\n" ++
+              strictGoalProof secondText secondProof ++ "\nqed")
+        | .error error, _ => return .error error
+        | _, .error error => return .error error
+      if proof.isAppOfArity ``congrArg 6 then
+        unless goal.isAppOfArity ``Eq 3 do
+          return .error "congruence has a non-equality goal"
+        let args := proof.getAppArgs
+        let functionType ← Meta.inferType args[4]!
+        let .forallE _ domain range _ := functionType
+          | return .error "congruence function is not a simple function"
+        unless ← Meta.isDefEq args[0]! domain do
+          return .error "congruence carrier differs from its function domain"
+        let firstType ← Meta.inferType args[2]!
+        let secondType ← Meta.inferType args[3]!
+        unless ← Meta.isDefEq firstType domain do
+          return .error "congruence first argument has the wrong function domain"
+        unless ← Meta.isDefEq secondType domain do
+          return .error "congruence second argument has the wrong function domain"
+        let firstResult := range.instantiate1 args[3]!
+        let secondResult := range.instantiate1 args[4]!
+        let goalArgs := goal.getAppArgs
+        unless ← Meta.isDefEq args[1]! goalArgs[0]! do
+          return .error "congruence result carrier differs from its exact goal"
+        unless ← Meta.isDefEq args[1]! firstResult do
+          return .error "congruence target carrier differs from its function result"
+        unless ← Meta.isDefEq goalArgs[1]! (mkApp args[4]! args[2]!) do
+          return .error "congruence left endpoint differs from its exact function application"
+        unless ← Meta.isDefEq goalArgs[2]! (mkApp args[4]! args[3]!) do
+          return .error "congruence right endpoint differs from its exact function application"
+        unless ← Meta.isDefEq firstResult secondResult do
+          return .error "congruence function result depends on its input"
+        let functionText ← match strictTermEmit env args[4]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported congruence function expression"
+        let firstText ← match strictTermEmit env args[2]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported congruence input"
+        let secondText ← match strictTermEmit env args[3]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported congruence input"
+        let premise ← Meta.inferType args[5]!
+        let some (premiseCarrier, premiseLeft, premiseRight) := strictEqArgs? premise
+          | return .error "congruence premise is not an exact equality"
+        unless ← Meta.isDefEq premiseCarrier args[0]! do
+          return .error "congruence premise carrier differs from its exact source"
+        unless ← Meta.isDefEq premiseLeft args[2]! do
+          return .error "congruence premise left endpoint differs from its exact source"
+        unless ← Meta.isDefEq premiseRight args[3]! do
+          return .error "congruence premise right endpoint differs from its exact source"
+        let premiseText ← match strictProofEmit premise context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported congruence premise"
+        let child ← strictProofTermBody env ds premise args[5]! context
+        match child with
+        | .error error => return .error error
+        | .ok body =>
+            return .ok ("proof (rule arg_cong)\n" ++ strictGoalProof (s!"{firstText} = {secondText}") body ++ "\nqed")
+      if proof.isAppOfArity ``rfl 2 then
         let args := proof.getAppArgs
         unless goal.isAppOfArity ``Eq 3 do
           return .error "reflexivity proof has a non-equality goal"
@@ -7198,7 +7362,42 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           return .error "reflexivity value differs from the left equality endpoint"
         unless ← Meta.isDefEq args[1]! goalArgs[2]! do
           return .error "reflexivity value differs from the right equality endpoint"
+        let _valueText ← match strictTermEmit env args[1]! context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported reflexivity value expression"
         return .ok "by (rule refl)"
+      if let .app fn arg := proof then
+        if let .fvar functionId := fn then
+          let some functionBinder := context.find? (fun binder => binder.fvarId == functionId) | return .error "application function is not an exact local premise"
+          let some functionName := functionBinder.proofName | return .error "application function is a data binder"
+          let functionType ← Meta.inferType fn
+          let .forallE _ domain codomain _ := functionType
+            | return .error "local premise application is not implication elimination"
+          if codomain.hasLooseBVars then
+            return .error "dependent local premise application is unsupported"
+          let domainSort ← Meta.inferType domain
+          let codomainSort ← Meta.inferType codomain
+          unless ← Meta.isDefEq domainSort (mkSort .zero) do
+            return .error "local premise application argument is not a proposition"
+          unless ← Meta.isDefEq codomainSort (mkSort .zero) do
+            return .error "local premise application result is not a proposition"
+          let argumentType ← Meta.inferType arg
+          unless ← Meta.isDefEq argumentType domain do
+            return .error "local premise application argument has the wrong exact type"
+          unless ← Meta.isDefEq codomain goal do
+            return .error "local premise application result differs from its exact goal"
+          let domainText ← match strictProofEmit domain context with
+            | .ok text => pure text
+            | .error _ => return .error "unsupported implication premise"
+          let functionTypeText ← match strictProofEmit functionType context with
+            | .ok text => pure text
+            | .error _ => return .error "unsupported local implication type"
+          let child ← strictProofTermBody env ds domain arg context
+          match child with
+          | .error error => return .error error
+          | .ok body =>
+              return .ok ("proof (rule mp)\n" ++ strictGoalProof functionTypeText s!"by (rule {functionName})" ++ "\nnext\n" ++
+                strictGoalProof domainText body ++ "\nqed")
       if proof.isConstOf ``True.intro then return .ok "by (rule TrueI)"
       if proof.isAppOfArity ``And.intro 4 then
         unless goal.isAppOfArity ``And 2 do
@@ -7257,7 +7456,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         let witnessType ← Meta.inferType args[2]!
         unless ← Meta.isDefEq witnessType args[0]! do
           return .error "existential witness type differs from its exact carrier"
-        let witness ← match strictProofEmit args[2]! context with
+        let witness ← match strictTermEmit env args[2]! context with
           | .ok text => pure text
           | .error error => return .error s!"unsupported existential witness: {error}"
         let childType := mkApp goalArgs[1]! args[2]!
@@ -7304,6 +7503,49 @@ def strictProofTermScript? (env : Environment) (ds : DataEnv) (type proof : Expr
   catch _ =>
     return .error "proof-term-inspection-failed"
 
+private partial def strictProofGoalText (type : Expr) (context : Array StrictProofBinder) : MetaM (Except String String) := do
+  match type with
+  | .forallE name domain codomain binderInfo => do
+      let domainSort ← Meta.inferType domain
+      let isProof ← Meta.isDefEq domainSort (mkSort .zero)
+      let proofName? := if isProof then some s!"H{(context.filter (·.proofName.isSome)).size}" else none
+      let valueName := proofName?.getD s!"x{(context.filter (·.proofName.isNone)).size}"
+      let domainText ← if isProof then
+          match strictProofEmit domain context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported-proof-binder-type"
+        else
+          match ty domain with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported-data-binder-type"
+      Meta.withLocalDecl name binderInfo domain fun fvar => do
+        let binder : StrictProofBinder := {
+          fvarId := fvar.fvarId!
+          valueName := if isProof then "()" else valueName
+          proofName := proofName?
+        }
+        let child ← strictProofGoalText (codomain.instantiate1 fvar) (context.push binder)
+        match child with
+        | .error error => return .error error
+        | .ok childText =>
+            if isProof then
+              return .ok s!"({domainText} \\<longrightarrow> {childText})"
+            else
+              return .ok s!"(\\<forall>{valueName}::{domainText}. {childText})"
+  | _ =>
+      match strictProofEmit type context with
+      | .ok text => pure (.ok text)
+      | .error _ => pure (.error "unsupported-strict-goal-type")
+
+private def strictProofTermTranslation? (env : Environment) (ds : DataEnv)
+    (type proof : Expr) : MetaM (Except String (String × String)) := do
+  match ← strictProofGoalText type #[] with
+  | .error error => return .error error
+  | .ok goalText =>
+      match ← strictProofTermScript? env ds type proof with
+      | .error error => return .error error
+      | .ok proofText => return .ok (goalText, proofText)
+
 private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM Bool := do
   let topMismatch ← strictProofTermScript? env ds (mkConst ``False) (mkConst ``True.intro)
   let malformedAnd ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
@@ -7329,7 +7571,10 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])
     (statementReplay : Bool := false) (strictProofTerms : Bool := false) : CoreM String := do
-  let mut out := "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
+  let mut out := if strictProofTerms then
+      "theory Replay imports Main begin\nunbundle bit_operations_syntax\n"
+    else
+      "theory Replay imports Main begin\nunbundle bit_operations_syntax\nlemma residue_mono: \"m dvd n \\<Longrightarrow> x mod m \\<le> x mod n\" for m n x :: nat\n  by (metis mod_mod_cancel mod_less_eq_dividend)\n"
   if strictProofTerms then
     unless ← runMetaBounded 1000 (strictProofMutationCheck env {}) do
       throwError "strict proof mutation rejection self-check failed"
@@ -7415,26 +7660,24 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         out := out ++ s!"(* PROOF_TERM_REJECT {nameText} {strictJsonString why} line {sourceLine} *)\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
         continue
-      let goal? := emit info.type []
-      let translated? : Except String (Except String String) ← match goal? with
-        | .error _ => pure (.error "unsupported-statement")
-        | .ok _ => do
-            let translated ← runMetaBounded 5000 (strictProofTermScript? env ds info.type value)
-            pure (.ok translated)
+      let translated? ← attemptMetaBounded 5000
+        (strictProofTermTranslation? env ds info.type value)
       match translated? with
-      | .error error =>
+      | none =>
+          let error := "strict-translation-timeout"
           out := out ++ s!"(* PROOF_TERM_REJECT {nameText} {strictJsonString error} line {sourceLine} *)\n"
           IO.println s!"PROOF_TERM_REJECT {n} {error}"
           continue
-      | .ok (.error error) =>
+      | some (.error error) =>
           out := out ++ s!"(* PROOF_TERM_REJECT {nameText} {strictJsonString error} line {sourceLine} *)\n"
           IO.println s!"PROOF_TERM_REJECT {n} {error}"
           continue
-      | .ok (.ok proofText) =>
-          let .ok goalText := goal? | continue
+      | some (.ok (goalText, proofText)) =>
           let lemmaName := s!"l{count}"
           let proofComment := s!"(* PROOF_TERM_ACCEPT {nameText} {lemmaName} line {sourceLine} *)"
           out := out ++ s!"lemma {lemmaName}: \"{goalText}\"\n{proofComment}\n  {proofText}\n"
+          out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++ lemmaName ++
+            "}) then () else error \"oracle dependency: " ++ lemmaName ++ "\"\\<close>\n"
           IO.println s!"MAP {lemmaName} {n} {axs} true"
           IO.println s!"PROOF_TERM_ACCEPT {n} {lemmaName}"
           count := count + 1
@@ -8129,6 +8372,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       lemmaName ++ "\"\\<close>\n"
     count := count + 1
   if count == 0 then throwError "no named theorems"
+  if strictProofTerms then return out ++ "end\n"
   if out.contains "bridge_bounds)" then
     out := out.replace "lemma l0:" (mixedDivision ++ "lemma l0:")
   if out.contains "rule bridge_cases_" then
