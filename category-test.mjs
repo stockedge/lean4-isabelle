@@ -48,7 +48,7 @@ for (const id of [0, 1]) {
   assert.match(theory, new RegExp(`bridge_category_id${id} `),
     `category dictionaries must preserve identity tag ${id}`)
 }
-assert.match(theory, /by \(rule impI;/,
+assert.match(theory, /by \(\(rule impI\)\+;/,
   'the generated category-law premise must be discharged before source-guided introductions')
 
 const autoParamSource = readFileSync('CategoryAutoParamRegression.lean', 'utf8')
@@ -101,6 +101,11 @@ assert.notEqual(malformed.status, 0, 'same-named Category with weakened comp_id 
 assert.match(malformedLog, /^REJECT .*malformed_category/m)
 
 writeFileSync(`${dir}/ROOT`, 'session CategoryReplay = HOL +\n  theories\n    Replay\n    AutoParam\n    Inherited\n')
+for (const name of ['Replay', 'AutoParam', 'Inherited']) {
+  const generatedTheory = readFileSync(`${dir}/${name}.thy`, 'utf8')
+  assert.match(generatedTheory, new RegExp(`^theory ${name} imports `, 'm'),
+    `${name}.thy must declare the name referenced by the Isabelle session ROOT`)
+}
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=60', '-D', dir
 ], { encoding: 'utf8', stdio: 'inherit', shell: process.platform === 'win32' })
