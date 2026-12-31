@@ -43,6 +43,10 @@ assert.match(blocks.get('bv_natcast'), /mod \(2 \^/)
 assert.match(blocks.get('bv_mask_subtract'), /bridge_int_nat_mod_wrapped_sub/)
 assert.match(blocks.get('bv_msb_eq_toInt'), /bridge_signed_nat_negative/)
 const prelude = theory.slice(0, theory.indexOf('lemma l0:'))
+const sourceHeader = prelude.match(/^theory ([A-Za-z][A-Za-z0-9_]*) imports/m)
+assert.ok(sourceHeader, 'generated Replay theory must have a theory header before case splitting')
+assert.equal(sourceHeader[1], 'Replay', 'generated Replay.thy header changed unexpectedly')
+assert.equal((prelude.match(/^theory /gm) ?? []).length, 1, 'expected exactly one theory header in generated prelude')
 const cases = []
 for (const [name, block] of blocks) {
   const id = renderLog.split(/\r?\n/).find(line => new RegExp(`^l\\d+ ${name} `).test(line))?.match(/^(l\d+) /)?.[1]
@@ -50,15 +54,23 @@ for (const [name, block] of blocks) {
   const caseName = `ShiftComplementCase${index}`
   const caseDir = resolve(build, 'cases', caseName)
   mkdirSync(caseDir, {recursive: true})
-  const header = prelude.replace(/^theory Replay/m, `theory ${caseName}`)
+  const header = prelude.replace(/^theory Replay imports/m, `theory ${caseName} imports`)
   assert.notEqual(header, prelude, `could not rename generated Replay header for ${caseName}`)
+  assert.equal((header.match(/^theory /gm) ?? []).length, 1, `${caseName} must contain exactly one theory header`)
   assert.match(header, new RegExp(`^theory ${caseName} imports`, 'm'))
   const caseBody = block.replace(/\nend\s*$/, '')
   const caseTheory = `${header}${caseBody}\nend\n`
-  assert.match(caseTheory, new RegExp(`^theory ${caseName} imports`, 'm'))
-  writeFileSync(resolve(caseDir, `${caseName}.thy`), caseTheory)
+  const outputPath = resolve(caseDir, `${caseName}.thy`)
+  assert.match(caseTheory, new RegExp(`^theory ${caseName} imports`, 'm'), `${caseName}.thy header must match its filename`)
+  writeFileSync(outputPath, caseTheory)
+  const writtenTheory = readFileSync(outputPath, 'utf8')
+  assert.match(writtenTheory, new RegExp(`^theory ${caseName} imports`, 'm'), `${caseName}.thy header mismatch before Isabelle build`)
   writeFileSync(resolve(caseDir, 'ROOT'), `session ${caseName} = HOL + theories ${caseName}\n`)
   cases.push({session: caseName, sessionDir: relative(process.cwd(), caseDir).replaceAll(sep, '/')})
+}
+if (process.argv.includes('--render-only')) {
+  process.stdout.write(`Rendered and checked ${cases.length} per-case theory headers.\n`)
+  process.exit(0)
 }
 const logs = []
 const failures = []
