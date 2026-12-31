@@ -1944,16 +1944,27 @@ private def literalStringPosGet? (e : Expr) : Option (String × Nat × Nat) := d
   let some code := literalStringCharAtByteOffset? value byteOffset | none
   pure (value, byteOffset, code)
 
-private partial def collectStringPosGets (e : Expr) (found : Array Expr := #[]) : Array Expr :=
-  if e.isAppOfArity ``String.Pos.get 3 then
-    found.push e
-  else
-    match e with
-    | .app f x => collectStringPosGets x (collectStringPosGets f found)
-    | .forallE _ t b _ | .lam _ t b _ => collectStringPosGets b (collectStringPosGets t found)
-    | .letE _ t v b _ => collectStringPosGets b (collectStringPosGets v (collectStringPosGets t found))
-    | .mdata _ x | .proj _ _ x => collectStringPosGets x found
-    | _ => found
+private partial def collectStringPosGetsCore (e : Expr) (found : Array Expr)
+    (seen : Std.HashSet Expr) : Array Expr × Std.HashSet Expr := Id.run do
+  if seen.contains e then return (found, seen)
+  let seen := seen.insert e
+  if e.isAppOfArity ``String.Pos.get 3 then return (found.push e, seen)
+  match e with
+  | .app f x =>
+      let (found, seen) := collectStringPosGetsCore f found seen
+      return collectStringPosGetsCore x found seen
+  | .forallE _ t b _ | .lam _ t b _ =>
+      let (found, seen) := collectStringPosGetsCore t found seen
+      return collectStringPosGetsCore b found seen
+  | .letE _ t v b _ =>
+      let (found, seen) := collectStringPosGetsCore t found seen
+      let (found, seen) := collectStringPosGetsCore v found seen
+      return collectStringPosGetsCore b found seen
+  | .mdata _ x | .proj _ _ x => return collectStringPosGetsCore x found seen
+  | _ => return (found, seen)
+
+private def collectStringPosGets (e : Expr) : Array Expr :=
+  (collectStringPosGetsCore e #[] {}).1
 
 private partial def lowerLiteralStringPosGets (e : Expr) : Except String Expr := do
   if e.isAppOfArity ``String.Pos.get 3 then
