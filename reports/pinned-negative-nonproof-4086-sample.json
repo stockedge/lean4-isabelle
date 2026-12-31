@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "upstreamCommit": "6be762c4573d467cf3159beda61a8e74cc269a36",
+  "inventoryDigest": "b0aa0629450a847aab9ba5443e715410a9c5d75a368e2ec373f5949e39b51e04",
+  "candidateCount": 4,
+  "outputRecordCount": 4,
+  "counts": {
+    "kernel-proof-hole-dependency": 4,
+    "official-negative-fixture": 0,
+    "typed-non-proposition": 0,
+    "unclassified": 0
+  },
+  "fullyClassified": true,
+  "proofCredit": 0,
+  "coverageAdjustment": 0,
+  "classificationDigest": "6d42ca3fa87294e0e9afabb6788a94d950409892f4328c660409a3e250345a78",
+  "records": [
+    {
+      "file": "tests/elab/4086.lean",
+      "line": 12,
+      "kind": "theorem",
+      "classification": "kernel-proof-hole-dependency",
+      "independentReason": "pinned survey rejection for natAbs_elim records a sorryAx dependency mapped to this exact source line",
+      "evidence": [
+        {
+          "kind": "kernel-proof-hole-dependency",
+          "candidateSourceSha256": "352bd4216d107d2e7bf495f08a5537f75e074abf9cbf3fb90f1500fb7d3c8f55",
+          "declarationName": "natAbs_elim",
+          "sourceLine": 12,
+          "rejection": "REJECT axiom natAbs_elim forbidden axiom sorryAx",
+          "surveyRunId": "52734356523",
+          "surveyArtifactSha256": "3b1de85397e0118570ef5fa6697e9e0c3db1d934f459cb797174ad045b7881be"
+        }
+      ],
+      "rejectedEvidence": []
+    },
+    {
+      "file": "tests/elab/4086.lean",
+      "line": 17,
+      "kind": "example",
+      "classification": "kernel-proof-hole-dependency",
+      "independentReason": "pinned survey rejection for SurveyExample1 records a sorryAx dependency mapped to this exact source line",
+      "evidence": [
+        {
+          "kind": "kernel-proof-hole-dependency",
+          "candidateSourceSha256": "352bd4216d107d2e7bf495f08a5537f75e074abf9cbf3fb90f1500fb7d3c8f55",
+          "declarationName": "SurveyExample1",
+          "sourceLine": 17,
+          "rejection": "REJECT axiom SurveyExample1 forbidden axiom sorryAx",
+          "surveyRunId": "52734356523",
+          "surveyArtifactSha256": "3b1de85397e0118570ef5fa6697e9e0c3db1d934f459cb797174ad045b7881be"
+        }
+      ],
+      "rejectedEvidence": []
+    },
+    {
+      "file": "tests/elab/4086.lean",
+      "line": 24,
+      "kind": "example",
+      "classification": "kernel-proof-hole-dependency",
+      "independentReason": "pinned survey rejection for SurveyExample2 records a sorryAx dependency mapped to this exact source line",
+      "evidence": [
+        {
+          "kind": "kernel-proof-hole-dependency",
+          "candidateSourceSha256": "352bd4216d107d2e7bf495f08a5537f75e074abf9cbf3fb90f1500fb7d3c8f55",
+          "declarationName": "SurveyExample2",
+          "sourceLine": 24,
+          "rejection": "REJECT axiom SurveyExample2 forbidden axiom sorryAx",
+          "surveyRunId": "52734356523",
+          "surveyArtifactSha256": "3b1de85397e0118570ef5fa6697e9e0c3db1d934f459cb797174ad045b7881be"
+        }
+      ],
+      "rejectedEvidence": []
+    },
+    {
+      "file": "tests/elab/4086.lean",
+      "line": 34,
+      "kind": "example",
+      "classification": "kernel-proof-hole-dependency",
+      "independentReason": "pinned survey rejection for SurveyExample3 records a sorryAx dependency mapped to this exact source line",
+      "evidence": [
+        {
+          "kind": "kernel-proof-hole-dependency",
+          "candidateSourceSha256": "352bd4216d107d2e7bf495f08a5537f75e074abf9cbf3fb90f1500fb7d3c8f55",
+          "declarationName": "SurveyExample3",
+          "sourceLine": 34,
+          "rejection": "REJECT axiom SurveyExample3 forbidden axiom sorryAx",
+          "surveyRunId": "52734356523",
+          "surveyArtifactSha256": "3b1de85397e0118570ef5fa6697e9e0c3db1d934f459cb797174ad045b7881be"
+        }
+      ],
+      "rejectedEvidence": []
+    }
+  ],
+  "sampleScope": "four exact mapped declarations from tests/elab/4086.lean; this is not a full-inventory or coverage-gate input",
+  "evidenceGeneration": {
+    "sourcePath": "tests/elab/4086.lean",
+    "sourceSha256": "352bd4216d107d2e7bf495f08a5537f75e074abf9cbf3fb90f1500fb7d3c8f55",
+    "negativeInventoryRunId": "52734356523",
+    "negativeInventoryArtifactSha256": "3b1de85397e0118570ef5fa6697e9e0c3db1d934f459cb797174ad045b7881be",
+    "selectedDeclarations": [
+      {
+        "name": "natAbs_elim",
+        "line": 12
+      },
+      {
+        "name": "SurveyExample1",
+        "line": 17
+      },
+      {
+        "name": "SurveyExample2",
+        "line": 24
+      },
+      {
+        "name": "SurveyExample3",
+        "line": 34
+      }
+    ],
+    "typedNonPropositionEvidenceUsed": false,
+    "fileLevelEvidenceUsed": false
+  }
+}

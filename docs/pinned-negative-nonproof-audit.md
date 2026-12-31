@@ -75,3 +75,23 @@ Optional fourth through sixth inputs are JSON arrays containing the explicit
 negative-fixture, typed-probe, and proof-hole records described above,
 including the SHA-256 of the pinned candidate source file. Empty or missing
 evidence files do not change a candidate's `unclassified` result.
+
+## Pinned-source sample
+
+`negative-nonproof-sample.mjs` builds a reproducible four-candidate sample
+from the checked-in 20-shard negative inventory and the pinned
+`tests/elab/4086.lean` source. It selects the exact mapped declarations
+`natAbs_elim` and `SurveyExample1`–`SurveyExample3`; it does not treat a
+file-wide negative result as evidence for any other line.
+
+```sh
+node negative-nonproof-sample.mjs ../upstream reports/negative-inventory-52734356523.json reports/pinned-negative-nonproof-4086-sample.json
+```
+
+The current artifact records four exact `sorryAx` dependencies, zero
+unclassified candidates, zero proof credit, and zero coverage adjustment.
+The sample uses no Meta-only evidence and is not a full-inventory input or a
+coverage-gate exemption. The integration tests also remove three of the four
+negative records and verify those sibling candidates become unclassified;
+they verify a typed non-proposition record changes only its exact candidate
+and still leaves proof credit and coverage adjustment at zero.
