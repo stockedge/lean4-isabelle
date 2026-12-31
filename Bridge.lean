@@ -4829,7 +4829,18 @@ proof -
   have sumcast: "int ((x+y) mod m) = (int x + int y) mod int m"
     by (simp add: zmod_int)
   have sum_mod: "(bridge_signed_nat x m + bridge_signed_nat y m) mod int m = int ((x+y) mod m)"
-    using xmod ymod sumcast by (simp add: mod_add_eq algebra_simps)
+  proof -
+    calc
+      (bridge_signed_nat x m + bridge_signed_nat y m) mod int m =
+          (bridge_signed_nat x m mod int m + bridge_signed_nat y m mod int m) mod int m
+        by (rule mod_add_eq[symmetric])
+      _ = (int x mod int m + int y mod int m) mod int m
+        by (simp only: xmod ymod)
+      _ = (int x + int y) mod int m
+        by (rule mod_add_eq)
+      _ = int ((x+y) mod m)
+        by (simp only: sumcast[symmetric])
+  qed
   show ?thesis using sum_mod by (simp only: bridge_signed_nat_mod_int; simp)
 qed
 lemma bridge_signed_nat_all_ones:
