@@ -66,7 +66,7 @@ const report=(entry,status,extra={})=>{
   appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...(entry.officialElab ? {officialElab:entry.officialElab} : {}),...(entry.proofTermEvidence?{proofTermEvidence:entry.proofTermEvidence}:{}),...extra})+'\n')
 }
 const strictProofMarkerRows=parseStrictProofMarkers
-function bindStrictProofMarkers({markers,candidates,sourceText,sourceTheory}){
+function bindStrictProofMarkers({markers,candidates,sourceCandidates=candidates,sourceText,sourceTheory}){
   const issues=[]
   const bodyById=new Map()
   const blocks=sourceTheory.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
@@ -78,7 +78,8 @@ function bindStrictProofMarkers({markers,candidates,sourceText,sourceTheory}){
   const accepted=[],seenNames=new Set(),seenIds=new Set(),seenLines=new Set()
   for(const marker of markers.accepted){
     const body=bodyById.get(marker.lemma)
-    if(!sourceMarkerMatches({marker,candidates,sourceText})||!body){
+    if(!candidates.some(([line])=>line===marker.line)||
+       !sourceMarkerMatches({marker,candidates:sourceCandidates,sourceText})||!body){
       issues.push(`unbound accept line ${marker.line} ${marker.name} ${marker.lemma}`)
       continue
     }
@@ -93,7 +94,9 @@ function bindStrictProofMarkers({markers,candidates,sourceText,sourceTheory}){
   }
   const rejected=[],seenRejects=new Set()
   for(const marker of markers.rejected){
-    if(!sourceMarkerMatches({marker,candidates,sourceText})||seenNames.has(marker.name)||seenRejects.has(marker.line)||seenLines.has(marker.line)){
+    if(!candidates.some(([line])=>line===marker.line)||
+       !sourceMarkerMatches({marker,candidates:sourceCandidates,sourceText})||seenNames.has(marker.name)||
+       seenRejects.has(marker.line)||seenLines.has(marker.line)){
       issues.push(`unbound reject ${marker.name}`)
       continue
     }
@@ -360,7 +363,8 @@ for (const [i,r] of candidates.entries()){
   const statements=sourceTheory.match(/^lemma l\d+:/gm)||[]
   const map=separatedTheory.mapLines
   if(strictProofTerms){
-    const bound=bindStrictProofMarkers({markers:strictMarkers,candidates:reachableCandidates,sourceText:raw,sourceTheory})
+    const bound=bindStrictProofMarkers({markers:strictMarkers,candidates:reachableCandidates,
+      sourceCandidates:r.candidates,sourceText:raw,sourceTheory})
     r.proofTermEvidence={...r.proofTermEvidence,...bound}
   }
   if(strictProofTerms && !r.proofTermEvidence.valid){

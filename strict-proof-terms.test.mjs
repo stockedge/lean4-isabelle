@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { parseStrictProofMarkers } from './strict-proof-markers.mjs'
 
 const sourcePath = 'StrictProofTermEqualityFixture.lean'
 const outputPath = 'build/strict-proof-terms/Replay.thy'
@@ -33,6 +34,7 @@ const log = execFileSync('lean', [
   outputPath, manifestPath
 ], { encoding: 'utf8' })
 const theory = readFileSync(outputPath, 'utf8')
+const markerEvidence=parseStrictProofMarkers(theory)
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_trans', 'strict_eq_congr_succ'
@@ -43,36 +45,38 @@ const expectedRejected = [
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
-  assert.match(theory, new RegExp(`PROOF_TERM_ACCEPT "${qualified}" l\\d+ line ${lineFor(name)}`),
-    `${name} must have an artifact-bound strict acceptance marker`)
+  const marker=markerEvidence.accepted.find(item=>item.name===qualified)
+  assert.ok(marker,`${name} must have an artifact-bound strict acceptance marker`)
+  assert.equal(marker.line,lineFor(name))
   assert.match(log, new RegExp(`^PROOF_TERM_ACCEPT ${qualified} l\\d+$`, 'm'))
 }
 for (const name of expectedRejected) {
   const qualified = `StrictProofTermEquality.${name}`
-  assert.match(theory, new RegExp(`PROOF_TERM_REJECT "${qualified}" ".*" line ${lineFor(name)}`),
-    `${name} must have an artifact-bound strict rejection marker`)
+  const marker=markerEvidence.rejected.find(item=>item.name===qualified)
+  assert.ok(marker,`${name} must have an artifact-bound strict rejection marker`)
+  assert.equal(marker.line,lineFor(name))
   assert.match(log, new RegExp(`^PROOF_TERM_REJECT ${qualified} `, 'm'))
 }
-assert.match(theory,
-  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_refl_definitional" "reflexivity endpoints rely on unsupported definitional reduction"/,
+const defeqReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_refl_definitional'))
+assert.equal(defeqReject?.reason,'reflexivity endpoints rely on unsupported definitional reduction',
   'reflexivity over defeq but textually different HOL endpoints must fail closed')
-assert.match(theory,
-  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_refl_definitional" .* deps \[\] head "HAdd\.hAdd"/,
+assert.deepEqual(defeqReject?.deps,[])
+assert.equal(defeqReject?.head,'HAdd.hAdd',
   'unsupported data heads must be present in safely encoded rejection diagnostics')
-assert.match(theory,
-  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_axiom_symm" .*deps \["StrictProofTermEquality\.strict_forbidden_equality"\]/,
+const axiomReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_axiom_symm'))
+assert.deepEqual(axiomReject?.deps,['StrictProofTermEquality.strict_forbidden_equality'],
   'all source axiom dependency names must be recorded in rejection diagnostics')
 for (const rule of ['rule mp', 'rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
   assert.ok(theory.includes(rule), `generated theory must preserve exact proof rule ${rule}`)
 }
-const sameTypeMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" (l\d+) line/)
+const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-const sameTypeBlock = theory.split(`lemma ${sameTypeMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
+const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 assert.match(sameTypeBlock ?? '', /by \(rule H1\)/,
   'strict translation must preserve the second same-typed source premise')
-const implicationMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_imp_elim" (l\d+) line/)
+const implicationMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_imp_elim'))
 assert.ok(implicationMarker, 'local implication application must have a strict proof mapping')
-const implicationBlock = theory.split(`lemma ${implicationMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
+const implicationBlock = theory.split(`lemma ${implicationMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 assert.ok((implicationBlock ?? '').includes('(x0 \\<longrightarrow> x1) \\<longrightarrow>'),
   'strict statement must keep the source implication chain')
 assert.match(implicationBlock ?? '', /rule mp\[OF H0 H1\]/,
@@ -81,7 +85,7 @@ assert.ok(!(implicationBlock ?? '').includes('unit \\<Rightarrow>') &&
     !(implicationBlock ?? '').includes('x2 \\<in>'),
   'proposition-valued premises must remain HOL implications')
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
-assert.doesNotMatch(theory, /PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_reject_/)
+assert.ok(!markerEvidence.accepted.some(item=>item.name.startsWith('StrictProofTermEquality.strict_reject_')))
 assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
 writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_95d9050 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
@@ -105,7 +109,8 @@ execFileSync('lean', [
 ], { encoding: 'utf8' })
 const rejectedOnly = readFileSync(rejectedOnlyTheory, 'utf8')
 assert.match(rejectedOnly, /^theory Replay imports Main begin/m)
-assert.match(rejectedOnly, /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_axiom_symm"/)
+assert.deepEqual(parseStrictProofMarkers(rejectedOnly).rejected.map(item=>item.name),
+  ['StrictProofTermEquality.strict_reject_axiom_symm'])
 assert.doesNotMatch(rejectedOnly, /^lemma l\d+:/m,
   'a rejected-only strict input must still produce a standalone theory with no credited lemmas')
 assert.match(rejectedOnly, /\nend\s*$/)
