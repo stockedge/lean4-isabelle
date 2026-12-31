@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {assertEmittedProofGrammar} from './strict-proof-evidence.mjs'
 
 const outDir = 'build/strict-proof-terms/'
 mkdirSync(outDir, { recursive: true })
@@ -95,5 +96,64 @@ execFileSync('isabelle', [
   _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
 } })
 
+// Proposition extensionality is accepted only when its exact source directions
+// are replayed through HOL equality and iffI's meta-implication premises.
+const equalityDir = 'build/strict-proof-equality/'
+mkdirSync(equalityDir, { recursive: true })
+const equalitySourcePath = 'StrictProofTermEqualityFixture.lean'
+const equalitySource = readFileSync(equalitySourcePath, 'utf8')
+const equalityNames = [
+  'strict_iff_propext_intro', 'strict_iff_propext_assumption',
+  'strict_iff_mp', 'strict_iff_mpr', 'strict_reject_propext_arbitrary'
+]
+const equalityLineFor = name => {
+  const index = equalitySource.split(/\r?\n/).findIndex(line => line.startsWith(`theorem ${name} `))
+  assert.notEqual(index, -1, `missing equality fixture ${name}`)
+  return index + 1
+}
+const equalityTheoryPath = `${equalityDir}Replay.thy`
+const equalityManifestPath = `${equalityDir}lines.csv`
+writeFileSync(equalityManifestPath, equalityNames.map(equalityLineFor).join(','))
+execFileSync('lean', [
+  '--run', bridge, '--survey-strict-proof-terms', equalitySourcePath,
+  equalityTheoryPath, equalityManifestPath
+], { encoding: 'utf8' })
+const equalityTheory = readFileSync(equalityTheoryPath, 'utf8')
+const equalityMarkers = parseStrictProofMarkers(equalityTheory)
+assert.deepEqual(equalityMarkers.accepted.map(marker => marker.name.split('.').at(-1)).sort(), [
+  'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr'
+].sort())
+assert.deepEqual(equalityMarkers.rejected.map(marker => marker.name.split('.').at(-1)), ['strict_reject_propext_arbitrary'])
+const introMarker = equalityMarkers.accepted.find(marker => marker.name.endsWith('.strict_iff_propext_intro'))
+assert.ok(introMarker)
+assert.equal(introMarker.line, equalityLineFor('strict_iff_propext_intro'))
+const equalityBlockFor = marker => {
+  const start = equalityTheory.indexOf(`lemma ${marker.lemma}:`)
+  const next = equalityTheory.indexOf('\nlemma l', start + 1)
+  return equalityTheory.slice(start, next < 0 ? equalityTheory.length : next).replace(/\nend\s*$/, '')
+}
+const equalityBlock = equalityBlockFor(introMarker)
+assert.match(equalityBlock, /proof \(rule iffI\)/)
+assert.match(equalityBlock, /have strict_forward: /)
+assert.match(equalityBlock, /have strict_backward: /)
+assert.ok(equalityBlock.includes('from strict_forward strict_left show'))
+assert.ok(equalityBlock.includes('from strict_backward strict_right show'))
+assert.equal((equalityBlock.match(/by \(rule mp\)/g) || []).length, 2)
+assertEmittedProofGrammar(equalityBlock)
+assert.ok(equalityTheory.includes('iffD1[OF strict_iff_premise strict_iff_argument]'))
+assert.ok(equalityTheory.includes('iffD2[OF strict_iff_premise strict_iff_argument]'))
+for (const marker of equalityMarkers.accepted) assertEmittedProofGrammar(equalityBlockFor(marker))
+const arbitrary = equalityMarkers.rejected[0]
+assert.equal(arbitrary.reason, 'axiom-dependency')
+assert.ok(arbitrary.deps.includes('propext'))
+assert.ok(arbitrary.deps.includes('StrictProofTermEquality.strict_forbidden_forward'))
+writeFileSync(`${equalityDir}ROOT`, 'session StrictProofTermPropextReplay = HOL + theories Replay\n')
+execFileSync('isabelle', [
+  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', equalityDir
+], { stdio: 'inherit', shell: process.platform === 'win32', env: {
+  ...process.env,
+  _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
+} })
+
 console.log(`PASS: ${accepted.length} strict acceptances, ${rejected.length} source rejections, ` +
-  `${selftestRejected.length} mutation rejection, adversarial marker check, and Isabelle replay`)
+  `${selftestRejected.length} mutation rejection, propext/Iff replay, adversarial marker check, and Isabelle replay`)
