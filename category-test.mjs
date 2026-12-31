@@ -33,9 +33,9 @@ assert.match(theory, /\(snd \(snd x\d+\)\) \\<in> bridge_category_hom0 x2 x3/,
   'an empty Hom fiber must make its typed quantifier vacuous')
 assert.match(theory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(theory, /bridge_category_id0 x2/)
-assert.match(theory, /bridge_category_assoc0/,
+assert.match(theory, /bridge_category_comp0 w y z \(bridge_category_comp0 w x y f g\) h = bridge_category_comp0 w x z f \(bridge_category_comp0 x y z g h\)/,
   'direct Category classes must retain their verified associativity law')
-assert.match(theory, /bridge_category_assoc2/,
+assert.match(theory, /bridge_category_comp2 w y z \(bridge_category_comp2 w x y f g\) h = bridge_category_comp2 w x z f \(bridge_category_comp2 x y z g h\)/,
   'each distinct direct Category dictionary must retain its own associativity law')
 assert.match(theory, /by \(rule impI;/,
   'the generated category-law premise must be discharged before source-guided introductions')
@@ -65,7 +65,7 @@ assert.doesNotMatch(inheritedLog, /unsupported CategoryTheory\.Category source s
 const inheritedTheory = readFileSync(`${dir}/Inherited.thy`, 'utf8')
 assert.match(inheritedTheory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(inheritedTheory, /bridge_category_id0 x2/)
-assert.doesNotMatch(inheritedTheory, /bridge_category_assoc/,
+assert.doesNotMatch(inheritedTheory, /bridge_category_comp0 w y z \(bridge_category_comp0 w x y f g\) h = bridge_category_comp0 w x z f \(bridge_category_comp0 x y z g h\)/,
   'an inherited class without associativity must not gain an unprovided law')
 
 const inheritedMalformedSource = readFileSync('CategoryInheritedMalformedRegression.lean', 'utf8')
@@ -89,8 +89,8 @@ const malformedLog = `${malformed.stdout ?? ''}${malformed.stderr ?? ''}`
 assert.notEqual(malformed.status, 0, 'same-named Category with weakened comp_id must fail closed')
 assert.match(malformedLog, /^REJECT .*malformed_category/m)
 
-writeFileSync(`${dir}/ROOT`, 'session CategoryReplay = HOL +\n  theories\n    Replay\n')
+writeFileSync(`${dir}/ROOT`, 'session CategoryReplay = HOL +\n  theories\n    Replay\n    AutoParam\n    Inherited\n')
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=60', '-D', dir
 ], { encoding: 'utf8', stdio: 'inherit', shell: process.platform === 'win32' })
-console.log('category encoding: direct dictionary replay passed; multiple dictionaries rejected')
+console.log('category encoding: direct, autoParam, and inherited category theories passed')
