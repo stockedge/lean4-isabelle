@@ -6764,7 +6764,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} proof-steps-start"
     let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} proof-steps-done"
-    let proof := if statementOnly then
+    -- String.Pos.get has already passed the kernel correspondence check above.
+    -- Keep source proof expansion and step extraction for auditability, but the
+    -- literal lookup's translated HOL statement is a direct computation and
+    -- should not enter the later source-shape proof heuristics.
+    let proof := if hasStringPosGet && prop.contains "bridge_string_pos_get" then
+        "  by simp"
+      else if statementOnly then
         match minMaxCommutativityOperator? info.type with
         | some "min" => "  by (simp add: min.commute)"
         | some "max" => "  by (simp add: max.commute)"
@@ -7087,7 +7093,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "; simp_all add: rev_map rev_filter map_butlast split: if_splits; fail) | (" ++
               (proof.drop 5).toString ++ "))"
       return proof
-    let proof := if rules? == some ["rule refl | simp"] then
+    let proof := if !hasStringPosGet && rules? == some ["rule refl | simp"] then
         match natZeroReflexivityRule? info.type with
         | some rule => s!"  by (rule {rule})"
         | none => proof
