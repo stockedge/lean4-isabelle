@@ -995,7 +995,7 @@ elab "#assert_mon_order_avoids " target:ident forbidden:str : command => do
 #assert_mon_order_emits monRevlexEmissionShape "bridge_mon_revlex"
 #assert_mon_order_emits monDivEmissionShape "bridge_mon_div"
 
-private def datatypePruneRegressionEnv : DataEnv := {
+private def datatypePruneRegressionEnv : Bridge.DataEnv := {
   datatypeDeclarations := #["datatype bridge_data0 = BridgeC0_0 (bridge_field0_0: \"nat\")\n"]
   datatypeReferences := #[#["BridgeC0_0", "bridge_field0_0"]]
 }
@@ -1024,7 +1024,7 @@ theorem datatypePruningDropsUnreferencedType :
         (datatypePruneRegressionDecl ++ "lemma l0: True\n") =
       "lemma l0: True\n" := by decide
 
-private def datatypeDependencyPruneEnv : DataEnv := {
+private def datatypeDependencyPruneEnv : Bridge.DataEnv := {
   datatypeDeclarations := #[
     "datatype bridge_data0 = BridgeC0_0 bridge_data1\n",
     "datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: \"nat\")\n"]
