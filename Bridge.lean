@@ -904,7 +904,532 @@ def propParamIndex? (e : Expr) : Option Nat :=
   | .fvar ⟨.str (.num .anonymous i) "propParam"⟩ => some i
   | _ => none
 
+private def categoryObjectIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "bridgeCategoryObject"⟩ => some i
+  | _ => none
+
+private def categoryDictionaryIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "bridgeCategoryDictionary"⟩ => some i
+  | _ => none
+
+private def categoryFVar (name : Name) : Expr := mkFVar ⟨name⟩
+
+private def categoryOpenPi? (e : Expr) (name : Name) : Option (Expr × Expr) := do
+  let .forallE _ domain body _ := e.consumeMData | none
+  return (domain.consumeMData, (body.instantiate1 (categoryFVar name)).consumeMData)
+
+private def categorySame (a b : Expr) : Bool :=
+  a.consumeMData == b.consumeMData
+
+private def categoryTypeSort (e : Expr) : Bool :=
+  match e.consumeMData with
+  | .sort .zero => false
+  | .sort _ => true
+  | _ => false
+
+private def categoryAutoParamBody (e : Expr) : Expr :=
+  let e := e.consumeMData
+  if e.getAutoParamTactic?.isSome then e.getAppArgs[0]!.consumeMData else e
+
+private def categoryFamilyType (family object : Expr) : Bool := Id.run do
+  let some (xDomain, afterX) := categoryOpenPi? family `bridgeCategoryShapeX0 | return false
+  let x := categoryFVar `bridgeCategoryShapeX0
+  let some (yDomain, result) := categoryOpenPi? afterX `bridgeCategoryShapeY0 | return false
+  return categorySame xDomain object && categorySame yDomain object && categoryTypeSort result
+
+private def categoryProjectionTailFor? (env : Environment) (className name : Name) : Option (Expr × Expr × Expr) := do
+  let some projection := env.find? name | none
+  let some (objectType, afterObject) := categoryOpenPi? projection.type `bridgeCategoryProjectionObject | none
+  guard (categoryTypeSort objectType)
+  let object := categoryFVar `bridgeCategoryProjectionObject
+  let some (dictionaryType, tail) := categoryOpenPi? afterObject `bridgeCategoryProjectionDictionary | none
+  guard (dictionaryType.isAppOfArity className 1 &&
+    categorySame dictionaryType.appArg! object)
+  return (object, categoryFVar `bridgeCategoryProjectionDictionary, tail)
+
+private def categoryProjectionTail? (env : Environment) (name : Name) : Option (Expr × Expr × Expr) :=
+  categoryProjectionTailFor? env `CategoryTheory.Category name
+
+private def categoryNamedApp (e : Expr) (name : Name) (args : Array Expr) : Bool :=
+  e.isAppOfArity name args.size &&
+    (e.getAppArgs.zip args).all fun (actual, expected) => categorySame actual expected
+
+private def categoryProjectionMetadataMatches (env : Environment) (name ctor : Name) (field : Nat) : Bool :=
+  match env.getProjectionFnInfo? name with
+  | some info => info.ctorName == ctor && info.numParams == 1 &&
+      info.i == field && info.fromClass
+  | none => false
+
+private def categoryClassCtorMatches (env : Environment) (className ctorName : Name)
+    (fieldCount : Nat) : Bool := Id.run do
+  let some (.inductInfo cls) := env.find? className | return false
+  if cls.isUnsafe || cls.numParams != 1 || cls.numIndices != 0 || cls.ctors != [ctorName] then
+    return false
+  let some (.ctorInfo ctor) := env.find? ctorName | return false
+  return !ctor.isUnsafe && ctor.induct == className && ctor.cidx == 0 &&
+    ctor.numParams == 1 && ctor.numFields == fieldCount
+
+private def categoryToStructApp? (e object dictionary : Expr) : Option Expr := do
+  let e := e.consumeMData
+  guard (e.isAppOfArity `CategoryTheory.Category.toCategoryStruct 2)
+  let args := e.getAppArgs
+  guard (categorySame args[0]! object && categorySame args[1]! dictionary)
+  return e
+
+private def categoryToQuiverApp? (e object structDictionary : Expr) : Option Expr := do
+  let e := e.consumeMData
+  guard (e.isAppOfArity `CategoryTheory.CategoryStruct.toQuiver 2)
+  let args := e.getAppArgs
+  guard (categorySame args[0]! object && categorySame args[1]! structDictionary)
+  return e
+
+private def categoryQuiverHomFromStruct? (e object structDictionary x y : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if !e.isAppOfArity `Quiver.Hom 4 then return false
+  let args := e.getAppArgs
+  let some _ := categoryToQuiverApp? args[1]! object structDictionary | return false
+  return categorySame args[0]! object && categorySame args[2]! x && categorySame args[3]! y
+
+private def categoryStructDictionaryFromHom? (e object dictionary x y : Expr) : Option Expr := do
+  let e := e.consumeMData
+  guard (e.isAppOfArity `Quiver.Hom 4)
+  let args := e.getAppArgs
+  guard (categorySame args[0]! object && categorySame args[2]! x && categorySame args[3]! y)
+  guard (args[1]!.isAppOfArity `CategoryTheory.CategoryStruct.toQuiver 2)
+  let qArgs := args[1]!.getAppArgs
+  let some structDictionary := categoryToStructApp? qArgs[1]! object dictionary | none
+  guard (categorySame qArgs[0]! object)
+  return structDictionary
+
+private def categoryQuiverHomFromCategory? (e object dictionary x y : Expr) : Bool :=
+  (categoryStructDictionaryFromHom? e object dictionary x y).isSome
+
+private def categoryClassShape? (env : Environment) : CoreM Bool := do
+  let className := `CategoryTheory.Category
+  let some (.inductInfo cls) := env.find? className | return false
+  if !(!cls.isUnsafe && !cls.isRec && cls.numParams == 1 && cls.numIndices == 0 && cls.ctors.length == 1) then return false
+  let some ctorName := cls.ctors[0]? | return false
+  if !(ctorName == `CategoryTheory.Category.mk) then return false
+  let some (.ctorInfo ctor) := env.find? ctorName | return false
+  if !(!ctor.isUnsafe && ctor.induct == className && ctor.cidx == 0 &&
+    ctor.numParams == 1 && ctor.numFields == 6) then return false
+
+  let some (objectType, classResult) := categoryOpenPi? cls.type `bridgeCategoryShapeClassObject | return false
+  if !(categoryTypeSort objectType && categoryTypeSort classResult) then return false
+  let some (ctorObjectType, afterObject) := categoryOpenPi? ctor.type `bridgeCategoryShapeCtorObject | return false
+  let object := categoryFVar `bridgeCategoryShapeCtorObject
+  if !(categoryTypeSort ctorObjectType && categorySame ctorObjectType objectType) then return false
+  let some (homType, afterHom) := categoryOpenPi? afterObject `bridgeCategoryShapeHomField | return false
+  if !(categoryFamilyType homType object) then return false
+  let hom := categoryFVar `bridgeCategoryShapeHomField
+  let some (idType, afterId) := categoryOpenPi? afterHom `bridgeCategoryShapeIdField | return false
+  let some (idObjectType, idBody) := categoryOpenPi? idType `bridgeCategoryShapeIdObject | return false
+  let idObject := categoryFVar `bridgeCategoryShapeIdObject
+  if !(categorySame idObjectType object && categorySame idBody (mkApp2 hom idObject idObject)) then return false
+  let id := categoryFVar `bridgeCategoryShapeIdField
+  let some (compType, afterComp) := categoryOpenPi? afterId `bridgeCategoryShapeCompField | return false
+
+  let some (compXType, compAfterX) := categoryOpenPi? compType `bridgeCategoryShapeCompX | return false
+  let compX := categoryFVar `bridgeCategoryShapeCompX
+  let some (compYType, compAfterY) := categoryOpenPi? compAfterX `bridgeCategoryShapeCompY | return false
+  let compY := categoryFVar `bridgeCategoryShapeCompY
+  let some (compZType, compAfterZ) := categoryOpenPi? compAfterY `bridgeCategoryShapeCompZ | return false
+  let compZ := categoryFVar `bridgeCategoryShapeCompZ
+  let some (compFType, compAfterF) := categoryOpenPi? compAfterZ `bridgeCategoryShapeCompF | return false
+  let compF := categoryFVar `bridgeCategoryShapeCompF
+  let some (compGType, compResult) := categoryOpenPi? compAfterF `bridgeCategoryShapeCompG | return false
+  let compG := categoryFVar `bridgeCategoryShapeCompG
+  if !(categorySame compXType object && categorySame compYType object && categorySame compZType object &&
+    categorySame compFType (mkApp2 hom compX compY) &&
+    categorySame compGType (mkApp2 hom compY compZ) &&
+    categorySame compResult (mkApp2 hom compX compZ)) then return false
+  let comp := categoryFVar `bridgeCategoryShapeCompField
+  let some (idCompType, afterIdComp) := categoryOpenPi? afterComp `bridgeCategoryShapeIdCompField | return false
+
+  let checkIdentityLaw (lawType : Expr) (right : Bool) : Bool := Id.run do
+    let lawType := categoryAutoParamBody lawType
+    let some (xType, afterX) := categoryOpenPi? lawType `bridgeCategoryShapeLawX | return false
+    let x := categoryFVar `bridgeCategoryShapeLawX
+    let some (yType, afterY) := categoryOpenPi? afterX `bridgeCategoryShapeLawY | return false
+    let y := categoryFVar `bridgeCategoryShapeLawY
+    let some (fType, result) := categoryOpenPi? afterY `bridgeCategoryShapeLawF | return false
+    let f := categoryFVar `bridgeCategoryShapeLawF
+    let result := categoryAutoParamBody result
+    if !categorySame xType object || !categorySame yType object || !categorySame fType (mkApp2 hom x y) then
+      return false
+    if !(result.isAppOfArity ``Eq 3) then return false
+    let args := result.getAppArgs
+    let lhs := if right then mkAppN comp #[x, y, y, f, mkApp id y]
+      else mkAppN comp #[x, x, y, mkApp id x, f]
+    return categorySame args[0]! (mkApp2 hom x y) && categorySame args[1]! lhs &&
+      categorySame args[2]! f
+
+  if !(checkIdentityLaw idCompType false) then return false
+  let some (compIdType, afterCompId) := categoryOpenPi? afterIdComp `bridgeCategoryShapeCompIdField | return false
+  if !(checkIdentityLaw compIdType true) then return false
+  let some (assocType, afterAssoc) := categoryOpenPi? afterCompId `bridgeCategoryShapeAssocField | return false
+  let assocType := categoryAutoParamBody assocType
+  let assoc := categoryFVar `bridgeCategoryShapeAssocField
+  let some (wType, afterW) := categoryOpenPi? assocType `bridgeCategoryShapeAssocW | return false
+  let w := categoryFVar `bridgeCategoryShapeAssocW
+  let some (xType, afterX) := categoryOpenPi? afterW `bridgeCategoryShapeAssocX | return false
+  let x := categoryFVar `bridgeCategoryShapeAssocX
+  let some (yType, afterY) := categoryOpenPi? afterX `bridgeCategoryShapeAssocY | return false
+  let y := categoryFVar `bridgeCategoryShapeAssocY
+  let some (zType, afterZ) := categoryOpenPi? afterY `bridgeCategoryShapeAssocZ | return false
+  let z := categoryFVar `bridgeCategoryShapeAssocZ
+  let some (fType, afterF) := categoryOpenPi? afterZ `bridgeCategoryShapeAssocF | return false
+  let f := categoryFVar `bridgeCategoryShapeAssocF
+  let some (gType, afterG) := categoryOpenPi? afterF `bridgeCategoryShapeAssocG | return false
+  let g := categoryFVar `bridgeCategoryShapeAssocG
+  let some (hType, assocResult) := categoryOpenPi? afterG `bridgeCategoryShapeAssocH | return false
+  let h := categoryFVar `bridgeCategoryShapeAssocH
+  let assocResult := categoryAutoParamBody assocResult
+  if !(categorySame wType object && categorySame xType object && categorySame yType object &&
+    categorySame zType object && categorySame fType (mkApp2 hom w x) &&
+    categorySame gType (mkApp2 hom x y) && categorySame hType (mkApp2 hom y z) &&
+    assocResult.isAppOfArity ``Eq 3) then return false
+  let assocArgs := assocResult.getAppArgs
+  let lhs := mkAppN comp #[w, y, z, mkAppN comp #[w, x, y, f, g], h]
+  let rhs := mkAppN comp #[w, x, z, f, mkAppN comp #[x, y, z, g, h]]
+  if !(categorySame assocArgs[0]! (mkApp2 hom w z) &&
+    categorySame assocArgs[1]! lhs && categorySame assocArgs[2]! rhs) then return false
+  let projectionMatches (name : Name) (fieldIndex : Nat) : Bool :=
+    match env.getProjectionFnInfo? name with
+    | some info => info.ctorName == ctorName && info.numParams == 1 &&
+        info.i == fieldIndex && info.fromClass
+    | none => false
+  if !(projectionMatches `CategoryTheory.Category.Hom 0 &&
+      projectionMatches `CategoryTheory.Category.id 1 &&
+      projectionMatches `CategoryTheory.Category.comp 2 &&
+      projectionMatches `CategoryTheory.Category.id_comp 3 &&
+      projectionMatches `CategoryTheory.Category.comp_id 4 &&
+      projectionMatches `CategoryTheory.Category.assoc 5) then return false
+  let .const resultName _ := afterAssoc.getAppFn | return false
+  return resultName == className && afterAssoc.getAppNumArgs == 1 && afterAssoc.appArg! == object
+
+private def categoryProjectionTypeShape (env : Environment) : CoreM Bool := do
+  let homName := `CategoryTheory.Category.Hom
+  let idName := `CategoryTheory.Category.id
+  let compName := `CategoryTheory.Category.comp
+  let some (object, dictionary, homType) := categoryProjectionTail? env homName | return false
+  if !(categoryFamilyType homType object) then return false
+  let some (_, _, idType) := categoryProjectionTail? env idName | return false
+  let some (xDomain, idResult) := categoryOpenPi? idType `bridgeCategoryProjectionIdObject | return false
+  let x := categoryFVar `bridgeCategoryProjectionIdObject
+  if !(categorySame xDomain object && categoryNamedApp idResult homName #[object,dictionary,x,x]) then return false
+
+  let some (_, _, compType) := categoryProjectionTail? env compName | return false
+  let some (xDomain, afterX) := categoryOpenPi? compType `bridgeCategoryProjectionCompX | return false
+  let x := categoryFVar `bridgeCategoryProjectionCompX
+  let some (yDomain, afterY) := categoryOpenPi? afterX `bridgeCategoryProjectionCompY | return false
+  let y := categoryFVar `bridgeCategoryProjectionCompY
+  let some (zDomain, afterZ) := categoryOpenPi? afterY `bridgeCategoryProjectionCompZ | return false
+  let z := categoryFVar `bridgeCategoryProjectionCompZ
+  let some (fDomain, afterF) := categoryOpenPi? afterZ `bridgeCategoryProjectionCompF | return false
+  let f := categoryFVar `bridgeCategoryProjectionCompF
+  let some (gDomain, compResult) := categoryOpenPi? afterF `bridgeCategoryProjectionCompG | return false
+  let g := categoryFVar `bridgeCategoryProjectionCompG
+  if !(categorySame xDomain object && categorySame yDomain object && categorySame zDomain object &&
+    categoryNamedApp fDomain homName #[object,dictionary,x,y] &&
+    categoryNamedApp gDomain homName #[object,dictionary,y,z] &&
+    categoryNamedApp compResult homName #[object,dictionary,x,z]) then return false
+
+  let checkIdentityLaw (name : Name) (right : Bool) : CoreM Bool := do
+    let some (_, _, lawType) := categoryProjectionTail? env name | return false
+    let lawType := categoryAutoParamBody lawType
+    let some (xDomain, afterX) := categoryOpenPi? lawType `bridgeCategoryProjectionLawX | return false
+    let x := categoryFVar `bridgeCategoryProjectionLawX
+    let some (yDomain, afterY) := categoryOpenPi? afterX `bridgeCategoryProjectionLawY | return false
+    let y := categoryFVar `bridgeCategoryProjectionLawY
+    let some (fDomain, result) := categoryOpenPi? afterY `bridgeCategoryProjectionLawF | return false
+    let f := categoryFVar `bridgeCategoryProjectionLawF
+    let result := categoryAutoParamBody result
+    if !(categorySame xDomain object && categorySame yDomain object &&
+      categoryNamedApp fDomain homName #[object,dictionary,x,y] && result.isAppOfArity ``Eq 3) then return false
+    let args := result.getAppArgs
+    if !(categoryNamedApp args[0]! homName #[object,dictionary,x,y] &&
+      args[1]!.isAppOfArity compName 7 && categorySame args[2]! f) then return false
+    let c := args[1]!.getAppArgs
+    if right then
+      return categorySame c[0]! object && categorySame c[1]! dictionary &&
+        categorySame c[2]! x && categorySame c[3]! y && categorySame c[4]! y &&
+        categorySame c[5]! f && categoryNamedApp c[6]! idName #[object,dictionary,y]
+    return categorySame c[0]! object && categorySame c[1]! dictionary &&
+      categorySame c[2]! x && categorySame c[3]! x && categorySame c[4]! y &&
+      categoryNamedApp c[5]! idName #[object,dictionary,x] && categorySame c[6]! f
+
+  if !(← checkIdentityLaw `CategoryTheory.Category.id_comp false) then return false
+  if !(← checkIdentityLaw `CategoryTheory.Category.comp_id true) then return false
+  let some (_, _, assocType) := categoryProjectionTail? env `CategoryTheory.Category.assoc | return false
+  let assocType := categoryAutoParamBody assocType
+  let some (wDomain, afterW) := categoryOpenPi? assocType `bridgeCategoryProjectionAssocW | return false
+  let w := categoryFVar `bridgeCategoryProjectionAssocW
+  let some (xDomain, afterX) := categoryOpenPi? afterW `bridgeCategoryProjectionAssocX | return false
+  let x := categoryFVar `bridgeCategoryProjectionAssocX
+  let some (yDomain, afterY) := categoryOpenPi? afterX `bridgeCategoryProjectionAssocY | return false
+  let y := categoryFVar `bridgeCategoryProjectionAssocY
+  let some (zDomain, afterZ) := categoryOpenPi? afterY `bridgeCategoryProjectionAssocZ | return false
+  let z := categoryFVar `bridgeCategoryProjectionAssocZ
+  let some (fDomain, afterF) := categoryOpenPi? afterZ `bridgeCategoryProjectionAssocF | return false
+  let f := categoryFVar `bridgeCategoryProjectionAssocF
+  let some (gDomain, afterG) := categoryOpenPi? afterF `bridgeCategoryProjectionAssocG | return false
+  let g := categoryFVar `bridgeCategoryProjectionAssocG
+  let some (hDomain, result) := categoryOpenPi? afterG `bridgeCategoryProjectionAssocH | return false
+  let h := categoryFVar `bridgeCategoryProjectionAssocH
+  let result := categoryAutoParamBody result
+  if !(categorySame wDomain object && categorySame xDomain object &&
+    categorySame yDomain object && categorySame zDomain object &&
+    categoryNamedApp fDomain homName #[object,dictionary,w,x] &&
+    categoryNamedApp gDomain homName #[object,dictionary,x,y] &&
+    categoryNamedApp hDomain homName #[object,dictionary,y,z] && result.isAppOfArity ``Eq 3) then return false
+  let args := result.getAppArgs
+  if !(categoryNamedApp args[0]! homName #[object,dictionary,w,z] &&
+    args[1]!.isAppOfArity compName 7 && args[2]!.isAppOfArity compName 7) then return false
+  let left := args[1]!.getAppArgs
+  let leftInner := left[5]!
+  let right := args[2]!.getAppArgs
+  let rightInner := right[6]!
+  if !(categorySame left[0]! object && categorySame left[1]! dictionary &&
+    categorySame left[2]! w && categorySame left[3]! y && categorySame left[4]! z &&
+    leftInner.isAppOfArity compName 7 && categorySame left[6]! h &&
+    categorySame right[0]! object && categorySame right[1]! dictionary &&
+    categorySame right[2]! w && categorySame right[3]! x && categorySame right[4]! z &&
+    categorySame right[5]! f && rightInner.isAppOfArity compName 7) then return false
+  let leftInnerArgs := leftInner.getAppArgs
+  let rightInnerArgs := rightInner.getAppArgs
+  return categorySame leftInnerArgs[0]! object && categorySame leftInnerArgs[1]! dictionary &&
+    categorySame leftInnerArgs[2]! w && categorySame leftInnerArgs[3]! x &&
+    categorySame leftInnerArgs[4]! y && categorySame leftInnerArgs[5]! f &&
+    categorySame leftInnerArgs[6]! g && categorySame rightInnerArgs[0]! object &&
+    categorySame rightInnerArgs[1]! dictionary && categorySame rightInnerArgs[2]! x &&
+    categorySame rightInnerArgs[3]! y && categorySame rightInnerArgs[4]! z &&
+    categorySame rightInnerArgs[5]! g && categorySame rightInnerArgs[6]! h
+
+private def categoryInheritedShape? (env : Environment) : CoreM Bool := do
+  let quiverName := `Quiver
+  let quiverCtor := `Quiver.mk
+  let structName := `CategoryTheory.CategoryStruct
+  let structCtor := `CategoryTheory.CategoryStruct.mk
+  let categoryName := `CategoryTheory.Category
+  let categoryCtor := `CategoryTheory.Category.mk
+  if !(categoryClassCtorMatches env quiverName quiverCtor 1 &&
+      categoryClassCtorMatches env structName structCtor 3 &&
+      categoryClassCtorMatches env categoryName categoryCtor 3) then return false
+  if !(categoryProjectionMetadataMatches env `Quiver.Hom quiverCtor 0 &&
+      categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.toQuiver structCtor 0 &&
+      categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.id structCtor 1 &&
+      categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.comp structCtor 2 &&
+      categoryProjectionMetadataMatches env `CategoryTheory.Category.toCategoryStruct categoryCtor 0 &&
+      categoryProjectionMetadataMatches env `CategoryTheory.Category.id_comp categoryCtor 1 &&
+      categoryProjectionMetadataMatches env `CategoryTheory.Category.comp_id categoryCtor 2) then return false
+
+  let some (object, quiverDict, quiverHom) :=
+      categoryProjectionTailFor? env quiverName `Quiver.Hom | return false
+  if !(categoryFamilyType quiverHom object) then return false
+  let some (structObject, _, structParent) :=
+      categoryProjectionTailFor? env structName `CategoryTheory.CategoryStruct.toQuiver | return false
+  if !(categorySame structObject object && categoryNamedApp structParent quiverName #[object]) then return false
+  let some (categoryObject, _, categoryParent) :=
+      categoryProjectionTailFor? env categoryName `CategoryTheory.Category.toCategoryStruct | return false
+  if !(categorySame categoryObject object && categoryNamedApp categoryParent structName #[object]) then return false
+
+  let some (_, structDict, structIdType) :=
+      categoryProjectionTailFor? env structName `CategoryTheory.CategoryStruct.id | return false
+  let some (idObjectType, idBody) := categoryOpenPi? structIdType `bridgeCategoryInheritedIdObject | return false
+  let idObject := categoryFVar `bridgeCategoryInheritedIdObject
+  if !(categorySame idObjectType object &&
+      categoryQuiverHomFromStruct? idBody object structDict idObject idObject) then return false
+
+  let some (_, _, structCompType) :=
+      categoryProjectionTailFor? env structName `CategoryTheory.CategoryStruct.comp | return false
+  let some (xType, afterX) := categoryOpenPi? structCompType `bridgeCategoryInheritedCompX | return false
+  let x := categoryFVar `bridgeCategoryInheritedCompX
+  let some (yType, afterY) := categoryOpenPi? afterX `bridgeCategoryInheritedCompY | return false
+  let y := categoryFVar `bridgeCategoryInheritedCompY
+  let some (zType, afterZ) := categoryOpenPi? afterY `bridgeCategoryInheritedCompZ | return false
+  let z := categoryFVar `bridgeCategoryInheritedCompZ
+  let some (fType, afterF) := categoryOpenPi? afterZ `bridgeCategoryInheritedCompF | return false
+  let f := categoryFVar `bridgeCategoryInheritedCompF
+  let some (gType, compResult) := categoryOpenPi? afterF `bridgeCategoryInheritedCompG | return false
+  let g := categoryFVar `bridgeCategoryInheritedCompG
+  if !(categorySame xType object && categorySame yType object && categorySame zType object &&
+      categoryQuiverHomFromStruct? fType object structDict x y &&
+      categoryQuiverHomFromStruct? gType object structDict y z &&
+      categoryQuiverHomFromStruct? compResult object structDict x z) then return false
+
+  let checkInheritedIdentity (lawName : Name) (right : Bool) : CoreM Bool := do
+    let some (lawObject, dictionary, lawType) := categoryProjectionTailFor? env categoryName lawName | return false
+    let lawType := categoryAutoParamBody lawType
+    let some (xType, afterX) := categoryOpenPi? lawType `bridgeCategoryInheritedLawX | return false
+    let x := categoryFVar `bridgeCategoryInheritedLawX
+    let some (yType, afterY) := categoryOpenPi? afterX `bridgeCategoryInheritedLawY | return false
+    let y := categoryFVar `bridgeCategoryInheritedLawY
+    let some (fType, result) := categoryOpenPi? afterY `bridgeCategoryInheritedLawF | return false
+    let f := categoryFVar `bridgeCategoryInheritedLawF
+    let result := categoryAutoParamBody result
+    if !(categorySame lawObject object && categorySame xType object && categorySame yType object &&
+        categoryQuiverHomFromCategory? fType object dictionary x y && result.isAppOfArity ``Eq 3) then
+      return false
+    let args := result.getAppArgs
+    if !(categoryQuiverHomFromCategory? args[0]! object dictionary x y &&
+        args[1]!.isAppOfArity `CategoryTheory.CategoryStruct.comp 7 && categorySame args[2]! f) then
+      return false
+    let compArgs := args[1]!.getAppArgs
+    let some structDictionary := categoryStructDictionaryFromHom? fType object dictionary x y | return false
+    let idArg := if right then compArgs[6]! else compArgs[5]!
+    if !idArg.isAppOfArity `CategoryTheory.CategoryStruct.id 3 then return false
+    let idArgs := idArg.getAppArgs
+    if !(categorySame idArgs[0]! object && categorySame idArgs[1]! structDictionary &&
+        categorySame idArgs[2]! (if right then y else x)) then return false
+    return categorySame compArgs[0]! object && categorySame compArgs[1]! structDictionary &&
+      categorySame compArgs[2]! x && categorySame compArgs[3]! (if right then y else x) &&
+      categorySame compArgs[4]! y && categorySame (if right then compArgs[5]! else compArgs[6]!) f
+
+  if !(← checkInheritedIdentity `CategoryTheory.Category.id_comp false) then return false
+  if !(← checkInheritedIdentity `CategoryTheory.Category.comp_id true) then return false
+  return true
+
+private def categoryInstanceFromStruct? (structDictionary : Expr) : Option (Nat × Expr × Expr) := do
+  let structDictionary := structDictionary.consumeMData
+  guard (structDictionary.isAppOfArity `CategoryTheory.Category.toCategoryStruct 2)
+  let args := structDictionary.getAppArgs
+  let i ← categoryObjectIndex? args[0]!
+  guard (categoryDictionaryIndex? args[1]! == some i)
+  return (i, args[0]!, args[1]!)
+
+private def categoryProjection? (e : Expr) (field : Name) (arity : Nat) : Option (Nat × Array Expr) := do
+  let e := e.consumeMData
+  if e.isAppOfArity field arity then
+    let args := e.getAppArgs
+    let i ← categoryObjectIndex? args[0]!
+    guard (categoryDictionaryIndex? args[1]! == some i)
+    return (i,args)
+  if field == `CategoryTheory.Category.id && e.isAppOfArity `CategoryTheory.CategoryStruct.id 3 then
+    let args := e.getAppArgs
+    let some structDictionary := categoryInstanceFromStruct? args[1]! | none
+    guard (categorySame args[0]! structDictionary.2.1)
+    return (structDictionary.1, #[structDictionary.2.1, structDictionary.2.2, args[2]!])
+  if field == `CategoryTheory.Category.comp && e.isAppOfArity `CategoryTheory.CategoryStruct.comp 7 then
+    let args := e.getAppArgs
+    let some structDictionary := categoryInstanceFromStruct? args[1]! | none
+    guard (categorySame args[0]! structDictionary.2.1)
+    return (structDictionary.1, #[structDictionary.2.1, structDictionary.2.2,
+      args[2]!, args[3]!, args[4]!, args[5]!, args[6]!])
+  none
+
+private def categoryHomParts? (e : Expr) : Option (Nat × Expr × Expr) := do
+  if let some (i,args) := categoryProjection? e `CategoryTheory.Category.Hom 4 then
+    return (i,args[2]!,args[3]!)
+  let e := e.consumeMData
+  guard (e.isAppOfArity `Quiver.Hom 4)
+  let args := e.getAppArgs
+  guard (args[1]!.isAppOfArity `CategoryTheory.CategoryStruct.toQuiver 2)
+  let quiverArgs := args[1]!.getAppArgs
+  let some structDictionary := categoryInstanceFromStruct? quiverArgs[1]! | none
+  guard (categorySame args[0]! structDictionary.2.1 &&
+    categorySame quiverArgs[0]! structDictionary.2.1)
+  return (structDictionary.1,args[2]!,args[3]!)
+
+private def categoryObjKind (i : Nat) : String := s!"'catObj{i}::type"
+
+private def categoryPayloadKind (i : Nat) : String := s!"'catHom{i}::type"
+
+private def categoryHomKind (i : Nat) : String :=
+  s!"({categoryObjKind i} \\<times> ({categoryObjKind i} \\<times> {categoryPayloadKind i}))"
+
+private def categoryHomSet (i : Nat) (x y : String) : String :=
+  s!"bridge_category_hom{i} {x} {y}"
+
+private def categoryPayload (f : String) : String := s!"(snd (snd {f}))"
+
+private def categorySource (f : String) : String := s!"(fst {f})"
+
+private def categoryTarget (f : String) : String := s!"(fst (snd {f}))"
+
+private def categoryMorphism (x y payload : String) : String := s!"({x}, ({y}, {payload}))"
+
+private def categoryUsesDirectOperation (body : Expr) (i : Nat) : Bool :=
+  (body.find? fun e => match e.getAppFn.constName? with
+    | some name =>
+      if ![`CategoryTheory.Category.Hom, `CategoryTheory.Category.id,
+          `CategoryTheory.Category.comp, `CategoryTheory.Category.assoc].contains name then
+        false
+      else
+        let args := e.getAppArgs
+        args.size >= 2 && categoryDictionaryIndex? args[1]! == some i
+    | none => false).isSome
+
+private def categoryClassAssumption (i : Nat) (includeAssoc : Bool) : String := Id.run do
+  let o := categoryObjKind i
+  let m := categoryPayloadKind i
+  let hom := fun x y => categoryHomSet i x y
+  let id := s!"bridge_category_id{i}"
+  let comp := s!"bridge_category_comp{i}"
+  let idClosed := s!"(\\<forall>x::{o}. {id} x \\<in> {hom "x" "x"})"
+  let compClosed := s!"(\\<forall>x y z::{o}. \\<forall>f g::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> g \\<in> {hom "y" "z"} \\<longrightarrow> {comp} x y z f g \\<in> {hom "x" "z"})"
+  let idLeft := s!"(\\<forall>x y::{o}. \\<forall>f::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> {comp} x x y ({id} x) f = f)"
+  let idRight := s!"(\\<forall>x y::{o}. \\<forall>f::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> {comp} x y y f ({id} y) = f)"
+  let base := s!"({idClosed} \\<and> {compClosed} \\<and> {idLeft} \\<and> {idRight})"
+  if includeAssoc then
+    let assoc := s!"(\\<forall>w x y z::{o}. \\<forall>f g h::{m}. f \\<in> {hom "w" "x"} \\<longrightarrow> g \\<in> {hom "x" "y"} \\<longrightarrow> h \\<in> {hom "y" "z"} \\<longrightarrow> {comp} w y z ({comp} w x y f g) h = {comp} w x z f ({comp} x y z g h))"
+    return s!"({base} \\<and> {assoc})"
+  return base
+private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat × Expr × Nat) := do
+  let mut current := body
+  let mut objects : Array (Nat × Expr) := #[]
+  let mut categories : Array Nat := #[]
+  let mut binders : Array (Option Nat) := #[]
+  let mut consumed := 0
+  repeat
+    let .forallE _ domain rest _ := current.consumeMData | break
+    if categoryTypeSort domain then
+      let index := startIndex + consumed
+      let objectTag := categoryFVar (.str (.num .anonymous index) "bridgeCategoryObject")
+      objects := objects.push (index, objectTag)
+      binders := binders.push (some index)
+      current := rest.instantiate1 objectTag
+      consumed := consumed + 1
+      continue
+    if current.isForall then
+      let .forallE _ classType rest _ := current.consumeMData | break
+      if classType.isAppOfArity `CategoryTheory.Category 1 then
+        let object := classType.appArg!
+        let index? := match categoryObjectIndex? object with
+          | some index => some index
+          | none => match object with
+            | .bvar depth =>
+              if depth < consumed then
+                match binders[consumed - depth - 1]? with
+                | some (some index) => some index
+                | _ => none
+              else none
+            | _ => (objects.find? fun (_, tag) => categorySame tag object).map (·.1)
+        let some index := index? | break
+        if categories.contains index then break
+        let dictionaryTag := categoryFVar (.str (.num .anonymous index) "bridgeCategoryDictionary")
+        categories := categories.push index
+        binders := binders.push none
+        current := rest.instantiate1 dictionaryTag
+        consumed := consumed + 1
+        continue
+    break
+  guard (!categories.isEmpty && categories.size == objects.size)
+  return (categories, current, consumed)
+
+private def stripCategoryBinderIntroductions : Nat → List String → Option (List String)
+  | 0, rules => some rules
+  | count + 1, step :: rest =>
+      if step == "rule allI" || step == "rule impI" then
+        stripCategoryBinderIntroductions count rest
+      else none
+  | _, [] => none
+
 partial def ty (e : Expr) : Except String String := do
+  if let some (i,_,_) := categoryHomParts? e then return categoryHomKind i
+  if let some i := categoryObjectIndex? e then return categoryObjKind i
   if let some i := abstractCompleteTypeIndex? e then
     return s!"'a{i}::complete_lattice"
   if intModuleType e then return "'a::ab_group_add"
@@ -949,6 +1474,10 @@ def scalarSet := "{c::nat. c < 55296 \\<or> (57344 \\<le> c \\<and> c < 1114112)
 -- Fresh free variables replace Lean type binders during translation only.
 -- A HOL set can be empty even though the surrounding HOL type is inhabited.
 partial def carrier? (a : Expr) : Option (String × String) := do
+  if let some i := categoryObjectIndex? a then
+    return ("UNIV", categoryObjKind i)
+  if let some (i,_,_) := categoryHomParts? a then
+    return ("UNIV", categoryHomKind i)
   if let some i := abstractCompleteTypeIndex? a then
     return ("UNIV", s!"'a{i}::complete_lattice")
   if intModuleType a then return ("UNIV", "'a::ab_group_add")
@@ -1164,6 +1693,11 @@ partial def guardedType (t : Expr) : Bool :=
 partial def domainGuard (render : Expr → List (Option String) → Except String String)
     (a : Expr) (x : String) (ctx : List (Option String)) (depth : Nat := 0) :
     Except String (String × Option String) := do
+  if let some (i,src,dst) := categoryHomParts? a then
+    let source ← render src ctx
+    let target ← render dst ctx
+    let guard := s!"({categorySource x} = {source} \\<and> {categoryTarget x} = {target} \\<and> {categoryPayload x} \\<in> {categoryHomSet i source target})"
+    return (categoryHomKind i, some guard)
   if a.isAppOfArity ``Sum 2 then
     let z := s!"branch{ctx.length}_{depth}"
     let (s,l) ← domainGuard render a.appFn!.appArg! z ctx (depth+1)
@@ -1958,6 +2492,16 @@ private partial def lowerLiteralStringPosGets (e : Expr) : Except String Expr :=
 
 set_option maxHeartbeats 1000000 in
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
+  if let some (i,args) := categoryProjection? e `CategoryTheory.Category.id 3 then
+    let x ← emit args[2]! ctx
+    return categoryMorphism x x s!"(bridge_category_id{i} {x})"
+  if let some (i,args) := categoryProjection? e `CategoryTheory.Category.comp 7 then
+    let x ← emit args[2]! ctx
+    let y ← emit args[3]! ctx
+    let z ← emit args[4]! ctx
+    let f ← emit args[5]! ctx
+    let g ← emit args[6]! ctx
+    return categoryMorphism x z s!"(bridge_category_comp{i} {x} {y} {z} {categoryPayload f} {categoryPayload g})"
   if e.getAppFn == mkFVar ⟨.str .anonymous "stringPosGet"⟩ then
     let args := e.getAppArgs
     unless args.size == 2 do throw "invalid literal String.Pos.get marker"
@@ -2158,6 +2702,12 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let body := (b.instantiate1 tag).liftLooseBVars 0 1
       return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a && ctx.isEmpty then
+      let categoryIndex := ctx.length
+      if let some (categoryIndices, categoryBody, consumed) := categoryBodies? e categoryIndex then
+        let inner ← emit categoryBody (List.replicate consumed none)
+        let assumptions := categoryIndices.map fun i =>
+          categoryClassAssumption i (categoryUsesDirectOperation categoryBody i)
+        return assumptions.foldr (fun premise rest => s!"({premise} \\<longrightarrow> {rest})") inner
       if let some body := intModuleBodies? b then
         return ← emit body [none,none]
       if let some (main,singleton) := ringBodies? b then
@@ -6703,6 +7253,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             translationType := fallback
             if fallbackMappingVerified then
               verifiedCandidates := verifiedCandidates.push fallback
+    let usesCategoryClass := (info.type.find? fun e => e.isAppOf `CategoryTheory.Category).isSome
+    if usesCategoryClass then
+      let categoryClassOK ← categoryClassShape? env
+      let categoryShapeOK ← if categoryClassOK then categoryProjectionTypeShape env else categoryInheritedShape? env
+      if !categoryShapeOK then
+        if !survey then throwError "{n}: unsupported CategoryTheory.Category source shape"
+        IO.println s!"REJECT unsupported {n} unsupported CategoryTheory.Category source shape"
+        continue
     let translated := match ordinary with
       | .ok _ => ordinary
       | .error _ =>
@@ -6744,6 +7302,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
     let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    let rules? := match categoryBodies? info.type 0, rules? with
+      | some (_, _, consumed), some rules =>
+        match stripCategoryBinderIntroductions consumed rules with
+        | some remaining => some remaining
+        | none => some rules
+      | _, _ => rules?
     -- String.Pos.get has already passed the kernel correspondence check above.
     -- Keep source proof expansion and step extraction for auditability, but the
     -- literal lookup's translated HOL statement is a direct computation and
@@ -7095,6 +7659,22 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     -- applying those steps so rules such as disjI1 match the unchanged goal.
     let proof := if rules?.isSome && prop.contains "(let " then
         "  unfolding Let_def\n" ++ proof
+      else proof
+    -- A category dictionary is represented by an explicit HOL law premise.
+    -- Its binder is absent from the source proof term, so discharge that one
+    -- additional implication before replaying source-guided introductions.
+    let categoryLawPremises :=
+      (prop.splitOn "bridge_category_hom").length - 1
+    let proof := if categoryLawPremises > 0 then
+        if proof.startsWith "  by " then
+          "  by ((rule impI)+; " ++ (proof.drop 5).toString ++ ")"
+        else if proof.startsWith "  apply " then
+          "  apply (rule impI)+\n" ++ proof
+        else if proof.startsWith "proof -" then
+          proof.replace "proof -" "proof -\n  apply (rule impI)+"
+        else if proof.startsWith "  proof -" then
+          proof.replace "  proof -" "  proof -\n    apply (rule impI)+"
+        else proof
       else proof
     let lemmaName := if statementOnly then s!"statement_repro{count}" else s!"l{count}"
     if statementOnly then
