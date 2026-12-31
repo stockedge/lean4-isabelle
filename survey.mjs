@@ -397,7 +397,7 @@ for (const [i,r] of candidates.entries()){
   const blocks=splitPlan?.blocks??sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
   const header=splitPlan?.header??sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)[0]
   if(blocks.length!==map.length || blocks.some((b,j)=>
-    b.match(/^lemma (l\d+):/)?.[1]!==map[j].match(/^(l\d+) /)?.[1]))
+    b.match(/^lemma (l\d+):/m)?.[1]!==map[j].match(/^(l\d+) /)?.[1]))
     throw Error('inconsistent theory mapping: '+r.file)
   if(map.length===0){
     const status=r.programs.length===r.sources.length?'program-only':'unsupported'
