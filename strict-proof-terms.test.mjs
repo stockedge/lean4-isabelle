@@ -14,6 +14,9 @@ const selected = [
   'strict_eq_refl_local',
   'strict_eq_trans',
   'strict_eq_congr_succ',
+  'strict_quoted_compound_binders',
+  'strict_reject_defeq_premise',
+  'strict_reject_true_let',
   'strict_reject_beta_application',
   'strict_reject_beta_congr',
   'strict_reject_refl_nested_data',
@@ -35,11 +38,12 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
-  'strict_eq_trans', 'strict_eq_congr_succ'
+  'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
-  'strict_reject_refl_definitional', 'strict_reject_axiom_symm'
+  'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
+  'strict_reject_defeq_premise', 'strict_reject_true_let'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -62,6 +66,19 @@ assert.match(theory,
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_axiom_symm" .*deps \["StrictProofTermEquality\.strict_forbidden_equality"\]/,
   'all source axiom dependency names must be recorded in rejection diagnostics')
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_defeq_premise" "local proof reference requires unsupported definitional conversion"/,
+  'local proof references must reject definitional conversions that Isabelle cannot replay')
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_true_let" "True introduction requires unsupported definitional conversion"/,
+  'True introduction must reject a let-reduced proposition without an explicit conversion')
+const compoundMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_quoted_compound_binders" (l\d+) line/)
+assert.ok(compoundMarker, 'compound binder fixture must have a strict proof mapping')
+const compoundBlock = theory.split(`lemma ${compoundMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
+assert.match(compoundBlock ?? '', /fix x0 :: "\(nat list\)"/,
+  'list binder types must be quoted in Isar fix commands')
+assert.match(compoundBlock ?? '', /fix x1 :: "\(nat \\<Rightarrow> bool\)"/,
+  'function binder types must be quoted in Isar fix commands')
 for (const rule of ['rule mp', 'rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
   assert.ok(theory.includes(rule), `generated theory must preserve exact proof rule ${rule}`)
 }
