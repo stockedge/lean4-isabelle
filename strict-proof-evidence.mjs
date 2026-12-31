@@ -26,6 +26,17 @@ export function proofHoleMarkerMatches({marker,evidence}){
     marker.name===evidence.declarationName
 }
 
+export function sourceTheoryBackedMarkers({evidence,sourceTheoryValid}){
+  if(!sourceTheoryValid)return {accepted:[],rejected:[]}
+  assert.ok(evidence?.valid,'stored source theory has invalid strict marker binding')
+  const accepted=evidence.markerAccepts||[]
+  const rejected=evidence.markerRejects||[]
+  const project=markers=>markers.map(({name,reason,line})=>({name,reason,line}))
+  assert.deepEqual(project(evidence.rejected||[]),project(rejected),
+    'projected rejects differ from stored-theory markers')
+  return {accepted,rejected}
+}
+
 function assertEmittedProofGrammar(block){
   const lines=block.trimEnd().split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
   let previousLine='',pendingLetChild=false,letUnfoldings=0

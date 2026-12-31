@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches} from './strict-proof-evidence.mjs'
+import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const accepted={name:'identity',line:7,lemma:'l0'}
@@ -38,6 +38,21 @@ test('sorryAx classification requires the exact proof-hole rejection marker',()=
   assert.equal(proofHoleMarkerMatches({marker:{name:'identity',reason:'proof-hole'},evidence}),true)
   assert.equal(proofHoleMarkerMatches({marker:{name:'identity',reason:'axiom-dependency'},evidence}),false)
   assert.equal(proofHoleMarkerMatches({marker:{name:'other',reason:'proof-hole'},evidence}),false)
+})
+
+test('marker-mismatch rows without a stored source theory receive no rejection credit',()=>{
+  const marker={name:'identity',reason:'proof-hole',line:7,deps:['sorryAx'],head:'sorryAx'}
+  const evidence={valid:false,markerAccepts:[],markerRejects:[marker],
+    rejected:[{...marker}]}
+  assert.deepEqual(sourceTheoryBackedMarkers({evidence,sourceTheoryValid:false}),
+    {accepted:[],rejected:[]})
+  assert.throws(()=>sourceTheoryBackedMarkers({evidence,sourceTheoryValid:true}),
+    /invalid strict marker binding/)
+  const valid={...evidence,valid:true}
+  assert.deepEqual(sourceTheoryBackedMarkers({evidence:valid,sourceTheoryValid:true}),
+    {accepted:[],rejected:[marker]})
+  assert.throws(()=>sourceTheoryBackedMarkers({evidence:{...valid,rejected:[]},sourceTheoryValid:true}),
+    /projected rejects differ/)
 })
 
 test('strict report rejects a missing or detached acceptance marker',()=>{

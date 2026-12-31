@@ -101,7 +101,7 @@ function bindStrictProofMarkers({markers,candidates,sourceCandidates=candidates,
       continue
     }
     seenRejects.add(marker.line)
-    rejected.push({line:marker.line,name:marker.name,reason:marker.reason})
+    rejected.push({...marker})
   }
   const markedLines=new Set([...seenLines,...seenRejects])
   const unmarked=candidates.filter(([line])=>!markedLines.has(line)).map(([line,kind])=>({line,kind}))

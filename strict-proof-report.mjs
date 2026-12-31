@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path'
 import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
-import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches} from './strict-proof-evidence.mjs'
+import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
 import {readFixture} from './fixture.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
@@ -107,8 +107,10 @@ assert.deepEqual([...rowByFile.keys()].sort(),[...selected].sort(),'missing focu
 const checkedSessionByBase=new Map()
 let checked=0
 const checkedProofKeys=new Set()
+const validatedSourceTheoryFiles=new Set()
 const diagnosticDeps=new Map(),diagnosticHeads=new Map()
 let diagnosticMarkerCount=0,legacyMarkerCount=0,nullHeadCount=0
+let mappedRejectsWithoutStoredTheory=0,rawRejectMarkersWithoutStoredTheory=0
 const countDiagnostic=(counts,name)=>counts.set(name,(counts.get(name)||0)+1)
 for(const artifact of artifacts){
   const base=artifact.base
@@ -137,6 +139,8 @@ for(const row of rows){
   const theoryName=evidence.sourceTheory||row.theory
   if(!theoryName){
     assert.equal(evidence.accepted.length,0,row.file+' accepted marker without theory')
+    mappedRejectsWithoutStoredTheory+=evidence.rejected.length
+    rawRejectMarkersWithoutStoredTheory+=evidence.markerRejects?.length||0
     continue
   }
   const theory=readTheory(row,theoryName)
@@ -152,6 +156,7 @@ for(const row of rows){
   assert.deepEqual(evidence.markerAccepts,markers.accepted,row.file+' proof-term accept markers')
   assert.deepEqual(evidence.markerRejects,markers.rejected,row.file+' proof-term reject markers')
   assert.ok(evidence.valid,row.file+' invalid proof-term marker binding')
+  validatedSourceTheoryFiles.add(row.file)
   assertGeneratedDatatypeClosure(theory,row.file+' '+theoryName)
   const blocks=lemmaBlocks(theory)
   const source=candidates.find(candidate=>candidate.file===row.file)
@@ -193,8 +198,8 @@ for(const row of rows){
   statusCounts[row.status]=(statusCounts[row.status]||0)+1
   const evidence=row.proofTermEvidence
   if(!evidence)continue
-  rawAcceptedMarkers+=evidence.accepted.length
-  rawRejectedMarkers+=evidence.rejected.length
+  rawAcceptedMarkers+=evidence.markerAccepts?.length||0
+  rawRejectedMarkers+=evidence.markerRejects?.length||0
 }
 const selectedCandidates=selectedFiles.reduce((n,file)=>n+candidates.find(row=>row.file===file).candidates.length,0)
 let verifiedNonProofRejections=0,unclassifiedRejections=0,unverifiedAcceptances=0,unmarkedCandidates=0,unselectedCandidates=0
@@ -204,10 +209,12 @@ const matchedMarkersByFile=new Map()
 for(const row of rows){
   const markers=row.proofTermEvidence
   const sourceRow=candidates.find(item=>item.file===row.file)
+  const backed=sourceTheoryBackedMarkers({evidence:markers,
+    sourceTheoryValid:validatedSourceTheoryFiles.has(row.file)})
   const sourceText=selectedSourceByFile.get(row.file)
-  const accepted=(markers?.accepted||[]).filter(marker=>sourceMarkerMatches({marker,
+  const accepted=backed.accepted.filter(marker=>sourceMarkerMatches({marker,
     candidates:sourceRow.candidates,sourceText}))
-  const rejected=(markers?.rejected||[]).filter(marker=>sourceMarkerMatches({marker,
+  const rejected=backed.rejected.filter(marker=>sourceMarkerMatches({marker,
     candidates:sourceRow.candidates,sourceText}))
   matchedMarkersByFile.set(row.file,{accepted,rejected})
 }
@@ -249,6 +256,8 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   inventoryCandidates:denominator,selectedFiles:selectedFiles.length,selectedCandidates,
   exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmatchedStrictMarkers,
   strictRejectionDiagnostics:{markersWithStructuredTail:diagnosticMarkerCount,legacyMarkers:legacyMarkerCount,
+    rawRejectMarkerCount:rawRejectedMarkers,rejectRecordsWithoutStoredTheory:mappedRejectsWithoutStoredTheory,
+    rawRejectMarkersWithoutStoredTheory,unboundRejectMarkers:rawRejectMarkersWithoutStoredTheory-mappedRejectsWithoutStoredTheory,
     nullHeadCount,dependencies:Object.fromEntries([...diagnosticDeps].sort(([left],[right])=>left<right?-1:left>right?1:0)),
     heads:Object.fromEntries([...diagnosticHeads].sort(([left],[right])=>left<right?-1:left>right?1:0))},
   verifiedNonProofRejections,unclassifiedRejections,unmarkedSourceDeclarations:unmarkedCandidates,
