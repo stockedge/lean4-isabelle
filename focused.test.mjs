@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { copySurveyOutput, focusedTimeoutMs, focusedWorkspaceFiles, runSurveyAndPersist, selectFixtures, verifyFocusedResult, verifyGeneratedDatatypeClosure } from './focused.mjs'
+import { copySurveyOutput, focusedTimeoutMs, focusedWorkspaceFiles, runSurveyAndPersist, selectFixtures, verifyFocusedResult } from './focused.mjs'
+import { verifyGeneratedDatatypeClosure } from './generated-datatype-closure.mjs'
 
 const inventory = { rows: [
   { file: 'tests/elab/alpha.lean', candidates: [[2, 'theorem']] },
@@ -90,6 +91,10 @@ test('generated datatype closure rejects reflexivity over pruned constructors', 
   const falsePositive = 'theory Replay imports Main begin\nlemma l0: "BridgeC0_0 1 = BridgeC0_0 1" by simp\nend\n'
   assert.deepEqual(verifyGeneratedDatatypeClosure(falsePositive), {
     ok: false, reason: 'generated datatype identifier is undeclared: BridgeC0_0'
+  })
+  const freeSelector = 'theory Replay imports Main begin\nlemma l0: "bridge_field0_0 x = x" by simp\nend\n'
+  assert.deepEqual(verifyGeneratedDatatypeClosure(freeSelector), {
+    ok: false, reason: 'generated datatype identifier is undeclared: bridge_field0_0'
   })
   const declared = 'theory Replay imports Main begin\ndatatype bridge_data0 = BridgeC0_0 (bridge_field0_0: "nat")\nlemma l0: "bridge_field0_0 (BridgeC0_0 1) = 1" by simp\nend\n'
   assert.deepEqual(verifyGeneratedDatatypeClosure(declared), { ok: true })

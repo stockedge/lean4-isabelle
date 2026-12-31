@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { assertGeneratedDatatypeClosure } from './generated-datatype-closure.mjs'
 
 function fail(message) { throw new Error(message) }
 
@@ -81,6 +82,7 @@ export function verifyRecoveryEvidence({ theory, status, recovery, parts = [], m
       fail('recovery source snapshot hash mismatch')
     const source = theoryParts(sourceText)
     const actualText = readTheory(part.name)
+    if (part.status === 'batch-checked') assertGeneratedDatatypeClosure(actualText, `${theory} ${part.name}`)
     const actual = theoryParts(actualText)
     const sourceHeader = source.header.replace(`theory ${part.sourceTheory} `, `theory ${part.name} `)
     const ids = part.map.map(row => row.match(/^(l\d+) /)?.[1])

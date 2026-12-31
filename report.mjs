@@ -3,6 +3,7 @@ import {basename} from 'node:path'
 import assert from 'node:assert/strict'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifyRecoveryEvidence} from './survey-recovery-report.mjs'
+import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 const root = process.argv[2]
 const commit='6be762c4573d467cf3159beda61a8e74cc269a36'
 const inventory=readFileSync(root+'/survey-0/inventory.json','utf8')
@@ -93,6 +94,7 @@ for(let i=0;i<shardCount;i++){
      assert.equal(missing.length,0,file)
      assert.ok(mapping.length>0,file)
      const original=readFileSync(base+'survey/'+theory+'.thy','utf8')
+     assertGeneratedDatatypeClosure(original,file+' '+theory)
      const blocks=original.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
      const header=blocks.shift()
      assert.ok(header.startsWith('theory '+theory+' imports '),file)
@@ -101,6 +103,7 @@ for(let i=0;i<shardCount;i++){
      for(const part of parts){
        assert.match(part.name,new RegExp('^'+theory+'(P[0-9]+[LR]*)?$'))
        const text=readFileSync(base+'survey/'+part.name+'.thy','utf8')
+       assertGeneratedDatatypeClosure(text,file+' '+part.name)
        assert.ok(text.startsWith('theory '+part.name+' imports '),part.name)
        const ids=Array.from(text.matchAll(/^lemma (l\d+):/gm),m=>m[1])
        assert.deepEqual(ids,part.map.map(x=>x.split(' ')[0]),part.name)

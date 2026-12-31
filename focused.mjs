@@ -6,13 +6,14 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { verifyRecoveryEvidence } from './survey-recovery-report.mjs'
+import { verifyGeneratedDatatypeClosure } from './generated-datatype-closure.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const focusedWorkspaceFiles = [
   'survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'literal-string-pos-timeout.mjs', 'survey-provenance.mjs',
   'survey-manifest-recovery.mjs', 'survey-recovery-report.mjs', 'survey-large-arithmetic.mjs',
   'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs', 'official-elab.mjs',
-  'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'
+  'parser-inventory.mjs', 'declaration-audit.mjs', 'generated-datatype-closure.mjs', 'Bridge.lean'
 ]
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
 const allowedNegativeFixtures = new Set([
@@ -49,23 +50,6 @@ function hasOracleGuard(block, id) {
   const names = [id, ...ranges].join(' ')
   const audit = `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${names}}) then () else error "oracle dependency: ${id}"\\<close>`
   return block.trimEnd().endsWith('\n' + audit)
-}
-
-export function verifyGeneratedDatatypeClosure(text) {
-  const declarationLines = text.split(/\r?\n/).filter(line => /^datatype bridge_data\d+\b/.test(line))
-  const declared = new Set()
-  for (const line of declarationLines) {
-    const typeName = line.match(/^datatype (bridge_data\d+)\b/)?.[1]
-    if (typeName) declared.add(typeName)
-    for (const pattern of [/\bBridgeC\d+_\d+\b/g, /\bbridge_field\d+_\d+\b/g])
-      for (const match of line.matchAll(pattern)) declared.add(match[0])
-  }
-  for (const pattern of [/\bbridge_data\d+\b/g, /\bBridgeC\d+_\d+\b/g, /\bbridge_field\d+_\d+\b/g]) {
-    for (const match of text.matchAll(pattern)) {
-      if (!declared.has(match[0])) return { ok: false, reason: `generated datatype identifier is undeclared: ${match[0]}` }
-    }
-  }
-  return { ok: true }
 }
 
 export function verifyFocusedResult(text, selected, artifactDir) {

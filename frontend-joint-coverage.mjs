@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { aggregateFrontendEvidenceReports, validateFrontendEvidenceManifest } from './frontend-evidence.mjs'
 import { balancedSurveyLayout, balancedSurveyShardCount } from './survey-sharding.mjs'
 import { PINNED_COMMIT } from './parser-inventory.mjs'
+import { assertGeneratedDatatypeClosure } from './generated-datatype-closure.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -113,7 +114,9 @@ export function verifySessionEvidenceRecords(records, { readArtifact, checkedPar
     if (!part || part.status !== 'batch-checked' || typeof part.name !== 'string' || checkedNames.has(part.name))
       throw Error('invalid or duplicate checked ordinary theory part')
     checkedNames.add(part.name)
-    const currentHash = sha256(readArtifact(`${part.name}.thy`))
+    const currentTheory = readArtifact(`${part.name}.thy`)
+    assertGeneratedDatatypeClosure(Buffer.from(currentTheory).toString('utf8'), part.name)
+    const currentHash = sha256(currentTheory)
     if (!successfulTheoryHashes.get(part.name)?.has(currentHash))
       throw Error(`checked theory ${part.name} has no matching finished session ROOT/log and source hash`)
   }
