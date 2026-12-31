@@ -872,6 +872,9 @@ partial def ty (e : Expr) : Except String String := do
   if e.isAppOfArity ``Id 1 then return ← ty e.appArg!
   if e.consumeMData == mkSort .zero then return "bool"
   if e.isConstOf ``Nat then return "nat"
+  if e.isConstOf `Lean.Grind.CommRing.Var then return "nat"
+  if e.isConstOf `Lean.Grind.CommRing.Power then return "(nat \\<times> nat)"
+  if e.isConstOf `Lean.Grind.CommRing.Mon then return "((nat \\<times> nat) list)"
   if e.isConstOf ``Int then return "int"
   if (timeOffset? e).isSome then return "int"
   if e.isConstOf ``Rat then return "rat"
@@ -1268,6 +1271,10 @@ def primitiveBranches (f : Expr) (isList : Bool) (depth : Nat) (wf := false) : E
 partial def standardBEq (t p : Expr) : Bool := Id.run do
   if let .fvar ⟨.str (.num .anonymous _) "lawfulBEq"⟩ := p then return true
   if p.isAppOfArity ``instBEqOfDecidableEq 2 then return true
+  if t.isConstOf `Lean.Grind.CommRing.Mon && p.isConstOf `Lean.Grind.CommRing.instBEqMon then
+    return true
+  if t.isConstOf `Lean.Grind.CommRing.Power && p.isConstOf `Lean.Grind.CommRing.instBEqPower then
+    return true
   for (k,inst) in [(``List,``List.instBEq),(``Array,``Array.instBEq),(``Option,``instBEqOption)] do
     if t.isAppOfArity k 1 && p.isAppOfArity inst 2 then
       return standardBEq t.appArg! p.appArg!
@@ -1848,6 +1855,19 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     return s!"(the (bridge_string_pos_get {← emit args[0]! ctx} {← emit args[1]! ctx}))"
   let e := (Bridge.PointwiseLattice.lowerRelationApp? e).getD e
   let e := (Bridge.PointwiseLattice.lower? e).getD e
+  if e.isConstOf `Lean.Grind.CommRing.Mon.unit then return "[]"
+  if e.isAppOfArity `Lean.Grind.CommRing.Power.mk 2 then
+    return s!"({← emit e.getAppArgs[0]! ctx}, {← emit e.getAppArgs[1]! ctx})"
+  if e.isAppOfArity `Lean.Grind.CommRing.Mon.mult 2 then
+    return s!"({← emit e.getAppArgs[0]! ctx} # {← emit e.getAppArgs[1]! ctx})"
+  if e.isAppOfArity `Lean.Grind.CommRing.Mon.revlex 2 then
+    return s!"(bridge_mon_revlex {← emit e.getAppArgs[0]! ctx} {← emit e.getAppArgs[1]! ctx})"
+  if e.isAppOfArity `Lean.Grind.CommRing.Mon.divides 2 then
+    return s!"(bridge_mon_divides {← emit e.getAppArgs[0]! ctx} {← emit e.getAppArgs[1]! ctx})"
+  if e.isAppOfArity `Lean.Grind.CommRing.Mon.div 2 then
+    return s!"(bridge_mon_div {← emit e.getAppArgs[0]! ctx} {← emit e.getAppArgs[1]! ctx})"
+  if e.isAppOfArity `Lean.Grind.CommRing.Mon.lcm 2 then
+    return s!"(bridge_mon_lcm {← emit e.getAppArgs[0]! ctx} {← emit e.getAppArgs[1]! ctx})"
   match e with
   | .mdata metadata a =>
     if metadata.getBool logicalImplicationKey then
@@ -3379,7 +3399,9 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
     if let [t,n,inst] := as then
       if fn == ``OfNat.ofNat && t.consumeMData.isConstOf ``Int && inst.getAppFn.isConstOf ``instOfNat then
         if let some k := n.rawNatLit? then return s!"({k}::int)"
-      if fn == ``OfNat.ofNat && t.consumeMData.isConstOf ``Nat && inst.getAppFn.isConstOf ``instOfNatNat then
+      if fn == ``OfNat.ofNat &&
+          (t.consumeMData.isConstOf ``Nat || t.consumeMData.isConstOf `Lean.Grind.CommRing.Var) &&
+          inst.getAppFn.isConstOf ``instOfNatNat then
         return ← emit n ctx
     if let [t,u,v,inst,a,b] := as then
       if t.isAppOfArity ``Fin 1 && t == u && t == v then
@@ -3684,6 +3706,10 @@ structure DataEnv where
   relInfo : Array (String × Nat × String) := #[]
   declarations : String := ""
   count : Nat := 0
+
+def pinnedCommMonFunction (name : Name) : Bool :=
+  [`Lean.Grind.CommRing.Mon.revlex, `Lean.Grind.CommRing.Mon.div,
+    `Lean.Grind.CommRing.Mon.divides, `Lean.Grind.CommRing.Mon.lcm].contains name
 
 def DataEnv.lower (ds : DataEnv) (e : Expr) : Expr :=
   -- A derivation in Type conveys only inhabitation when its binder
@@ -4180,6 +4206,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
         return (mkAppN fields[c.numParams + i]! e.getAppArgs).headBeta
       let .const n levels := e.getAppFn | none
       if (ds.phantom.find? n).isSome || ds.interp == some n then failure
+      if pinnedCommMonFunction n then failure
       -- A proposition with precisely the constructor (p : Prop) → p → C p
       -- is logically equivalent to its parameter. Check the entire shape,
       -- including the result, before removing the wrapper.
@@ -4226,6 +4253,7 @@ private def DataEnv.expandLocal (ds : DataEnv) (env : Environment) (e : Expr) : 
     let u := t.replace fun x => do
       if x.isApp && x.getAppFn.isLambda then return x.headBeta
       let .const k levels := x.getAppFn | none
+      if pinnedCommMonFunction k then failure
       let some (.defnInfo d) := env.constants.map₂.find? k | none
       guard (d.safety == .safe && d.levelParams.length == levels.length)
       return (mkAppN (d.value.instantiateLevelParams d.levelParams levels) x.getAppArgs).headBeta
@@ -6965,7 +6993,8 @@ method_setup bridge_nat_mask = \<open>
 \<close>
 "#
     out := out.replace "lemma l0:" (natMask ++ "lemma l0:")
-  if ["bridge_order","BridgeEQ","BridgeLT","BridgeGT","bridge_lex","bridge_nat_cmp"].any (out.contains ·) then
+  if ["bridge_order","BridgeEQ","BridgeLT","BridgeGT","bridge_lex","bridge_nat_cmp",
+      "bridge_mon_"].any (out.contains ·) then
     let ordering := r#"datatype bridge_order = BridgeLT | BridgeEQ | BridgeGT
 definition bridge_nat_cmp :: "nat \<Rightarrow> nat \<Rightarrow> bridge_order" where
   "bridge_nat_cmp x y = (if x < y then BridgeLT else if x = y then BridgeEQ else BridgeGT)"
@@ -6980,6 +7009,52 @@ lemma bridge_lexD:
   by (induction xs arbitrary: ys) (case_tac ys; auto split: if_splits)+
 "#
     out := out.replace "lemma l0:" (ordering ++ "lemma l0:")
+  if out.contains "bridge_mon_" then
+    let monOrder := r#"type_synonym bridge_power = "nat \<times> nat"
+definition bridge_order_then :: "bridge_order \<Rightarrow> bridge_order \<Rightarrow> bridge_order" where
+  "bridge_order_then x y = (case x of BridgeEQ \<Rightarrow> y | _ \<Rightarrow> x)"
+fun bridge_mon_revlex_wf :: "bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bridge_order" where
+  "bridge_mon_revlex_wf [] [] = BridgeEQ"
+| "bridge_mon_revlex_wf [] (_ # _) = BridgeGT"
+| "bridge_mon_revlex_wf (_ # _) [] = BridgeLT"
+| "bridge_mon_revlex_wf ((x,k) # xs) ((y,l) # ys) =
+    (if x = y then bridge_order_then (bridge_mon_revlex_wf xs ys) (bridge_nat_cmp l k)
+     else if x < y then bridge_order_then (bridge_mon_revlex_wf xs ((y,l) # ys)) BridgeLT
+     else bridge_order_then (bridge_mon_revlex_wf ((x,k) # xs) ys) BridgeGT)"
+fun bridge_mon_revlex_fuel :: "nat \<Rightarrow> bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bridge_order" where
+  "bridge_mon_revlex_fuel 0 xs ys = bridge_mon_revlex_wf xs ys"
+| "bridge_mon_revlex_fuel (Suc fuel) [] [] = BridgeEQ"
+| "bridge_mon_revlex_fuel (Suc fuel) [] (_ # _) = BridgeGT"
+| "bridge_mon_revlex_fuel (Suc fuel) (_ # _) [] = BridgeLT"
+| "bridge_mon_revlex_fuel (Suc fuel) ((x,k) # xs) ((y,l) # ys) =
+    (if x = y then bridge_order_then (bridge_mon_revlex_fuel fuel xs ys) (bridge_nat_cmp l k)
+     else if x < y then bridge_order_then (bridge_mon_revlex_fuel fuel xs ((y,l) # ys)) BridgeLT
+     else bridge_order_then (bridge_mon_revlex_fuel fuel ((x,k) # xs) ys) BridgeGT)"
+definition bridge_mon_revlex :: "bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bridge_order" where
+  "bridge_mon_revlex xs ys = bridge_mon_revlex_fuel (length xs + length ys + 1) xs ys"
+declare bridge_mon_revlex_def[simp]
+fun bridge_mon_lcm :: "bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bridge_power list" where
+  "bridge_mon_lcm [] ys = ys"
+| "bridge_mon_lcm (p # xs) [] = p # xs"
+| "bridge_mon_lcm ((x,k) # xs) ((y,l) # ys) =
+    (if x = y then (x, max k l) # bridge_mon_lcm xs ys
+     else if x < y then (x,k) # bridge_mon_lcm xs ((y,l) # ys)
+     else (y,l) # bridge_mon_lcm ((x,k) # xs) ys)"
+fun bridge_mon_divides :: "bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bool" where
+  "bridge_mon_divides [] ys = True"
+| "bridge_mon_divides (_ # _) [] = False"
+| "bridge_mon_divides ((x,k) # xs) ((y,l) # ys) =
+    (if x = y then k \<le> l \<and> bridge_mon_divides xs ys
+     else if x < y then False else bridge_mon_divides ((x,k) # xs) ys)"
+fun bridge_mon_div :: "bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bridge_power list" where
+  "bridge_mon_div xs [] = xs"
+| "bridge_mon_div [] (_ # _) = []"
+| "bridge_mon_div ((x,k) # xs) ((y,l) # ys) =
+    (if x = y then (if k - l = 0 then bridge_mon_div xs ys
+                    else (x, k - l) # bridge_mon_div xs ys)
+     else if x < y then (x,k) # bridge_mon_div xs ((y,l) # ys) else [])"
+"#
+    out := out.replace "lemma l0:" (monOrder ++ "lemma l0:")
   if out.contains "bridge_signed_abs_pow" || out.contains "bridge_signed_abs_nat_mod" ||
       out.contains "bridge_signed_nat_all_ones" || out.contains "bridge_bit_at" ||
       out.contains "bridge_pow_bit_top" || out.contains "bridge_msb_bit" ||

@@ -1,5 +1,6 @@
 import Bridge
 import Std.WP
+import Lean.Meta.Sym.Arith.Poly
 
 open Lean.Order Std.Internal.Order
 
@@ -784,3 +785,58 @@ elab "#assert_source_implication_marker_is_untrusted" : command => do
     throwError "source metadata removed the guard from a proof-indexed data function: {emitted}"
 
 #assert_source_implication_marker_is_untrusted
+
+open Lean.Grind.CommRing
+
+theorem monRevlexEmissionShape (m₁ m₂ : Mon) :
+    (m₁.revlex m₂ = Ordering.eq) ↔ (m₁.revlex m₂ = Ordering.eq) := Iff.rfl
+
+theorem monDivEmissionShape (m₁ m₂ : Mon) :
+    m₁.div m₂ = m₁.div m₂ := rfl
+
+theorem monDividesEmissionShape (m₁ m₂ : Mon) :
+    m₁.divides m₂ = m₁.divides m₂ := rfl
+
+theorem monLcmEmissionShape (m₁ m₂ : Mon) :
+    m₁.lcm m₂ = m₁.lcm m₂ := rfl
+
+theorem monRevlexZeroExponentRegression :
+    (Mon.mult ⟨0, 0⟩ Mon.unit).revlex (Mon.mult ⟨0, 1⟩ Mon.unit) = Ordering.gt := rfl
+
+theorem monDivTooLargeExponentRegression :
+    Mon.div (Mon.mult ⟨0, 2⟩ Mon.unit) (Mon.mult ⟨0, 3⟩ Mon.unit) = Mon.unit := rfl
+
+theorem monDivGreaterVariableRegression :
+    Mon.div (Mon.mult ⟨1, 1⟩ Mon.unit) (Mon.mult ⟨0, 1⟩ Mon.unit) = Mon.unit := rfl
+
+def monRevlexLookalike (_m₁ _m₂ : Mon) : Ordering := Ordering.eq
+
+theorem monRevlexLookalikeShape (m₁ m₂ : Mon) :
+    monRevlexLookalike m₁ m₂ = Ordering.eq := rfl
+
+open Lean Elab Command in
+elab "#assert_mon_order_emits " target:ident expected:str : command => do
+  let info ← getConstInfo target.getId
+  match Bridge.translateType (← getEnv) {} info.type with
+  | .ok (text, _) =>
+      unless text.contains expected.getString do
+        throwError "monomial translator did not emit {expected.getString}: {text}"
+  | .error error => throwError "monomial translation failed: {error}"
+
+open Lean Elab Command in
+elab "#assert_mon_order_avoids " target:ident forbidden:str : command => do
+  let info ← getConstInfo target.getId
+  match Bridge.translateType (← getEnv) {} info.type with
+  | .ok (text, _) =>
+      if text.contains forbidden.getString then
+        throwError "unrelated monomial lookalike used {forbidden.getString}: {text}"
+  | .error error => throwError "lookalike regression did not translate: {error}"
+
+#assert_mon_order_emits monRevlexEmissionShape "bridge_mon_revlex"
+#assert_mon_order_emits monDivEmissionShape "bridge_mon_div"
+#assert_mon_order_emits monDividesEmissionShape "bridge_mon_divides"
+#assert_mon_order_emits monLcmEmissionShape "bridge_mon_lcm"
+#assert_mon_order_emits monRevlexZeroExponentRegression "bridge_mon_revlex"
+#assert_mon_order_emits monDivTooLargeExponentRegression "bridge_mon_div"
+#assert_mon_order_emits monDivGreaterVariableRegression "bridge_mon_div"
+#assert_mon_order_avoids monRevlexLookalikeShape "bridge_mon_revlex"
