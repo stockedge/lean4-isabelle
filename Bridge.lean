@@ -664,89 +664,53 @@ def ringKind? (t : Expr) : Option (RingKind × Bool) := do
 
 def intModuleType (t : Expr) : Bool := t == mkFVar ⟨`bridgeIntModule⟩
 
-partial def hasNestedIntModuleBinder (e : Expr) : Bool :=
-  match e with
-  | .forallE _ domain body _ =>
-    (domain.isAppOfArity `Lean.Grind.IntModule 1) ||
-      hasNestedIntModuleBinder domain || hasNestedIntModuleBinder body
-  | .app fn arg => hasNestedIntModuleBinder fn || hasNestedIntModuleBinder arg
-  | .lam _ domain body _ => hasNestedIntModuleBinder domain || hasNestedIntModuleBinder body
-  | .letE _ type value body _ =>
-    hasNestedIntModuleBinder type || hasNestedIntModuleBinder value || hasNestedIntModuleBinder body
-  | .mdata _ body => hasNestedIntModuleBinder body
-  | .proj _ _ value => hasNestedIntModuleBinder value
-  | _ => false
+def hasNestedIntModuleBinder (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``Lean.Grind.IntModule &&
+    (e.find? fun node =>
+      match node with
+      | .forallE _ domain _ _ => domain.isAppOfArity `Lean.Grind.IntModule 1
+      | _ => false).isSome
 
 def intModulePath (t d : Expr) (path : List Name) : Bool :=
   match path with
   | [] => d == mkFVar ⟨`bridgeIntModuleDict⟩
   | n :: ns => d.isAppOfArity n 2 && d.appFn!.appArg! == t && intModulePath t d.appArg! ns
 
-partial def hasIntModuleNsmulEqAssumption (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if let .forallE _ domain body _ := e then
-    let domain := domain.consumeMData
-    if domain.isAppOfArity ``Eq 3 then
+def hasIntModuleNsmulEqAssumption (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``HSMul.hSMul &&
+    (e.find? fun node => Id.run do
+      let .forallE _ domain _ _ := node.consumeMData | return false
+      let domain := domain.consumeMData
+      if !domain.isAppOfArity ``Eq 3 then return false
       let args := domain.getAppArgs
       let left := args[1]!.consumeMData
       let right := args[2]!.consumeMData
-      if left.isAppOfArity ``HSMul.hSMul 6 && right.isAppOfArity ``HSMul.hSMul 6 then
-        let l := left.getAppArgs
-        let r := right.getAppArgs
-        if l[0]!.isConstOf ``Nat && r[0]!.isConstOf ``Nat && l[0]! == r[0]! &&
-            l[1]! == r[1]! && l[2]! == r[2]! && l[4]! == r[4]! then
-          return true
-    return hasIntModuleNsmulEqAssumption body || hasIntModuleNsmulEqAssumption domain
-  if let .app fn arg := e then
-    return hasIntModuleNsmulEqAssumption fn || hasIntModuleNsmulEqAssumption arg
-  if let .lam _ domain body _ := e then
-    return hasIntModuleNsmulEqAssumption domain || hasIntModuleNsmulEqAssumption body
-  if let .letE _ type value body _ := e then
-    return hasIntModuleNsmulEqAssumption type || hasIntModuleNsmulEqAssumption value || hasIntModuleNsmulEqAssumption body
-  if let .proj _ _ value := e then return hasIntModuleNsmulEqAssumption value
-  return false
+      if !left.isAppOfArity ``HSMul.hSMul 6 || !right.isAppOfArity ``HSMul.hSMul 6 then return false
+      let l := left.getAppArgs
+      let r := right.getAppArgs
+      return l[0]!.isConstOf ``Nat && r[0]!.isConstOf ``Nat && l[0]! == r[0]! &&
+        l[1]! == r[1]! && l[2]! == r[2]! && l[4]! == r[4]!).isSome
 
-partial def containsIntModuleNsmul (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if e.isAppOfArity ``HSMul.hSMul 6 then
-    let args := e.getAppArgs
-    if args[0]!.isConstOf ``Nat then return true
-  if let .app fn arg := e then
-    return containsIntModuleNsmul fn || containsIntModuleNsmul arg
-  if let .forallE _ domain body _ := e then
-    return containsIntModuleNsmul domain || containsIntModuleNsmul body
-  if let .lam _ domain body _ := e then
-    return containsIntModuleNsmul domain || containsIntModuleNsmul body
-  if let .letE _ type value body _ := e then
-    return containsIntModuleNsmul type || containsIntModuleNsmul value || containsIntModuleNsmul body
-  if let .proj _ _ value := e then return containsIntModuleNsmul value
-  return false
+def containsIntModuleNsmul (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``HSMul.hSMul &&
+    (e.find? fun node => Id.run do
+      let node := node.consumeMData
+      if !node.isAppOfArity ``HSMul.hSMul 6 then return false
+      return node.getAppArgs[0]!.isConstOf ``Nat).isSome
 
-partial def hasIntModuleNsmulSumAssumption (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if let .forallE _ domain body _ := e then
-    let domain := domain.consumeMData
-    if domain.isAppOfArity ``Eq 3 then
+def hasIntModuleNsmulSumAssumption (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``HAdd.hAdd &&
+    (e.find? fun node => Id.run do
+      let .forallE _ domain _ _ := node.consumeMData | return false
+      let domain := domain.consumeMData
+      if !domain.isAppOfArity ``Eq 3 then return false
       let args := domain.getAppArgs
-      let left := args[1]!.consumeMData
-      let right := args[2]!.consumeMData
-      if left.isAppOfArity ``HAdd.hAdd 6 then
-        let addArgs := left.getAppArgs
-        if containsIntModuleNsmul addArgs[4]! && containsIntModuleNsmul addArgs[5]! then
-          return true
-      if right.isAppOfArity ``HAdd.hAdd 6 then
-        let addArgs := right.getAppArgs
-        if containsIntModuleNsmul addArgs[4]! && containsIntModuleNsmul addArgs[5]! then
-          return true
-    return hasIntModuleNsmulSumAssumption body || hasIntModuleNsmulSumAssumption domain
-  if let .app fn arg := e then
-    return hasIntModuleNsmulSumAssumption fn || hasIntModuleNsmulSumAssumption arg
-  if let .lam _ domain body _ := e then
-    return hasIntModuleNsmulSumAssumption domain || hasIntModuleNsmulSumAssumption body
-  if let .letE _ type value body _ := e then
-    return hasIntModuleNsmulSumAssumption type || hasIntModuleNsmulSumAssumption value || hasIntModuleNsmulSumAssumption body
-  if let .proj _ _ value := e then return hasIntModuleNsmulSumAssumption value
-  return false
+      let isNsmulSum (term : Expr) : Bool := Id.run do
+        let term := term.consumeMData
+        if !term.isAppOfArity ``HAdd.hAdd 6 then return false
+        let addArgs := term.getAppArgs
+        return containsIntModuleNsmul addArgs[4]! && containsIntModuleNsmul addArgs[5]!
+      return isNsmulSum args[1]! || isNsmulSum args[2]!).isSome
 
 def intModuleBodies? (b : Expr) : Option Expr := do
   let t := mkFVar ⟨`bridgeIntModuleParameter⟩
