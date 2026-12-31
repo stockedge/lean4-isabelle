@@ -20,7 +20,7 @@ function assertEmittedProofGrammar(block){
       /^\(\* PROOF_TERM_REJECT .* \*\)$/.test(line)||/^ML \\<open>if null \(Thm_Deps\.all_oracles @\{thms l\d+\}\) then \(\) else error "oracle dependency: l\d+"\\<close>$/.test(line)||
       /^(?:proof \(rule (?:allI|impI|conjI|disjI1|disjI2|exI(?:\[where x = ‹.*›\])?|FalseE|arg_cong|HOL\.sym|HOL\.trans)\)|proof -)$/.test(line)||
       /^fix x\d+ :: .+$/.test(line)||/^assume H\d+: ".*"$/.test(line)||/^show ".*"$/.test(line)||
-      /^by \(rule (?:H\d+|refl|TrueI|conjunct1\[OF H\d+\]|conjunct2\[OF H\d+\])\)$/.test(line)||
+      /^by \(rule (?:H\d+|refl|TrueI|mp\[OF H\d+ H\d+\]|conjunct1\[OF H\d+\]|conjunct2\[OF H\d+\])\)$/.test(line)||
       /^have strict_(?:mp_premise|eq_premise|eq_first|eq_second): ".*"$/.test(line)||
       /^show ".*" by \(rule (?:mp\[OF H\d+ H\d+\]|mp\[OF H\d+ strict_mp_premise\]|HOL\.sym\[OF strict_eq_premise\]|HOL\.trans\[OF strict_eq_first strict_eq_second\]|arg_cong\[OF strict_eq_premise\])\)$/.test(line)||
       line==='next'||line==='qed')continue

@@ -45,6 +45,7 @@ test('oracle guard remains tied to an accepted lemma when later rejects follow',
 
 test('strict grammar accepts named implication and equality facts, then rejects nested fallback',()=>{
   const samples=[
+    `by (rule mp[OF H0 H1])`,
     `proof -\n  have strict_mp_premise: "P"\n    by (rule H1)\n  show "Q" by (rule mp[OF H0 strict_mp_premise])\nqed`,
     `proof -\n  have strict_eq_premise: "a = b"\n    by (rule H0)\n  show "b = a" by (rule HOL.sym[OF strict_eq_premise])\nqed`,
     `proof -\n  have strict_eq_first: "a = b"\n    by (rule H0)\n  have strict_eq_second: "b = c"\n    by (rule H1)\n  show "a = c" by (rule HOL.trans[OF strict_eq_first strict_eq_second])\nqed`,
