@@ -3377,9 +3377,8 @@ partial def steps (e : Expr) : Option (List String) := do
       if let .lam _ cls inner _ := body then
         let cls := cls.consumeMData
         if cls.isAppOfArity `Lean.Grind.IntModule 1 then
-          let carrier := cls.appArg!
-          let marker := mkFVar ⟨`bridgeIntModule⟩
-          let inner := inner.replace fun x => if x == carrier then some marker else none
+          let inner := inner.instantiateRev #[mkFVar ⟨`bridgeIntModule⟩,
+            mkFVar ⟨`bridgeIntModuleDict⟩]
           return ← steps inner
       -- Replace the type binder by the same marker shape used by emit.
       -- Only carrier recognition is needed here, never a printed set name.
