@@ -22,7 +22,7 @@ lemma l4: "((\<forall>x2::int. (\<forall>x3::nat. ((x2 \<le> (int x3)) \<longrig
   by (auto; subgoal_tac "x2 = int x3"; (simp | presburger))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l4}) then () else error "oracle dependency: l4"\<close>
 lemma l5: "(\<forall>x2::int. (\<forall>x3::nat. ((x2 = (int x3)) \<longrightarrow> ((of_int x2::'f::field) = (of_nat x3::'f::field)))))"
-  by (auto simp: field_simps algebra_simps divide_simps)
+  by (auto simp: field_simps algebra_simps divide_simps; (algebra | simp_all add: field_simps algebra_simps divide_simps))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l5}) then () else error "oracle dependency: l5"\<close>
 lemma l6: "(\<forall>x0::int. (\<forall>x1::nat. ((x0 = (int x1)) \<longrightarrow> ((of_int x0::rat) = (of_nat x1::rat)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
@@ -76,7 +76,7 @@ lemma l22: "((\<forall>x2::nat. ((of_int (int x2)::'r::comm_ring_1) = (of_nat x2
   by (auto; (algebra | presburger))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l22}) then () else error "oracle dependency: l22"\<close>
 lemma l23: "(\<forall>x2::int. (\<forall>x3::nat. ((x2 = (int x3)) \<longrightarrow> ((of_int x2::'f::field) = (of_nat x3::'f::field)))))"
-  by (auto simp: field_simps algebra_simps divide_simps)
+  by (auto simp: field_simps algebra_simps divide_simps; (algebra | simp_all add: field_simps algebra_simps divide_simps))
 ML \<open>if null (Thm_Deps.all_oracles @{thms l23}) then () else error "oracle dependency: l23"\<close>
 lemma l24: "(\<forall>x0::int. (\<forall>x1::nat. ((x0 = (int x1)) \<longrightarrow> ((of_int x0::rat) = (of_nat x1::rat)))))"
   by (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?)
