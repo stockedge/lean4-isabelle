@@ -41,6 +41,8 @@ for (const name of ['bv_shift_right_signed', 'int_shift_right_floor']) assert.ma
 for (const name of ['bv_shift_left_signed', 'bv_shift_left_nested', 'bv_shift_left_one', 'int_shift_left']) assert.match(blocks.get(name), /\*.*2 \^/)
 assert.match(blocks.get('bv_natcast'), /mod \(2 \^/)
 assert.match(blocks.get('bv_mask_subtract'), /bridge_int_nat_mod_wrapped_sub/)
+assert.match(blocks.get('bv_toInt_add'), /bridge_signed_nat_add/)
+assert.match(blocks.get('bv_toInt_ofNat'), /bridge_signed_nat_mod_int/)
 assert.match(blocks.get('bv_msb_eq_toInt'), /bridge_signed_nat_negative/)
 const prelude = theory.slice(0, theory.indexOf('lemma l0:'))
 assert.match(prelude, /shows "\(m <= 2\*x\) =/)

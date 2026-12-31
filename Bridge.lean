@@ -4799,6 +4799,20 @@ lemma bridge_signed_nat_negative:
   assumes "x < m"
   shows "(m <= 2*x) = (bridge_signed_nat x m < 0)"
   using assms by (auto simp: bridge_signed_nat_def; linarith)
+lemma bridge_signed_nat_mod_int:
+  fixes x m :: nat
+  shows "bridge_signed_nat (x mod m) m =
+    (if int x mod int m < (int m + 1) div 2
+     then int x mod int m else int x mod int m - int m)"
+  by (simp add: bridge_signed_nat_def; presburger)
+lemma bridge_signed_nat_add:
+  fixes x y m :: nat
+  assumes "x < m" "y < m"
+  shows "bridge_signed_nat ((x+y) mod m) m =
+    (if (bridge_signed_nat x m + bridge_signed_nat y m) mod int m < (int m + 1) div 2
+     then (bridge_signed_nat x m + bridge_signed_nat y m) mod int m
+     else (bridge_signed_nat x m + bridge_signed_nat y m) mod int m - int m)"
+  using assms by (simp add: bridge_signed_nat_def; presburger)
 lemma bridge_signed_nat_all_ones:
   "(if 2 * ((2::nat)^w - 1) < (2::nat)^w then int ((2::nat)^w - 1) else int ((2::nat)^w - 1) - int ((2::nat)^w)) = (if 0 < w then -1 else 0)"
 proof (cases w)
@@ -6514,6 +6528,10 @@ def hasBitVecModAddEquivalence (e : Expr) (prop : String) : Bool :=
   containsBitVecType e && hasBoolEqConclusion e && prop.contains " mod " && prop.contains " + " &&
     prop.contains ") = (" && prop.contains "::nat"
 
+def hasBitVecToIntModAddition (e : Expr) (prop : String) : Bool :=
+  containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
+    prop.contains " mod " && prop.contains " + " && prop.contains ") = (" && prop.contains "int "
+
 partial def hasNonNumeralNatDiv (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``HDiv.hDiv 6 then
@@ -7141,6 +7159,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if info.type.getUsedConstants.contains ``BitVec.msb &&
               info.type.getUsedConstants.contains ``BitVec.toInt then
             "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_negative; assumption; fail)) | (" ++ standard ++ "))"
+          else if hasBitVecToIntModAddition info.type prop then
+            "  by (((rule allI | rule impI)+; (simp only: Let_def; rule bridge_signed_nat_add; assumption; fail)) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
@@ -7162,7 +7182,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if hasNatModCastToIntEquality info.type ||
               (prop.contains "(int (" && prop.contains " mod (" &&
                prop.contains "::int" && prop.contains " = ") then
-            "  by ((((rule allI | rule impI)+)?; (simp only: bridge_int_nat_mod_add bridge_int_nat_mod_mul bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
+            "  by ((((rule allI | rule impI)+)?; (simp only: bridge_signed_nat_mod_int bridge_int_nat_mod_add bridge_int_nat_mod_mul bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
@@ -7443,7 +7463,8 @@ fun bridge_mon_div :: "bridge_power list \<Rightarrow> bridge_power list \<Right
 "#
     out := out.replace "lemma l0:" (monOrder ++ "lemma l0:")
   if out.contains "bridge_signed_abs_pow" || out.contains "bridge_signed_abs_nat_mod" ||
-      out.contains "bridge_signed_nat_all_ones" || out.contains "bridge_signed_nat_negative" || out.contains "bridge_bit_at" ||
+      out.contains "bridge_signed_nat_all_ones" || out.contains "bridge_signed_nat_negative" ||
+      out.contains "bridge_signed_nat_add" || out.contains "bridge_signed_nat_mod_int" || out.contains "bridge_bit_at" ||
       out.contains "bridge_pow_bit_top" || out.contains "bridge_msb_bit" ||
       out.contains "bridge_bit_last_iff" || out.contains "bridge_bit_reverse_index" ||
       out.contains "bridge_bit_and_at" || out.contains "bridge_bit_or_at" then
