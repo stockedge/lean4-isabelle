@@ -6795,15 +6795,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             prop.contains "bridge_intmodule_nsmul (3::nat)" &&
             prop.contains "bridge_intmodule_nsmul (2::nat)" then
           "  by (((intro allI impI; (rule bridge_intmodule_nsmul_two_three_cancel, assumption, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
-        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
-            prop.contains " + " && prop.contains "= (0::'a::ab_group_add)" then
-          "  by (((intro allI impI; (rule bridge_intmodule_double_zero_cancel, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
         else if hasIntModuleNsmulEqAssumption info.type &&
             (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
           "  by (((rule impI | rule allI)+; (rule bridge_intmodule_nsmul_cancel, assumption, assumption, simp); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if hasIntModuleNsmulSumAssumption info.type &&
             (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
           "  by (((rule impI | rule allI)+; (rule bridge_intmodule_nsmul_sum_cancel, assumption, assumption, simp); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
+        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
+            prop.contains " + " && prop.contains "= (0::'a::ab_group_add)" then
+          "  by (((intro allI impI; (rule bridge_intmodule_double_zero_cancel, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
         else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
