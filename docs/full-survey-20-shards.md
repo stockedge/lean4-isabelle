@@ -2,22 +2,22 @@
 
 ## Latest complete artifact set
 
-The latest downloaded 20-shard artifact set is [run 52786144099](https://github.com/stockedge/lean4-isabelle/actions/runs/52786144099), from translator commit `179017e67d1afaf2a692739847ecd55c8c9ba23a` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. It is evidence for that tested commit. It does not include changes made later on this branch or add any focused-run results. All 20 shard directories were compared against the earlier [run 52734356523](https://github.com/stockedge/lean4-isabelle/actions/runs/52734356523). The comparison reports both runs verified with no issues. Verified declarations rose from 11,326 to 11,435 while unconfirmed declarations fell from 1,515 to 1,511. Mixed files rose from 160 to 164, not-proved files fell from 1,304 to 1,284, unconfirmed files stayed at 72, and artifact-verified files rose from 994 to 1,010.
+The latest downloaded 20-shard artifact set is [run 52831410259](https://github.com/stockedge/lean4-isabelle/actions/runs/52831410259), from translator commit `8751c34ea35650f189ec6e26ca1b85ca2964f9d9` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. Shard 12 came from attempt 2. The other shards came from attempt 1. This is evidence for that tested commit and does not include later branch changes or focused-run results. All 20 shard directories were compared against [run 52786144099](https://github.com/stockedge/lean4-isabelle/actions/runs/52786144099). Both reports verified with no issues. Verified declarations rose from 11,435 to 11,457, a net gain of 22. The newer run added 34 verified declarations and lost 12 relative to the earlier run.
 
-The latest report credits 11,435 of 23,039 candidates, with 1,840 proof-guided and 9,595 independently reproved. The sum is `1,840 + 9,595 = 11,435`. Compared with run 52734356523, 36 files gained 125 verified declarations and five files lost 16, for a net gain of 109. The file-level losses were `simp_arith1` (1), `grind_ctorIdx` (5), `simprocSInt` (4), `simprocUInt` (4), and `sym_simp_2` (2). Later targeted runs addressed some of these losses, including runs [52816381213](https://github.com/stockedge/lean4-isabelle/actions/runs/52816381213), [52804056668](https://github.com/stockedge/lean4-isabelle/actions/runs/52804056668), and [52805105340](https://github.com/stockedge/lean4-isabelle/actions/runs/52805105340). Those separate results are not added to this full-run aggregate.
+The latest report credits 11,457 of 23,039 candidates, with 1,840 proof-guided and 9,617 independently reproved. The sum is `1,840 + 9,617 = 11,457`. An independent focused run, [52828219048](https://github.com/stockedge/lean4-isabelle/actions/runs/52828219048), checked 274 of 2,056 declarations across 177 files and no whole files. Those focused results are not included in the full-run total.
 
 This run still failed the workflow's full-coverage gate. The report validates the downloaded evidence and oracle guards; it does not turn incomplete coverage into a passing survey. As with the earlier run below, survey inventory is heuristic and the HOL check proves the translated proposition, not general semantic preservation from Lean.
 
 Reproduce the report and comparison from separate artifact directories.
 
 ```sh
+gh run download 52831410259 -D survey22
 gh run download 52786144099 -D survey21
-gh run download 52734356523 -D survey20
-node report.mjs survey21 --require-oracles --allow-legacy-recovery-source
-node compare-surveys.mjs survey20 survey21 --shards=20 --allow-legacy-recovery-source
+node report.mjs survey22 --require-oracles --allow-legacy-recovery-source
+node compare-surveys.mjs survey21 survey22 --shards=20 --allow-legacy-recovery-source
 ```
 
-`--allow-legacy-recovery-source` is an explicit compatibility mode for older recovery artifacts that omitted `.recovery-source` files. The reporter accepts a missing snapshot only when the recorded SHA-256 matches the named original unsplit recovery theory byte-for-byte; missing or mismatched evidence remains an error. The report generated from run 52786144099 is checked in as `coverage.json` (SHA-256 `dc2e99a5e6e9e1d243564a94aa0d350bad917db6a94fcb2db7d8dd17809d8406`).
+`--allow-legacy-recovery-source` is an explicit compatibility mode for older recovery artifacts that omitted `.recovery-source` files. The reporter accepts a missing snapshot only when the recorded SHA-256 matches the named original unsplit recovery theory byte-for-byte; missing or mismatched evidence remains an error. The report generated from run 52831410259 is checked in as `coverage.json` (SHA-256 `a65a71d4ec7e8d50ea11cc3dd23a5cf785bb54c3be65d49a2f4d38a08aca79b8`). The strict report and comparison both passed with `reportVerified` true and no issues.
 
 ## Earlier complete artifact set
 
