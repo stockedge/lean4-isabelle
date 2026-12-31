@@ -4799,12 +4799,21 @@ lemma bridge_signed_nat_negative:
   assumes "x < m"
   shows "(m <= 2*x) = (bridge_signed_nat x m < 0)"
   using assms by (auto simp: bridge_signed_nat_def; linarith)
+lemma bridge_signed_nat_half_cut:
+  fixes r m :: nat
+  shows "2*r < m \<longleftrightarrow> int r < (int m + 1) div 2"
+  by presburger
 lemma bridge_signed_nat_mod_int:
   fixes x m :: nat
   shows "bridge_signed_nat (x mod m) m =
-    (if int x mod int m < (int m + 1) div 2
-     then int x mod int m else int x mod int m - int m)"
-  by (simp add: bridge_signed_nat_def; presburger)
+    (if int (x mod m) < (int m + 1) div 2
+     then int (x mod m) else int (x mod m) - int m)"
+proof -
+  have cast: "int (x mod m) = int x mod int m" by (simp add: zmod_int)
+  have half: "2 * (x mod m) < m \<longleftrightarrow> int (x mod m) < (int m + 1) div 2"
+    by (rule bridge_signed_nat_half_cut)
+  show ?thesis using cast half by (simp add: bridge_signed_nat_def)
+qed
 lemma bridge_signed_nat_add:
   fixes x y m :: nat
   assumes "x < m" "y < m"
@@ -4812,7 +4821,17 @@ lemma bridge_signed_nat_add:
     (if (bridge_signed_nat x m + bridge_signed_nat y m) mod int m < (int m + 1) div 2
      then (bridge_signed_nat x m + bridge_signed_nat y m) mod int m
      else (bridge_signed_nat x m + bridge_signed_nat y m) mod int m - int m)"
-  using assms by (simp add: bridge_signed_nat_def; presburger)
+proof -
+  have xmod: "bridge_signed_nat x m mod int m = int x mod int m"
+    by (simp add: bridge_signed_nat_def mod_diff_right_eq[symmetric])
+  have ymod: "bridge_signed_nat y m mod int m = int y mod int m"
+    by (simp add: bridge_signed_nat_def mod_diff_right_eq[symmetric])
+  have sumcast: "int ((x+y) mod m) = (int x + int y) mod int m"
+    by (simp add: zmod_int)
+  have sum_mod: "(bridge_signed_nat x m + bridge_signed_nat y m) mod int m = int ((x+y) mod m)"
+    using xmod ymod sumcast by (simp add: mod_add_eq algebra_simps)
+  show ?thesis using sum_mod by (simp only: bridge_signed_nat_mod_int; simp)
+qed
 lemma bridge_signed_nat_all_ones:
   "(if 2 * ((2::nat)^w - 1) < (2::nat)^w then int ((2::nat)^w - 1) else int ((2::nat)^w - 1) - int ((2::nat)^w)) = (if 0 < w then -1 else 0)"
 proof (cases w)
@@ -7185,9 +7204,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             "  by ((((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp; fail)) | (" ++ standard ++ "))"
           else if hasNatDivCastToIntEquality info.type then
             "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
-          else if hasNatModCastToIntEquality info.type && containsBitVecType info.type &&
-              info.type.getUsedConstants.contains ``BitVec.toInt then
-            "  by ((((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_mod_int; simp; fail)) | (" ++ standard ++ "))"
           else if hasNatModCastToIntEquality info.type ||
               (prop.contains "(int (" && prop.contains " mod (" &&
                prop.contains "::int" && prop.contains " = ") then
