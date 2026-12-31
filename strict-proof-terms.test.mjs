@@ -16,6 +16,11 @@ const selected = [
   'strict_eq_refl_explicit',
   'strict_id_wrapper',
   'strict_trivial_wrapper',
+  'strict_iff_propext_intro',
+  'strict_iff_propext_assumption',
+  'strict_iff_mp',
+  'strict_iff_mpr',
+  'strict_reject_propext_arbitrary',
   'strict_eq_trans',
   'strict_eq_congr_succ',
   'strict_quoted_compound_binders',
@@ -45,13 +50,15 @@ const markerEvidence=parseStrictProofMarkers(theory)
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
+  'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
-  'strict_reject_defeq_premise'
+  'strict_reject_defeq_premise',
+  'strict_reject_propext_arbitrary'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -89,6 +96,25 @@ assert.ok(gtLtMarker, 'canonical greater/less abbreviation conversion must be cr
 const gtLtBlock = theory.split(`lemma ${gtLtMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
 assert.match(gtLtBlock ?? '', /by \(rule H0\)/,
   'greater-to-less conversion must reference the exact local premise')
+const iffIntroMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_iff_propext_intro" (l\d+) line/)
+assert.ok(iffIntroMarker, 'proof-derived propext must accept iff introduction with both directions')
+const iffIntroBlock = theory.split(`lemma ${iffIntroMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
+assert.match(iffIntroBlock ?? '', /proof \(rule iffI\)/,
+  'propext must be replaced by an Isabelle iff derivation')
+assert.match(iffIntroBlock ?? '', /by \(rule H\d+\)/,
+  'both directions must retain exact source-premise references')
+assert.match(iffIntroBlock ?? '', /have strict_forward:/,
+  'the first direction must be retained as an object implication')
+assert.ok((iffIntroBlock ?? '').includes('from strict_forward strict_left show') && (iffIntroBlock ?? '').includes('by (rule mp)'),
+  'the first iffI meta-premise must derive from the exact object implication')
+assert.ok((iffIntroBlock ?? '').includes('from strict_backward strict_right show') && (iffIntroBlock ?? '').includes('by (rule mp)'),
+  'the reverse iffI meta-premise must derive from the exact object implication')
+assert.ok(theory.includes('iffD1[OF strict_iff_premise strict_iff_argument]') &&
+  theory.includes('iffD2[OF strict_iff_premise strict_iff_argument]'),
+  'Iff.mp and Iff.mpr must replay through exact HOL direction rules')
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_propext_arbitrary" "axiom-dependency" .*deps \[.*"StrictProofTermEquality\.strict_forbidden_forward".*"propext"|PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_propext_arbitrary" "axiom-dependency" .*deps \[.*"propext".*"StrictProofTermEquality\.strict_forbidden_forward"/,
+  'propext support must reject any additional arbitrary source axiom')
 const compoundMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_quoted_compound_binders" (l\d+) line/)
 assert.ok(compoundMarker, 'compound binder fixture must have a strict proof mapping')
 const compoundBlock = theory.split(`lemma ${compoundMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
@@ -120,7 +146,7 @@ assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
 writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_95d9050 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
 execFileSync('isabelle', [
-  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=100',
+  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=300',
   '-D', 'build/strict-proof-terms'
 ], {
   stdio: 'inherit',

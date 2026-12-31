@@ -14,6 +14,20 @@ theorem strict_id_wrapper (P : Prop) (h : P) : P := id h
 
 theorem strict_trivial_wrapper : True := trivial
 
+theorem strict_iff_propext_intro (P Q : Prop) (hPQ : P → Q) (hQP : Q → P) : P = Q :=
+  propext (Iff.intro hPQ hQP)
+
+theorem strict_iff_propext_assumption (P Q : Prop) (h : P ↔ Q) : P = Q := propext h
+
+theorem strict_iff_mp (P Q : Prop) (h : P ↔ Q) (hP : P) : Q := Iff.mp h hP
+
+theorem strict_iff_mpr (P Q : Prop) (h : P ↔ Q) (hQ : Q) : P := Iff.mpr h hQ
+
+axiom strict_forbidden_forward (P Q : Prop) : P → Q
+
+theorem strict_reject_propext_arbitrary (P Q : Prop) (hQP : Q → P) : P = Q :=
+  propext (Iff.intro (strict_forbidden_forward P Q) hQP)
+
 theorem strict_eq_trans (a b c : Nat) (hab : a = b) (hbc : b = c) : a = c := Eq.trans hab hbc
 
 theorem strict_eq_congr_succ (a b : Nat) (hab : a = b) : Nat.succ a = Nat.succ b :=

@@ -7254,6 +7254,75 @@ private def strictTrivialApplication? (env : Environment) (proof goal : Expr) : 
   proof.consumeMData == mkConst ``trivial && strictTrivialBodyCertified env &&
     goal.consumeMData == mkConst ``True
 
+private def strictIffProjectionBodyCertified (env : Environment) (name : Name) (field : Nat) : Bool :=
+  match env.find? name with
+  | some (.thmInfo info) =>
+      if !info.levelParams.isEmpty then false else
+        match info.value.consumeMData with
+        | .lam _ _ rest _ =>
+            match rest.consumeMData with
+            | .lam _ _ rest _ =>
+                match rest.consumeMData with
+                | .lam _ _ projection _ =>
+                    match projection.consumeMData with
+                    | .proj structureName index (.bvar 0) => structureName == ``Iff && index == field
+                    | _ => false
+                | _ => false
+            | _ => false
+        | _ => false
+  | _ => false
+
+private def strictPropextSignatureCertified (env : Environment) : Bool :=
+  match env.find? ``propext with
+  | some (.axiomInfo info) =>
+      if !info.levelParams.isEmpty then false else
+        match info.type.consumeMData with
+        | .forallE _ firstType secondRest _ =>
+            if firstType.consumeMData != mkSort .zero then false else
+              match secondRest.consumeMData with
+              | .forallE _ secondType premiseRest _ =>
+                  if secondType.consumeMData != mkSort .zero then false else
+                    match premiseRest.consumeMData with
+                    | .forallE _ iffType resultType _ =>
+                        let iffExpected := mkApp2 (mkConst ``Iff) (.bvar 1) (.bvar 0)
+                        let eqExpected := mkApp3 (mkConst ``Eq [Level.succ .zero])
+                          (mkSort .zero) (.bvar 2) (.bvar 1)
+                        iffType.consumeMData == iffExpected && resultType.consumeMData == eqExpected
+                    | _ => false
+              | _ => false
+        | _ => false
+  | _ => false
+
+private partial def strictProofUsesPropext : Expr → Bool
+  | .mdata _ body => strictProofUsesPropext body
+  | .lam _ _ body _ => strictProofUsesPropext body
+  | .app fn arg =>
+      let application := mkApp fn arg
+      let args := application.getAppArgs
+      match fn.getAppFn.constName? with
+      | some name =>
+          if name == ``propext then true
+          else if name == ``Eq.symm && args.size == 4 then strictProofUsesPropext args[3]!
+          else if name == ``Eq.trans && args.size == 6 then
+            strictProofUsesPropext args[4]! || strictProofUsesPropext args[5]!
+          else if name == ``congrArg && args.size == 6 then strictProofUsesPropext args[5]!
+          else if name == ``And.intro && args.size == 4 then
+            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
+          else if (name == ``And.left || name == ``And.right) && args.size == 3 then
+            strictProofUsesPropext args[2]!
+          else if (name == ``Or.inl || name == ``Or.inr) && args.size == 3 then
+            strictProofUsesPropext args[2]!
+          else if name == ``Exists.intro && args.size == 4 then strictProofUsesPropext args[3]!
+          else if name == ``False.elim && args.size == 2 then strictProofUsesPropext args[1]!
+          else if name == ``Iff.intro && args.size == 4 then
+            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
+          else if (name == ``Iff.mp || name == ``Iff.mpr) && args.size == 4 then
+            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
+          else if name == ``id && args.size == 2 then strictProofUsesPropext args[1]!
+          else false
+      | none => strictProofUsesPropext arg
+  | _ => false
+
 private partial def strictDataHead? (env : Environment) : Expr → Option String
   | .mdata _ body => strictDataHead? env body
   | .app fn arg =>
@@ -7561,6 +7630,124 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
             return .ok ("proof -\n  have strict_eq_premise: \"" ++ premiseText ++ "\"\n" ++
               strictIndent body 4 ++ "\n  show \"" ++ goalText ++
               "\" by (rule arg_cong[OF strict_eq_premise])\nqed")
+      if proof.isAppOfArity ``propext 3 then
+        let .const head levels := proof.getAppFn
+          | return .error "propext application has no exact constant head"
+        unless head == ``propext && levels.isEmpty do
+          return .error "propext universe instantiation is unsupported"
+        unless strictPropextSignatureCertified env do
+          return .error "propext declaration signature is not the exact proposition extensionality axiom"
+        unless goal.isAppOfArity ``Eq 3 do
+          return .error "propext has a non-equality target"
+        let args := proof.getAppArgs
+        let goalArgs := goal.getAppArgs
+        let leftSort ← Meta.inferType args[0]!
+        let rightSort ← Meta.inferType args[1]!
+        unless ← Meta.isDefEq leftSort (mkSort .zero) do
+          return .error "propext left endpoint is not a proposition"
+        unless ← Meta.isDefEq rightSort (mkSort .zero) do
+          return .error "propext right endpoint is not a proposition"
+        unless goalArgs[0]!.consumeMData == mkSort .zero do
+          return .error "propext target is not equality of propositions"
+        unless args[0]!.consumeMData == goalArgs[1]!.consumeMData &&
+            args[1]!.consumeMData == goalArgs[2]!.consumeMData do
+          return .error "propext endpoints differ from its exact equality target"
+        let iffGoal := mkApp2 (mkConst ``Iff) args[0]! args[1]!
+        let iffType ← Meta.inferType args[2]!
+        unless iffType.consumeMData == iffGoal.consumeMData do
+          return .error "propext premise is not the exact endpoint equivalence"
+        return ← strictProofTermBody env ds iffGoal args[2]! context
+      if proof.isAppOfArity ``Iff.intro 4 then
+        let .const head levels := proof.getAppFn
+          | return .error "iff introduction has no exact constant head"
+        unless head == ``Iff.intro && levels.isEmpty do
+          return .error "iff introduction universe instantiation is unsupported"
+        unless goal.isAppOfArity ``Iff 2 do
+          return .error "iff introduction has a non-equivalence goal"
+        let args := proof.getAppArgs
+        let goalArgs := goal.getAppArgs
+        unless args[0]!.consumeMData == goalArgs[0]!.consumeMData &&
+            args[1]!.consumeMData == goalArgs[1]!.consumeMData do
+          return .error "iff introduction endpoints differ from its exact goal"
+        let forwardType ← Meta.inferType args[2]!
+        let backwardType ← Meta.inferType args[3]!
+        let exactDirection (sourceType domain codomain : Expr) : Bool :=
+          match sourceType.consumeMData with
+          | .forallE _ sourceDomain sourceCodomain _ =>
+              sourceDomain.consumeMData == domain.consumeMData &&
+                sourceCodomain.consumeMData == codomain.consumeMData
+          | _ => false
+        unless exactDirection forwardType goalArgs[0]! goalArgs[1]! &&
+            exactDirection backwardType goalArgs[1]! goalArgs[0]! do
+          return .error "iff introduction directions do not have their exact source types"
+        let forward ← strictProofTermBody env ds forwardType args[2]! context
+        let backward ← strictProofTermBody env ds backwardType args[3]! context
+        let forwardText ← match strictProofEmit forwardType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported forward iff direction"
+        let backwardText ← match strictProofEmit backwardType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported backward iff direction"
+        match forward, backward with
+        | .ok forwardBody, .ok backwardBody =>
+            let leftText ← match strictProofEmit goalArgs[0]! context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported left iff endpoint"
+            let rightText ← match strictProofEmit goalArgs[1]! context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported right iff endpoint"
+            return .ok ("proof (rule iffI)\n" ++
+              "  assume strict_left: \"" ++ leftText ++ "\"\n" ++
+              "  have strict_forward: \"" ++ forwardText ++ "\"\n" ++ strictIndent forwardBody 4 ++ "\n" ++
+              "  from strict_forward strict_left show \"" ++ rightText ++ "\" by (rule mp)\n" ++
+              "next\n" ++
+              "  assume strict_right: \"" ++ rightText ++ "\"\n" ++
+              "  have strict_backward: \"" ++ backwardText ++ "\"\n" ++ strictIndent backwardBody 4 ++ "\n" ++
+              "  from strict_backward strict_right show \"" ++ leftText ++ "\" by (rule mp)\n" ++
+              "qed")
+        | .error error, _ => return .error error
+        | _, .error error => return .error error
+      if proof.isAppOfArity ``Iff.mp 4 || proof.isAppOfArity ``Iff.mpr 4 then
+        let forward := proof.isAppOfArity ``Iff.mp 4
+        let name := if forward then ``Iff.mp else ``Iff.mpr
+        let field := if forward then 0 else 1
+        let .const head levels := proof.getAppFn
+          | return .error "iff projection has no exact constant head"
+        unless head == name && levels.isEmpty do
+          return .error "iff projection universe instantiation is unsupported"
+        unless strictIffProjectionBodyCertified env name field do
+          return .error "iff projection declaration body is not the exact constructor projection"
+        let args := proof.getAppArgs
+        let iffType := mkApp2 (mkConst ``Iff) args[0]! args[1]!
+        let premiseType ← Meta.inferType args[2]!
+        unless premiseType.consumeMData == iffType.consumeMData do
+          return .error "iff projection premise has different exact endpoints"
+        let expectedArgumentType := if forward then args[0]! else args[1]!
+        let expectedGoal := if forward then args[1]! else args[0]!
+        let argumentType ← Meta.inferType args[3]!
+        unless argumentType.consumeMData == expectedArgumentType.consumeMData &&
+            goal.consumeMData == expectedGoal.consumeMData do
+          return .error "iff projection argument or result has a different exact endpoint"
+        let iffBody ← strictProofTermBody env ds iffType args[2]! context
+        let argumentBody ← strictProofTermBody env ds expectedArgumentType args[3]! context
+        let iffText ← match strictProofEmit iffType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported iff projection premise"
+        let argumentText ← match strictProofEmit expectedArgumentType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported iff projection argument"
+        let goalText ← match strictProofEmit goal context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported iff projection result"
+        match iffBody, argumentBody with
+        | .ok iffProof, .ok argumentProof =>
+            let rule := if forward then "iffD1" else "iffD2"
+            return .ok ("proof -\n  have strict_iff_premise: \"" ++ iffText ++ "\"\n" ++
+              strictIndent iffProof 4 ++ "\n  have strict_iff_argument: \"" ++ argumentText ++ "\"\n" ++
+              strictIndent argumentProof 4 ++ "\n  show \"" ++ goalText ++
+              s!"\" by (rule {rule}[OF strict_iff_premise strict_iff_argument])\nqed")
+        | .error error, _ => return .error error
+        | _, .error error => return .error error
       if proof.isAppOfArity ``id 2 then
         let some argument := strictIdentityArgument? env proof goal
           | return .error "identity wrapper failed exact declaration/application checks"
@@ -7942,7 +8129,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     if strictProofTerms then
       let nameText := strictJsonString n.toString
       let axs ← collectAxioms n
-      if value.hasSorry || !axs.isEmpty then
+      let propextOnly := axs.size == 1 && axs[0]! == ``propext &&
+        strictPropextSignatureCertified env && strictProofUsesPropext value
+      if value.hasSorry || (!axs.isEmpty && !propextOnly) then
         let why := if value.hasSorry then "proof-hole" else "axiom-dependency"
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
