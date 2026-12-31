@@ -6860,7 +6860,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else if prop.contains "::field" && prop.contains " ^ " then
           "  by (auto simp: field_simps algebra_simps divide_simps; (algebra | simp add: power_Suc[symmetric]))"
         else if prop.contains "::field" then
-          "  by (auto simp: field_simps algebra_simps divide_simps)"
+          "  by (auto simp: field_simps algebra_simps divide_simps; (algebra | simp_all add: field_simps algebra_simps divide_simps))"
         else if prop.contains "bridge_lex" then
           "  by (intro allI impI; hypsubst; (erule bridge_lexD)+; auto simp: bridge_nat_cmp_def lists_eq_set split: if_splits; blast)"
         else if prop.contains "(rec_nat " && prop.contains " - Suc j" then
