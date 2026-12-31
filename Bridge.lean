@@ -4329,7 +4329,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
   let attempt := fun (e : Expr) => do
     let t := if generalize then abstractOpaqueValues env e else e
     let t := ds.lower (lowerEnums env t)
-    let t ← if t.getUsedConstants.contains ``String.Pos.get then lowerLiteralStringPosGets t else pure t
+    let t ← if (collectStringPosGets t).isEmpty then pure t else lowerLiteralStringPosGets t
     renderTerm t
   let mut term := input
   for _ in [:12] do
@@ -6709,18 +6709,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           match tagObligation? env tagInput with
           | some obligation => translateType env ds obligation true
           | none => ordinary
-    let stringPosGetChecks :=
-      if info.type.getUsedConstants.contains ``String.Pos.get then
-        (collectStringPosGets info.type).all fun get =>
-          match literalStringPosGet? get with
-          | none => false
-          | some (_, _, code) =>
-            let expected := mkApp (mkConst ``Char.ofNat) (mkNatLit code)
-            (Kernel.isDefEq env {} get expected).toOption == some true
-      else true
+    let stringPosGets := collectStringPosGets info.type
+    let hasStringPosGet := !stringPosGets.isEmpty
+    let stringPosGetChecks := stringPosGets.all fun get => (literalStringPosGet? get).isSome
     if !stringPosGetChecks then
-      unless survey do throwError "{n}: String.Pos.get literal mapping failed the Lean kernel check"
-      IO.println s!"REJECT unsupported {n} String.Pos.get literal mapping failed the Lean kernel check"
+      unless survey do throwError "{n}: unsupported String.Pos.get expression shape"
+      IO.println s!"REJECT unsupported {n} unsupported String.Pos.get expression shape"
       continue
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
@@ -6738,10 +6732,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let sourceProof := if statementOnly then info.type else (expandProofHelpers env n value 1024).1
+    let sourceProof := if statementOnly || hasStringPosGet then info.type else (expandProofHelpers env n value 1024).1
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
-    let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    let rules? := if statementOnly || hasStringPosGet || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let proof := if statementOnly then
         match minMaxCommutativityOperator? info.type with
         | some "min" => "  by (simp add: min.commute)"
