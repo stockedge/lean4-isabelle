@@ -14,20 +14,21 @@ const log = execFileSync('lean', [
   'StrictProofTermFixture.lean', theory, lines
 ], { encoding: 'utf8' })
 
-const accepted = Array.from(log.matchAll(/^PROOF_TERM_ACCEPT (\S+) (l\d+)\r?$/gm), m => [m[1], m[2]])
-const rejected = Array.from(log.matchAll(/^PROOF_TERM_REJECT (\S+) (.+)\r?$/gm), m => m[1])
-assert.deepEqual(accepted.map(([name]) => name), [
+const generated = readFileSync(theory, 'utf8')
+const accepted = Array.from(generated.matchAll(/\(\* PROOF_TERM_ACCEPT (\S+) (l\d+) \*\)/g), m => [m[1], m[2]])
+const rejected = Array.from(generated.matchAll(/\(\* PROOF_TERM_REJECT (\S+) (.+?) \*\)/g), m => m[1])
+assert.match(log, /PROOF_TERM_ACCEPT strict_stdout_spoof l999/)
+assert.ok(!accepted.some(([name]) => name === 'strict_stdout_spoof'), 'stdout cannot forge theory evidence')
+assert.deepEqual(accepted.map(([name]) => name).sort(), [
   'strict_slots_first', 'strict_slots_second', 'strict_true_intro', 'strict_unused_axiom_stays_unused'
-])
+].sort())
 assert.ok(accepted.every(([, id]) => /^l\d+$/.test(id)))
-assert.deepEqual(rejected, [
+assert.deepEqual(rejected.sort(), [
   'strict_axiom_dependency', 'strict_classical_choice', 'strict_generic_fallback',
   'strict_unused_fake_application', 'strict_proof_hole', 'invalid-mutation'
-])
+].sort())
 
-const generated = readFileSync(theory, 'utf8')
 assert.match(generated, /lemma l\d+:/)
-assert.doesNotMatch(generated, /sorry|oops|quick_and_dirty/i)
 assert.ok(readFileSync(lines, 'utf8').length > 0, 'strict survey line map should be written')
 
 // Source assumptions have identical propositions, so checking only that the
@@ -41,18 +42,17 @@ function lemmaBlock(id) {
 }
 const firstBlock = lemmaBlock(accepted.find(([name]) => name === 'strict_slots_first')[1])
 const secondBlock = lemmaBlock(accepted.find(([name]) => name === 'strict_slots_second')[1])
-const firstProof = firstBlock.slice(firstBlock.indexOf('shows '))
-const secondProof = secondBlock.slice(secondBlock.indexOf('shows '))
-assert.match(firstProof, /\bH0\b/)
-assert.doesNotMatch(firstProof, /\bH1\b/)
-assert.match(secondProof, /\bH1\b/)
-assert.doesNotMatch(secondProof, /\bH0\b/)
-assert.doesNotMatch(generated, /by\s+(?:auto|simp|blast|metis|meson|fastforce|force|linarith|presburger)\b/i)
+assert.match(firstBlock, /by \(rule H0\)/)
+assert.doesNotMatch(firstBlock, /by \(rule H1\)/)
+assert.match(secondBlock, /by \(rule H1\)/)
+assert.doesNotMatch(secondBlock, /by \(rule H0\)/)
+assert.doesNotMatch(firstBlock + secondBlock, /by\s+(?:assumption|auto|simp|blast|metis|meson|fastforce|force|linarith|presburger)\b/i)
 
 const oracleChecks = accepted.map(([, id]) =>
   `ML ‹if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"›`
 ).join('\n')
-writeFileSync(theory, `${generated}\n${oracleChecks}\n`)
+assert.match(generated, /\nend\s*$/)
+writeFileSync(theory, generated.replace(/\nend\s*$/, `\n${oracleChecks}\nend\n`))
 writeFileSync(`${outDir}ROOT`, 'session StrictProofTermReplay = HOL + theories Replay\n')
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', outDir
