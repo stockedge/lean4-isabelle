@@ -81,14 +81,21 @@ function certificateFor(block,name,id){
 }
 const firstCert=certificateFor(firstBlock,'strict_slots_first',firstId)
 const secondCert=certificateFor(secondBlock,'strict_slots_second',secondId)
+const unusedName='strict_unused_axiom_stays_unused'
+const unusedId=accepted.find(([name])=>name===unusedName)[1]
+const unusedBlock=lemmaBlock(unusedId)
+const unusedCert=certificateFor(unusedBlock,unusedName,unusedId)
 assert.equal(firstCert.proof,'SCLam (SCLam (SCHyp 1))',
   'the first premise certificate must select de Bruijn slot 1')
 assert.equal(secondCert.proof,'SCLam (SCLam (SCHyp 0))',
   'the second premise certificate must select de Bruijn slot 0')
+assert.equal(unusedCert.proof,'SCLam (SCHyp 0)',
+  'the unused-axiom proof must certify its local assumption reference')
 assert.equal(firstCert.formula,secondCert.formula,
   'same-type assumption slots must share the exact proposition formula')
-const certificateIds=new Set([firstId,secondId])
-for(const [id,cert,block] of [[firstId,firstCert,firstBlock],[secondId,secondCert,secondBlock]]){
+const certificateIds=new Set([firstId,secondId,unusedId])
+for(const [id,cert,block] of [[firstId,firstCert,firstBlock],[secondId,secondCert,secondBlock],
+  [unusedId,unusedCert,unusedBlock]]){
   const statement=`strict_cert_check [] (${cert.proof}) (${cert.formula})`
   const checkerLemma=`lemma ${cert.checker}: "${statement}"\n  by (simp add: strict_cert_check.simps)`
   assert.equal(generated.split(checkerLemma).length-1,1,
@@ -103,6 +110,7 @@ for(const [id,cert,block] of [[firstId,firstCert,firstBlock],[secondId,secondCer
 }
 assert.match(firstBlock,/strict_cert_sound\[OF strict_cert_checked_l\d+\]/)
 assert.match(secondBlock,/strict_cert_sound\[OF strict_cert_checked_l\d+\]/)
+assert.match(unusedBlock,/strict_cert_sound\[OF strict_cert_checked_l\d+\]/)
 for (const [, id] of accepted) assert.equal(evidenceHasGenericFallback(generated, id), false)
 
 // A marker paired with a generic proof must not count as strict evidence even
