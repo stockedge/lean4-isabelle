@@ -940,7 +940,69 @@ def propParamIndex? (e : Expr) : Option Nat :=
   | .fvar ⟨.str (.num .anonymous i) "propParam"⟩ => some i
   | _ => none
 
+private def categoryObjectIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "bridgeCategoryObject"⟩ => some i
+  | _ => none
+
+private def categoryDictionaryIndex? (e : Expr) : Option Nat :=
+  match e with
+  | .fvar ⟨.str (.num .anonymous i) "bridgeCategoryDictionary"⟩ => some i
+  | _ => none
+
+private def categoryProjection? (e : Expr) (field : Name) (arity : Nat) : Option (Nat × Array Expr) := do
+  let e := e.consumeMData
+  guard (e.isAppOfArity field arity)
+  let args := e.getAppArgs
+  let i ← categoryObjectIndex? args[0]!
+  guard (categoryDictionaryIndex? args[1]! == some i)
+  return (i,args)
+
+private def categoryHomParts? (e : Expr) : Option (Nat × Expr × Expr) := do
+  let (i,args) ← categoryProjection? e `CategoryTheory.Category.Hom 4
+  return (i,args[2]!,args[3]!)
+
+private def categoryObjKind (i : Nat) : String := s!"'catObj{i}::type"
+
+private def categoryPayloadKind (i : Nat) : String := s!"'catHom{i}::type"
+
+private def categoryHomKind (i : Nat) : String :=
+  s!"({categoryObjKind i} \\<times> ({categoryObjKind i} \\<times> {categoryPayloadKind i}))"
+
+private def categoryHomSet (i : Nat) (x y : String) : String :=
+  s!"bridge_category_hom{i} {x} {y}"
+
+private def categoryPayload (f : String) : String := s!"(snd (snd {f}))"
+
+private def categorySource (f : String) : String := s!"(fst {f})"
+
+private def categoryTarget (f : String) : String := s!"(fst (snd {f}))"
+
+private def categoryMorphism (x y payload : String) : String := s!"({x}, ({y}, {payload}))"
+
+private def categoryClassAssumption (i : Nat) : String := Id.run do
+  let o := categoryObjKind i
+  let m := categoryPayloadKind i
+  let hom := fun x y => categoryHomSet i x y
+  let id := s!"bridge_category_id{i}"
+  let comp := s!"bridge_category_comp{i}"
+  let idClosed := s!"(\\<forall>x::{o}. {id} x \\<in> {hom "x" "x"})"
+  let compClosed := s!"(\\<forall>x y z::{o}. \\<forall>f g::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> g \\<in> {hom "y" "z"} \\<longrightarrow> {comp} x y z f g \\<in> {hom "x" "z"})"
+  let idLeft := s!"(\\<forall>x y::{o}. \\<forall>f::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> {comp} x x y ({id} x) f = f)"
+  let idRight := s!"(\\<forall>x y::{o}. \\<forall>f::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> {comp} x y y f ({id} y) = f)"
+  let assoc := s!"(\\<forall>w x y z::{o}. \\<forall>f g h::{m}. f \\<in> {hom "w" "x"} \\<longrightarrow> g \\<in> {hom "x" "y"} \\<longrightarrow> h \\<in> {hom "y" "z"} \\<longrightarrow> {comp} w y z ({comp} w x y f g) h = {comp} w x z f ({comp} x y z g h))"
+  return s!"({idClosed} \\<and> {compClosed} \\<and> {idLeft} \\<and> {idRight} \\<and> {assoc})"
+
+private def categoryBodies? (body : Expr) (i : Nat) : Option Expr := do
+  let objectTag := mkFVar ⟨.str (.num .anonymous i) "bridgeCategoryObject"⟩
+  let dictionaryTag := mkFVar ⟨.str (.num .anonymous i) "bridgeCategoryDictionary"⟩
+  let .forallE _ classType rest _ := body.instantiate1 objectTag | none
+  guard (classType.isAppOfArity `CategoryTheory.Category 1 && classType.appArg! == objectTag)
+  return rest.instantiate1 dictionaryTag
+
 partial def ty (e : Expr) : Except String String := do
+  if let some (i,_,_) := categoryHomParts? e then return categoryHomKind i
+  if let some i := categoryObjectIndex? e then return categoryObjKind i
   if let some i := abstractCompleteTypeIndex? e then
     return s!"'a{i}::complete_lattice"
   if intModuleType e then return "'a::ab_group_add"
@@ -985,6 +1047,10 @@ def scalarSet := "{c::nat. c < 55296 \\<or> (57344 \\<le> c \\<and> c < 1114112)
 -- Fresh free variables replace Lean type binders during translation only.
 -- A HOL set can be empty even though the surrounding HOL type is inhabited.
 partial def carrier? (a : Expr) : Option (String × String) := do
+  if let some i := categoryObjectIndex? a then
+    return ("UNIV", categoryObjKind i)
+  if let some (i,_,_) := categoryHomParts? a then
+    return ("UNIV", categoryHomKind i)
   if let some i := abstractCompleteTypeIndex? a then
     return ("UNIV", s!"'a{i}::complete_lattice")
   if intModuleType a then return ("UNIV", "'a::ab_group_add")
@@ -1200,6 +1266,11 @@ partial def guardedType (t : Expr) : Bool :=
 partial def domainGuard (render : Expr → List (Option String) → Except String String)
     (a : Expr) (x : String) (ctx : List (Option String)) (depth : Nat := 0) :
     Except String (String × Option String) := do
+  if let some (i,src,dst) := categoryHomParts? a then
+    let source ← render src ctx
+    let target ← render dst ctx
+    let guard := s!"({categorySource x} = {source} \\<and> {categoryTarget x} = {target} \\<and> {categoryPayload x} \\<in> {categoryHomSet i source target})"
+    return (categoryHomKind i, some guard)
   if a.isAppOfArity ``Sum 2 then
     let z := s!"branch{ctx.length}_{depth}"
     let (s,l) ← domainGuard render a.appFn!.appArg! z ctx (depth+1)
@@ -1994,6 +2065,16 @@ private partial def lowerLiteralStringPosGets (e : Expr) : Except String Expr :=
 
 set_option maxHeartbeats 1000000 in
 partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String String := do
+  if let some (i,args) := categoryProjection? e `CategoryTheory.Category.id 3 then
+    let x ← emit args[2]! ctx
+    return categoryMorphism x x s!"(bridge_category_id{i} {x})"
+  if let some (i,args) := categoryProjection? e `CategoryTheory.Category.comp 7 then
+    let x ← emit args[2]! ctx
+    let y ← emit args[3]! ctx
+    let z ← emit args[4]! ctx
+    let f ← emit args[5]! ctx
+    let g ← emit args[6]! ctx
+    return categoryMorphism x z s!"(bridge_category_comp{i} {x} {y} {z} {categoryPayload f} {categoryPayload g})"
   if e.getAppFn == mkFVar ⟨.str .anonymous "stringPosGet"⟩ then
     let args := e.getAppArgs
     unless args.size == 2 do throw "invalid literal String.Pos.get marker"
@@ -2194,6 +2275,10 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       let body := (b.instantiate1 tag).liftLooseBVars 0 1
       return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a && ctx.isEmpty then
+      let categoryIndex := ctx.length
+      if let some categoryBody := categoryBodies? b categoryIndex then
+        let inner ← emit categoryBody [none,none]
+        return s!"({categoryClassAssumption categoryIndex} \\<longrightarrow> {inner})"
       if let some body := intModuleBodies? b then
         return ← emit body [none,none]
       if let some (main,singleton) := ringBodies? b then
