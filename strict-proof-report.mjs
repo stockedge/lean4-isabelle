@@ -5,6 +5,8 @@ import {join,resolve} from 'node:path'
 import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
+import {assertAcceptedEvidence,assertInventoryBinding,findCheckedReplay} from './strict-proof-evidence.mjs'
+import {readFixture} from './fixture.mjs'
 
 const root=resolve(process.argv[2]||'')
 const scope=process.argv[3]
@@ -50,7 +52,7 @@ for(const dir of dirs){
   const meta=readJson(join(base,'run-metadata.json'))
   assert.equal(meta.upstreamCommit,pinned)
   assert.equal(meta.proofMode,'exact-proof-term-v1')
-  assert.equal(meta.inventorySha256,sha(bytes))
+  assertInventoryBinding(meta,bytes)
   assert.match(meta.bridgeSha256,/^[a-f0-9]{64}$/)
   metadata.push(meta)
   const shardRows=readFileSync(join(base,'results.jsonl'),'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse)
@@ -71,7 +73,7 @@ if(process.env.GITHUB_RUN_ID)assert.ok(metadata.every(meta=>String(meta.workflow
 const inventory=JSON.parse(inventoryBytes.toString('utf8'))
 const candidates=inventory.rows.filter(row=>row.candidates.length)
 const denominator=candidates.reduce((n,row)=>n+row.candidates.length,0)
-assert.equal(denominator,inventory.summary.declarations,'pinned inventory denominator')
+assert.equal(denominator,inventory.summary.all.declarations,'pinned inventory denominator')
 const selectedFiles=scope==='all'?candidates.map(row=>row.file):metadata[0].focusedFiles
 assert.ok(Array.isArray(selectedFiles)&&selectedFiles.length>0,'missing focused scope')
 assert.equal(new Set(selectedFiles).size,selectedFiles.length,'duplicate focused scope file')
@@ -141,34 +143,22 @@ for(const row of rows){
   assertGeneratedDatatypeClosure(theory,row.file+' '+theoryName)
   const blocks=lemmaBlocks(theory)
   const source=candidates.find(candidate=>candidate.file===row.file)
+  const sourceText=readFixture(resolve('upstream'),row.file)
   for(const accepted of evidence.accepted){
-    assert.ok(source?.candidates.some(([line,name])=>line===accepted.line&&name===accepted.name),
-      row.file+' accept marker does not match pinned source inventory')
     const block=blocks.get(accepted.lemma)
-    assert.ok(block,row.file+' accepted marker has no theorem body '+accepted.lemma)
-    assert.equal(sha(block),accepted.bodySha256,row.file+' accepted body hash '+accepted.lemma)
-    assert.doesNotMatch(block,/\bby\s+(?:assumption|auto|simp|blast|metis|meson|fastforce|force|linarith|presburger)\b/i,
-      row.file+' accepted proof contains a generic Isabelle fallback '+accepted.lemma)
-    const markerText=`(* PROOF_TERM_ACCEPT ${JSON.stringify(accepted.name)} ${accepted.lemma} line ${accepted.line} *)`
-    assert.equal(block.split(/\r?\n/)[1]?.trim(),markerText,row.file+' accept marker is detached from its lemma')
+    assertAcceptedEvidence({accepted,sourceCandidates:source?.candidates||[],sourceText,block})
     oracleAudit(accepted.lemma,block)
   }
   for(const accepted of evidence.accepted){
-    const part=(row.parts||[]).find(part=>part.status==='batch-checked'&&
-      lemmaBlocks(readTheory(row,part.name)).has(accepted.lemma))
-    if(!part)continue
     if(!checkedSessionByBase.has(row._base))checkedSessionByBase.set(row._base,
       readFileSync(join(row._base,'session-evidence.jsonl'),'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse))
-    const sessions=checkedSessionByBase.get(row._base)
-    const partTheory=readTheory(row,part.name)
+    const replay=findCheckedReplay({accepted,parts:row.parts||[],
+      readTheory:name=>readTheory(row,name),sessions:checkedSessionByBase.get(row._base)})
+    if(!replay)continue
+    const {part,session,theory:partTheory}=replay
     const partMarkers=parseTheoryMarkers(partTheory)
     assert.ok(partMarkers.accepted.some(marker=>marker.name===accepted.name&&marker.lemma===accepted.lemma&&marker.line===accepted.line),
       row.file+' checked part lost its proof-term marker')
-    assert.equal(sha(lemmaBlocks(partTheory).get(accepted.lemma)),accepted.bodySha256,
-      row.file+' checked theorem body differs from accepted body')
-    const session=sessions.find(item=>item.finished&&item.exitCode===0&&
-      item.theories?.some(theoryRow=>theoryRow.name===part.name&&theoryRow.sha256===sha(readTheory(row,part.name))))
-    assert.ok(session,row.file+' missing Isabelle replay evidence for '+accepted.lemma)
     const rootSnapshot=readJson(join(row._base,session.rootSnapshot))
     assert.equal(rootSnapshot.rootSha256,session.rootSha256,row.file+' Isabelle root provenance')
     assert.equal(sha(rootSnapshot.rootText),session.rootSha256,row.file+' Isabelle root hash')
@@ -186,18 +176,20 @@ let accepted=0,rejected=0,unmarked=0
 for(const row of rows){
   statusCounts[row.status]=(statusCounts[row.status]||0)+1
   const evidence=row.proofTermEvidence
-  if(!evidence)continue
+  if(!evidence){unmarked+=row.possibleDeclarations;continue}
   accepted+=evidence.accepted.length
   rejected+=evidence.rejected.length
   unmarked+=evidence.unmarked.length
 }
+const classified=accepted+rejected+unmarked
 const selectedCandidates=selectedFiles.reduce((n,file)=>n+candidates.find(row=>row.file===file).candidates.length,0)
 const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   sourceCommit:metadata[0].sourceCommit,workflowRunId:metadata[0].workflowRunId,
   workflowAttempt:metadata[0].workflowAttempt,bridgeSha256:metadata[0].bridgeSha256,scope,
   inventoryCandidates:denominator,selectedFiles:selectedFiles.length,selectedCandidates,
   exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmarkedSourceDeclarations:unmarked,
-  exactProofTermsIsabelleChecked:checked,unverifiedInventoryCandidates:denominator-checked,statusCounts,
+  exactProofTermsIsabelleChecked:checked,acceptedProofTermsNotIsabelleChecked:accepted-checked,
+  unclassifiedInventoryCandidates:denominator-classified,unverifiedInventoryCandidates:denominator-checked,statusCounts,
   files:rows.map(row=>({file:row.file,status:row.status,possibleDeclarations:row.possibleDeclarations,
     exactProofTermsAccepted:row.proofTermEvidence?.accepted.length||0,
     exactProofTermsRejected:row.proofTermEvidence?.rejected.length||0,

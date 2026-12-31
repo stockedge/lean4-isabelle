@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+
+const sha=value=>createHash('sha256').update(value).digest('hex')
+const markerText=accepted=>`(* PROOF_TERM_ACCEPT ${JSON.stringify(accepted.name)} ${accepted.lemma} line ${accepted.line} *)`
+
+export function sourceMarkerMatches({marker,candidates,sourceText}){
+  const [line,kind]=candidates.find(([candidateLine])=>candidateLine===marker.line)||[]
+  if(line!==marker.line||!kind)return false
+  if(kind==='example')return true
+  const sourceLine=sourceText.split(/\r?\n/)[marker.line-1]||''
+  const declared=sourceLine.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+([^\s({:]+)/)?.[1]
+  return !!declared&&(marker.name===declared||marker.name.endsWith(`.${declared}`))
+}
+
+function assertEmittedProofGrammar(block){
+  const lines=block.trimEnd().split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+  if(lines.at(-1)?.startsWith('ML \\<open>if null (Thm_Deps.all_oracles @{thms '))lines.pop()
+  for(const line of lines){
+    if(/^lemma l\d+: .+$/.test(line)||/^\(\* PROOF_TERM_ACCEPT .* \*\)$/.test(line)||
+      /^proof \(rule (?:allI|impI|conjI|disjI1|disjI2|exI(?:\[where x = ‹.*›\])?|FalseE)\)$/.test(line)||
+      /^fix x\d+ :: .+$/.test(line)||/^assume H\d+: ".*"$/.test(line)||/^show ".*"$/.test(line)||
+      /^by \(rule (?:H\d+|refl|TrueI|conjunct1\[OF H\d+\]|conjunct2\[OF H\d+\])\)$/.test(line)||
+      line==='next'||line==='qed')continue
+    assert.fail(`unrecognized strict emitted proof command: ${line}`)
+  }
+}
+
+export function assertInventoryBinding(meta,inventoryBytes){
+  assert.equal(meta.inventorySha256,sha(inventoryBytes),'wrong source inventory hash')
+}
+
+export function assertAcceptedEvidence({accepted,sourceCandidates,sourceText,block}){
+  assert.ok(sourceMarkerMatches({marker:accepted,candidates:sourceCandidates,sourceText}),
+    'accept marker does not match pinned source inventory')
+  assert.ok(block,'accepted marker has no theorem body')
+  assert.equal(sha(block),accepted.bodySha256,'accepted theorem body changed')
+  assert.doesNotMatch(block,/\bby\s+(?:assumption|auto|simp|blast|metis|meson|fastforce|force|linarith|presburger)\b/i,
+    'accepted proof contains a generic Isabelle fallback')
+  assertEmittedProofGrammar(block)
+  assert.equal(block.split(/\r?\n/)[1]?.trim(),markerText(accepted),'accept marker is detached from its lemma')
+}
+
+export function findCheckedReplay({accepted,parts,readTheory,sessions}){
+  const part=parts.find(part=>part.status==='batch-checked'&&readTheory(part.name).includes(`lemma ${accepted.lemma}:`))
+  if(!part)return null
+  const theory=readTheory(part.name)
+  const blocks=theory.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
+  blocks.shift()
+  const block=blocks.find(value=>value.startsWith(`lemma ${accepted.lemma}:`))
+  assert.ok(block,'checked part lost accepted theorem')
+  assert.equal(sha(block),accepted.bodySha256,'checked theorem body differs from accepted body')
+  assert.ok(block.split(/\r?\n/)[1]?.trim()===markerText(accepted),'checked part lost line-bound acceptance marker')
+  const theorySha=sha(theory)
+  const session=sessions.find(item=>item.finished&&item.exitCode===0&&
+    item.theories?.some(row=>row.name===part.name&&row.sha256===theorySha))
+  assert.ok(session,'missing successful Isabelle replay session')
+  return {part,theory,session}
+}
+
+export function assertCompleteCoverage(report){
+  assert.equal(report.scope,'all','full-coverage gate requires all scope')
+  const counts=['inventoryCandidates','selectedCandidates','exactProofTermsAccepted','exactProofTermsRejected',
+    'unmarkedSourceDeclarations','exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates',
+    'acceptedProofTermsNotIsabelleChecked']
+  for(const key of counts)assert.ok(Number.isSafeInteger(report[key])&&report[key]>=0,`missing or invalid coverage count: ${key}`)
+  assert.equal(report.selectedCandidates,report.inventoryCandidates,'survey did not measure every inventory candidate')
+  assert.equal(report.exactProofTermsAccepted+report.exactProofTermsRejected+
+    report.unmarkedSourceDeclarations+report.unclassifiedInventoryCandidates,report.inventoryCandidates,
+    'strict proof-term accounting does not equal the pinned inventory')
+  assert.ok(report.exactProofTermsIsabelleChecked>0,'full coverage requires at least one Isabelle-checked proof term')
+  assert.equal(report.exactProofTermsRejected,0,'rejected proof terms lack an independently verified non-proof classification')
+  assert.equal(report.unclassifiedInventoryCandidates,0,'some candidates have no strict result')
+  assert.equal(report.unmarkedSourceDeclarations,0,'some declarations have no accept or reject marker')
+  assert.equal(report.acceptedProofTermsNotIsabelleChecked,0,'accepted proof terms lack Isabelle replay')
+  assert.equal(report.exactProofTermsIsabelleChecked,report.inventoryCandidates,
+    'not every inventory proof term was Isabelle checked')
+}

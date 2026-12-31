@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {existsSync,readFileSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync,rmSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {resolve} from 'node:path'
 
@@ -14,8 +14,14 @@ for(const file of focusedFiles){
 const env={...process.env,STRICT_PROOF_TERMS:'1'}
 if(focusedFiles.length)env.STRICT_PROOF_FILES=focusedFiles.join('\n')
 else delete env.STRICT_PROOF_FILES
+const outputDir=resolve('build/proof-term-survey')
+rmSync(outputDir,{recursive:true,force:true})
+mkdirSync(outputDir,{recursive:true})
 const run=spawnSync(process.execPath,[resolve('survey.mjs'),upstream],{stdio:'inherit',env})
 if(run.error)throw run.error
-const summary=resolve('build/proof-term-survey/survey/summary.json')
-if(!existsSync(summary))throw Error(`strict survey produced no summary (exit ${run.status})`)
-if(run.status!==0)console.error('strict translation coverage is incomplete; report rows remain uncredited')
+const base=resolve('build/proof-term-survey/survey')
+const summary=resolve(base,'summary.json')
+for(const artifact of [summary,resolve(base,'run-metadata.json'),resolve(base,'results.jsonl'),resolve(base,'session-evidence.jsonl')])
+  if(!existsSync(artifact))throw Error(`strict survey did not complete measurement; missing ${artifact} (exit ${run.status})`)
+if(run.status!==0)console.log('::notice title=Measurement complete::Strict survey finished; some rows are unsupported or unverified. See the separate coverage report.')
+else console.log('::notice title=Measurement complete::Strict survey finished without uncovered rows.')

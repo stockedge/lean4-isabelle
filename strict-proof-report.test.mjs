@@ -1,0 +1,70 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,findCheckedReplay} from './strict-proof-evidence.mjs'
+
+const sha=value=>createHash('sha256').update(value).digest('hex')
+const accepted={name:'identity',line:7,lemma:'l0'}
+const marker=`(* PROOF_TERM_ACCEPT "identity" l0 line 7 *)`
+const block=`lemma l0: "P ⟹ P"\n${marker}\n  by (rule H0)\n`
+const bound={...accepted,bodySha256:sha(block)}
+const sourceText='\n\n\n\n\n\ntheorem identity : P := h\n'
+const readTheory=()=>`theory Part imports Main begin\n${block}end\n`
+
+test('strict report requires a source-line marker tied to the pinned inventory',()=>{
+  assertAcceptedEvidence({accepted:bound,sourceCandidates:[[7,'theorem']],sourceText,block})
+  assert.throws(()=>assertAcceptedEvidence({accepted:bound,sourceCandidates:[[7,'theorem']],
+    sourceText:sourceText.replace('theorem identity','theorem other'),block}),/pinned source inventory/)
+})
+
+test('strict report rejects a missing or detached acceptance marker',()=>{
+  const noMarker=`lemma l0: "P ⟹ P"\n  by (rule H0)\n`
+  assert.throws(()=>assertAcceptedEvidence({accepted:bound,sourceCandidates:[[7,'theorem']],sourceText,block:noMarker}),/body changed|detached/)
+})
+
+test('strict report rejects a marker paired with a generic auto proof',()=>{
+  for(const tactic of ['by simp','by (auto)','apply simp','by (rule H0 | simp)']){
+    const forged=block.replace('by (rule H0)',tactic)
+    assert.throws(()=>assertAcceptedEvidence({accepted:{...bound,bodySha256:sha(forged)},
+      sourceCandidates:[[7,'theorem']],sourceText,block:forged}),/generic Isabelle fallback|unrecognized strict emitted proof command/)
+  }
+})
+
+test('strict grammar ignores audit words inside quoted propositions',()=>{
+  const quoted=`lemma l0: "P \\<and> \"sorry\""\n${marker}\n  by (rule H0)\n`
+  assert.doesNotThrow(()=>assertAcceptedEvidence({accepted:{...bound,bodySha256:sha(quoted)},
+    sourceCandidates:[[7,'theorem']],sourceText,block:quoted}))
+})
+
+test('strict report binds acceptance to a checked part and completed session',()=>{
+  const part={name:'Part',status:'batch-checked'}
+  const theory=readTheory()
+  const session={finished:true,exitCode:0,theories:[{name:'Part',sha256:sha(theory)}]}
+  const replay=findCheckedReplay({accepted:bound,parts:[part],readTheory,sessions:[session]})
+  assert.equal(replay.part,part)
+  assert.equal(replay.session,session)
+  assert.equal(findCheckedReplay({accepted:bound,parts:[],readTheory,sessions:[session]}),null,
+    'zero checked parts must never earn credit')
+  assert.throws(()=>findCheckedReplay({accepted:bound,parts:[part],readTheory,sessions:[]}),/missing successful Isabelle replay/)
+})
+
+test('strict report rejects a mismatched pinned inventory hash',()=>{
+  const bytes=Buffer.from('{"pinned":true}')
+  assertInventoryBinding({inventorySha256:sha(bytes)},bytes)
+  assert.throws(()=>assertInventoryBinding({inventorySha256:sha(Buffer.from('other'))},bytes),/wrong source inventory hash/)
+})
+
+test('full-scope gate separates complete measurement from complete coverage',()=>{
+  const full={scope:'all',inventoryCandidates:2,selectedCandidates:2,exactProofTermsAccepted:2,
+    exactProofTermsRejected:0,unclassifiedInventoryCandidates:0,unmarkedSourceDeclarations:0,
+    exactProofTermsIsabelleChecked:2,acceptedProofTermsNotIsabelleChecked:0}
+  assert.doesNotThrow(()=>assertCompleteCoverage(full))
+  assert.throws(()=>assertCompleteCoverage({...full,acceptedProofTermsNotIsabelleChecked:1}),/lack Isabelle replay/)
+  assert.throws(()=>assertCompleteCoverage({...full,unclassifiedInventoryCandidates:1}),/accounting does not equal/)
+  assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsAccepted:0,exactProofTermsRejected:2,
+    exactProofTermsIsabelleChecked:0}),/at least one Isabelle-checked/)
+  assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsAccepted:1,exactProofTermsRejected:1,
+    exactProofTermsIsabelleChecked:1}),/rejected proof terms lack an independently verified/)
+  assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsRejected:undefined}),/missing or invalid coverage count/)
+  assert.throws(()=>assertCompleteCoverage({...full,scope:'focused'}),/requires all scope/)
+})

@@ -37,4 +37,4 @@ jobs:
             build/strict-proof-terms/Replay.thy
             build/strict-proof-terms/ROOT
             build/strict-proof-terms/lines.csv
-             build/strict-proof-terms/bridge.log
+            build/strict-proof-terms/bridge.log

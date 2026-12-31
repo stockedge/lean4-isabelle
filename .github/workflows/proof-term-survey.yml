@@ -48,7 +48,7 @@ jobs:
             doc/examples
       - name: Build pinned inventory
         run: node audit.mjs upstream
-      - name: Run exact proof-term survey
+      - name: Measure strict proof-term survey (coverage is reported separately)
         env:
           SCOPE: ${{ inputs.scope || 'focused' }}
           SHARD: ${{ matrix.shard }}
@@ -62,7 +62,10 @@ jobs:
             node strict-proof-survey.mjs upstream \
               tests/elab/omega_examples.lean \
               tests/elab/grind_countP.lean \
-              tests/elab/grind_11745.lean
+              tests/elab/grind_11745.lean \
+              tests/elab/doLetArrowPatExpectedType.lean \
+              tests/elab/elabAsElim.lean \
+              tests/elab/issue13705_nested.lean
           fi
       - uses: actions/upload-artifact@v4
         if: always()
@@ -110,3 +113,6 @@ jobs:
           path: build/proof-term-coverage.json
           if-no-files-found: warn
           retention-days: 30
+      - name: Require complete full-scope accounting
+        if: ${{ inputs.scope == 'all' }}
+        run: node strict-proof-coverage-gate.mjs build/proof-term-coverage.json
