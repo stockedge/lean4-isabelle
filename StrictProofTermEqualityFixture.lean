@@ -13,6 +13,12 @@ theorem strict_eq_trans (a b c : Nat) (hab : a = b) (hbc : b = c) : a = c := Eq.
 theorem strict_eq_congr_succ (a b : Nat) (hab : a = b) : Nat.succ a = Nat.succ b :=
   congrArg Nat.succ hab
 
+theorem strict_quoted_compound_binders (xs : List Nat) (f : Nat → Bool) : xs = xs := rfl
+
+theorem strict_reject_defeq_premise (n : Nat) (h : n + 0 = n) : n = n := h
+
+theorem strict_reject_true_let : (let x : Nat := 1; True) := True.intro
+
 theorem strict_reject_beta_application (P : Prop) (h : P) : P := (fun x => x) h
 
 theorem strict_reject_beta_congr (a b : Nat) (hab : a = b) : a = b :=

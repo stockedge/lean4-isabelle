@@ -7288,9 +7288,11 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
               return .ok ("proof (rule impI)\n  assume " ++ proofName?.get! ++ ": \"" ++ domainText ++ "\"\n" ++
                 strictGoalProof childGoalText body ++ "\nqed")
             else
-              return .ok ("proof (rule allI)\n  fix " ++ valueName ++ " :: " ++ domainText ++ "\n" ++
+              return .ok ("proof (rule allI)\n  fix " ++ valueName ++ " :: \"" ++ domainText ++ "\"\n" ++
                 strictGoalProof childGoalText body ++ "\nqed")
   | _, .fvar id =>
+      unless actualType.consumeMData == goal.consumeMData do
+        return .error "local proof reference requires unsupported definitional conversion"
       match context.find? (fun binder => binder.fvarId == id) with
       | some binder =>
           match binder.proofName with
@@ -7508,7 +7510,10 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
               return .ok ("proof -\n  have strict_mp_premise: \"" ++ domainText ++ "\"\n" ++
                 strictIndent body 4 ++ "\n  show \"" ++ goalText ++
                 s!"\" by (rule mp[OF {functionName} strict_mp_premise])\nqed")
-      if proof.isConstOf ``True.intro then return .ok "by (rule TrueI)"
+      if proof.isConstOf ``True.intro then
+        unless goal.consumeMData == mkConst ``True do
+          return .error "True introduction requires unsupported definitional conversion"
+        return .ok "by (rule TrueI)"
       if proof.isAppOfArity ``And.intro 4 then
         unless goal.isAppOfArity ``And 2 do
           return .error "conjunction introduction has a non-conjunction goal"
