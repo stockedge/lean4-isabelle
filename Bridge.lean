@@ -722,6 +722,23 @@ def intModuleBodies? (b : Expr) : Option Expr := do
 
 namespace PointwiseLattice
 
+private partial def canonicalPropFunctionComplete? (type complete : Expr) : Option Unit := do
+  let type := type.consumeMData
+  let complete := complete.consumeMData
+  if type == mkSort .zero then
+    guard (complete.isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
+    return ()
+  let .forallE _ domain codomain _ := type | none
+  guard (complete.isAppOfArity ``Lean.Order.instCompleteLatticePi 3)
+  let completeArgs := complete.getAppArgs
+  guard (completeArgs[0]!.consumeMData == domain.consumeMData)
+  let family := completeArgs[1]!.consumeMData
+  guard (family.isLambda && family.bindingDomain!.consumeMData == domain.consumeMData &&
+    family.bindingBody!.consumeMData == codomain.consumeMData)
+  let instances := completeArgs[2]!.consumeMData
+  guard (instances.isLambda && instances.bindingDomain!.consumeMData == domain.consumeMData)
+  canonicalPropFunctionComplete? codomain instances.bindingBody!
+
 private def canonicalAssertionOrder? (type dictionary : Expr) : Option Unit := do
   guard (dictionary.isAppOfArity ``Lean.Order.CompleteLattice.toPartialOrder 2)
   let orderArgs := dictionary.getAppArgs
@@ -735,35 +752,23 @@ private def canonicalAssertionOrder? (type dictionary : Expr) : Option Unit := d
   let assertionFields := assertion.getAppArgs
   guard (assertionFields[0]!.consumeMData == type.consumeMData)
   let complete := assertionFields[1]!.consumeMData
+  canonicalPropFunctionComplete? type complete
+
+private partial def lowerPropFunctionRelation? (type left right : Expr) : Option Expr := do
   if type.consumeMData == mkSort .zero then
-    guard (complete.isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
-    return ()
-  let .forallE _ domain codomain _ := type.consumeMData | none
-  guard (codomain.consumeMData == mkSort .zero)
-  guard (complete.isAppOfArity ``Lean.Order.instCompleteLatticePi 3)
-  let completeArgs := complete.getAppArgs
-  guard (completeArgs[0]!.consumeMData == domain.consumeMData)
-  let family := completeArgs[1]!.consumeMData
-  guard (family.isLambda && family.bindingDomain!.consumeMData == domain.consumeMData &&
-    family.bindingBody!.consumeMData == mkSort .zero)
-  let instances := completeArgs[2]!.consumeMData
-  guard (instances.isLambda && instances.bindingDomain!.consumeMData == domain.consumeMData &&
-    instances.bindingBody!.isConstOf ``Std.Internal.Order.instCompleteLatticeProp)
-  return ()
+    return mkAppN (mkConst ``Lean.Order.PartialOrder.rel [Level.succ .zero])
+      #[mkSort .zero, mkConst ``Std.Internal.Order.instPartialOrderProp, left, right]
+  let .forallE name domain codomain binderInfo := type.consumeMData | none
+  let index := mkBVar 0
+  let left := (left.liftLooseBVars 0 1).app index |>.headBeta
+  let right := (right.liftLooseBVars 0 1).app index |>.headBeta
+  let body ← lowerPropFunctionRelation? codomain left right
+  return .forallE name domain body binderInfo
 
 private def lowerCanonicalAssertionRelation? (type dictionary left right : Expr)
     (_levels : List Level) : Option Expr := do
   canonicalAssertionOrder? type dictionary
-  let relation (left right : Expr) :=
-    mkAppN (mkConst ``Lean.Order.PartialOrder.rel [Level.succ .zero])
-      #[mkSort .zero, mkConst ``Std.Internal.Order.instPartialOrderProp, left, right]
-  if type.consumeMData == mkSort .zero then
-    return relation left right
-  let .forallE name domain _ binderInfo := type.consumeMData | none
-  let index := mkBVar 0
-  let left := (left.liftLooseBVars 0 1).app index |>.headBeta
-  let right := (right.liftLooseBVars 0 1).app index |>.headBeta
-  return .forallE name domain (relation left right) binderInfo
+  lowerPropFunctionRelation? type left right
 
 partial def lowerRelation? (type dictionary left right : Expr) (levels : List Level) : Option Expr := do
   let type := type.consumeMData
@@ -813,6 +818,16 @@ def normalizePointwiseRelations (e : Expr) : MetaM Expr :=
         args[0]! args[1]! args[2]! args[3]! node.getAppFn.constLevels! then
       if ← Meta.isDefEq node pointwise then
         return .done pointwise
+    -- A local CompleteLattice alias can unfold to the canonical Pi lattice
+    -- without passing through Std.WP.Assertion. Rebuild only Prop-valued
+    -- function relations, and require the original relation to be defeq to
+    -- the pointwise implication before exposing the candidate.
+    try
+      let carrier ← Meta.whnf args[0]!
+      if let some pointwise := lowerPropFunctionRelation? carrier args[2]! args[3]! then
+        if ← Meta.isDefEq node pointwise then
+          return .done pointwise
+    catch _ => pure ()
     try
       let carrier ← Meta.whnf args[0]!
       let dictionary ← Meta.whnf args[1]!
@@ -923,7 +938,8 @@ partial def ty (e : Expr) : Except String String := do
     return s!"({← ty e.appFn!.appArg!} + {← ty e.appArg!})"
   if e.isAppOfArity ``Prod 2 then
     return s!"({← ty e.appFn!.appArg!} \\<times> {← ty e.appArg!})"
-  if let .fvar ⟨.str (.num .anonymous i) "datatype"⟩ := e then return s!"bridge_data{i}"
+  if let .fvar ⟨.str (.num .anonymous i) kind⟩ := e then
+    if kind == "datatype" || kind == "validatedDatatype" then return s!"bridge_data{i}"
   if let .forallE _ a b _ := e then
     unless b.hasLooseBVars do return s!"({← ty a} \\<Rightarrow> {← ty b})"
   if (propParamIndex? e).isSome then return "unit"
@@ -939,6 +955,8 @@ partial def ty (e : Expr) : Except String String := do
   if e.isConstOf ``Rat then return "rat"
   if e.isConstOf ``Ordering then return "bridge_order"
   if e.isConstOf ``Bool then return "bool"
+  if e.isConstOf ``Char then return "nat"
+  if e.isConstOf ``String then return "(nat list)"
   if e.isAppOfArity ``List 1 || e.isAppOfArity ``Array 1 then return s!"({← ty e.appArg!} list)"
   if e.isAppOfArity ``Option 1 then return s!"({← ty e.appArg!} option)"
   throw s!"unsupported type {e}"
@@ -952,6 +970,8 @@ partial def carrier? (a : Expr) : Option (String × String) := do
   if let some i := abstractCompleteTypeIndex? a then
     return ("UNIV", s!"'a{i}::complete_lattice")
   if intModuleType a then return ("UNIV", "'a::ab_group_add")
+  if let .fvar ⟨.str (.num .anonymous i) "validatedDatatype"⟩ := a then
+    return ("{" ++ s!"x::bridge_data{i}. bridge_data_valid{i} x" ++ "}", s!"bridge_data{i}")
   if a.isConstOf ``Char then return (scalarSet, "nat")
   if a.isConstOf ``String then return ("(lists " ++ scalarSet ++ ")", "(nat list)")
   if a.isAppOfArity ``Option 1 then
@@ -3837,6 +3857,18 @@ def lowerEnums (env : Environment) (e : Expr) : Expr :=
     let _ ← enumSize? env c.induct
     return mkRawNatLit c.cidx
 
+private def unfoldAbbrevTypes (env : Environment) (input : Expr) : Expr := Id.run do
+  let mut current := input
+  for _ in [:32] do
+    let next := current.replace fun node => do
+      let .const n levels := node.getAppFn | none
+      let some (.defnInfo d) := env.constants.map₂.find? n | none
+      guard (d.safety == .safe && d.hints == .abbrev && d.levelParams.length == levels.length)
+      return (mkAppN (d.value.instantiateLevelParams d.levelParams levels) node.getAppArgs).headBeta
+    if next == current || next.approxDepth > 512 then break
+    current := next
+  return current
+
 structure DataEnv where
   symbols : NameMap Expr := {}
   phantom : NameMap Expr := {}
@@ -3846,7 +3878,38 @@ structure DataEnv where
   relations : Nat := 0
   relInfo : Array (String × Nat × String) := #[]
   declarations : String := ""
+  datatypeDeclarations : Array String := #[]
   count : Nat := 0
+
+private def datatypeMarker? (e : Expr) : Option (Nat × Bool) := do
+  let .fvar ⟨.str (.num .anonymous i) kind⟩ := e | none
+  if kind == "datatype" then return (i, false)
+  if kind == "validatedDatatype" then return (i, true)
+  none
+
+private def registeredDatatypeMarker? (ds : DataEnv) (e : Expr) : Option (Nat × Bool) := do
+  let n ← e.getAppFn.constName?
+  let marker ← ds.symbols.find? n
+  datatypeMarker? marker
+
+private partial def containsUnicodeScalarType : Expr → Bool
+  | .const n _ => n == ``Char || n == ``String
+  | .app f a => containsUnicodeScalarType f || containsUnicodeScalarType a
+  | .forallE _ t b _ | .lam _ t b _ => containsUnicodeScalarType t || containsUnicodeScalarType b
+  | .letE _ t v b _ => containsUnicodeScalarType t || containsUnicodeScalarType v || containsUnicodeScalarType b
+  | .mdata _ b | .proj _ _ b => containsUnicodeScalarType b
+  | _ => false
+
+private partial def containsValidatedDatatypeMarker : Expr → Bool
+  | e@(.fvar _) => (datatypeMarker? e).map (·.2) |>.getD false
+  | .app f a => containsValidatedDatatypeMarker f || containsValidatedDatatypeMarker a
+  | .forallE _ t b _ | .lam _ t b _ =>
+      containsValidatedDatatypeMarker t || containsValidatedDatatypeMarker b
+  | .letE _ t v b _ =>
+      containsValidatedDatatypeMarker t || containsValidatedDatatypeMarker v ||
+        containsValidatedDatatypeMarker b
+  | .mdata _ b | .proj _ _ b => containsValidatedDatatypeMarker b
+  | _ => false
 
 def pinnedCommMonFunction (name : Name) : Bool :=
   [`Lean.Grind.CommRing.Mon.revlex, `Lean.Grind.CommRing.Mon.div,
@@ -3871,7 +3934,8 @@ def DataEnv.lower (ds : DataEnv) (e : Expr) : Expr :=
     for _ in [:32] do
       let next := term.replace fun node => do
         let .proj n j obj := node | none
-        let some (.fvar ⟨.str (.num .anonymous i) "datatype"⟩) := ds.symbols.find? n | none
+        let some marker := ds.symbols.find? n | none
+        let some (i, _) := datatypeMarker? marker | none
         return mkApp (mkFVar ⟨.str (.num (.num .anonymous i) j) "field"⟩) obj
       if next == term then break
       term := next
@@ -3906,28 +3970,57 @@ private def indexMarker? (env : Environment) (d : InductiveVal) (key : Name) : O
 -- Only first-order, monomorphic datatypes with an inhabited base case.
 -- Never interpolate a user-supplied identifier into the target grammar.
 def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEnv := do
+  guard ((ds.symbols.find? n).isNone)
   let some (.inductInfo d) := env.constants.map₂.find? n | none
   let .sort (.succ _) := d.type | none
   guard (d.numParams == 0 && d.numIndices == 0 && d.all.length == 1 && !d.isUnsafe)
   guard (enumSize? env n).isNone
   let i := ds.count
   let key := Name.num .anonymous i
-  let mut symbols := ds.symbols.insert n (mkFVar ⟨.str key "datatype"⟩)
+  let mut symbols := ds.symbols
   let mut cases := #[]
+  let mut validityCases : Array (String × Array String × Array (Option String)) := #[]
+  let mut needsValidity := false
   let mut base := false
   for k in d.ctors do
     let some (.ctorInfo c) := env.find? k | none
     let mut t := c.type
     let mut recursive := false
     let mut fields := ""
+    let mut fieldVars : Array String := #[]
+    let mut fieldGuards : Array (Option String) := #[]
     for j in [:c.numFields] do
       let .forallE _ a b _ := t | none
       guard (!b.hasLooseBVars && !a.isForall)
+      let fieldVar := s!"field{j}"
       if a.isConstOf n then
         recursive := true
         fields := fields ++ s!" bridge_data{i}"
+        fieldVars := fieldVars.push fieldVar
+        fieldGuards := fieldGuards.push (some s!"bridge_data_valid{i} {fieldVar}")
       else
-        let field ← (ty (ds.lower a)).toOption
+        -- Expand transparent aliases before the final pass that replaces
+        -- already-discovered datatype dependencies with their markers.
+        let fieldType := ds.lower (unfoldAbbrevTypes env (ds.lower a))
+        let field ← (ty fieldType).toOption
+        let fieldGuard? := if let some (fieldIndex, true) := datatypeMarker? fieldType then
+            some s!"bridge_data_valid{fieldIndex} {fieldVar}"
+          else match carrier? fieldType with
+            | some (domain, _) =>
+                if domain == "UNIV" then none else some s!"{fieldVar} \\<in> {domain}"
+            | none => none
+        if containsUnicodeScalarType fieldType || containsValidatedDatatypeMarker fieldType then
+          guard (fieldGuard?.isSome)
+        if let some _ := registeredDatatypeMarker? ds fieldType then
+          if let some (fieldIndex, true) := registeredDatatypeMarker? ds fieldType then
+            fieldGuards := fieldGuards.push (some s!"bridge_data_valid{fieldIndex} {fieldVar}")
+            needsValidity := true
+          else
+            fieldGuards := fieldGuards.push none
+        else
+          fieldGuards := fieldGuards.push fieldGuard?
+          if fieldGuard?.isSome then needsValidity := true
+        fieldVars := fieldVars.push fieldVar
         if d.ctors.length == 1 then
           fields := fields ++ s!" (bridge_field{i}_{j}: \"{field}\")"
         else
@@ -3936,12 +4029,65 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
     guard (t.isConstOf n)
     base := base || !recursive
     cases := cases.push (s!"BridgeC{i}_{c.cidx}" ++ fields)
+    validityCases := validityCases.push (s!"BridgeC{i}_{c.cidx}", fieldVars, fieldGuards)
     symbols := symbols.insert k (mkFVar ⟨.str (.num key c.cidx) "ctor"⟩)
   guard base
+  let markerKind := if needsValidity then "validatedDatatype" else "datatype"
+  symbols := symbols.insert n (mkFVar ⟨.str key markerKind⟩)
   if let some idx := indexMarker? env d key then
     symbols := symbols.insert (mkCtorIdxName n) idx
   let line := s!"datatype bridge_data{i} = " ++ String.intercalate " | " cases.toList
-  return {ds with symbols, declarations := ds.declarations ++ line ++ "\n", count := i+1}
+  let mut declarations := ds.declarations ++ line ++ "\n"
+  if needsValidity then
+    let clauses := validityCases.map fun (ctor, vars, guards) => Id.run do
+      let pattern := if vars.isEmpty then ctor else s!"({ctor} {String.intercalate " " vars.toList})"
+      let active := guards.filterMap id
+      let body := if active.isEmpty then "True" else "(" ++ String.intercalate " \\<and> " active.toList ++ ")"
+      return s!"\"bridge_data_valid{i} {pattern} = {body}\""
+    declarations := declarations ++ s!"fun bridge_data_valid{i} :: \"bridge_data{i} \\<Rightarrow> bool\" where\n" ++
+      String.intercalate " |\n" clauses.toList ++ "\n"
+  let datatypeDeclaration := (declarations.drop ds.declarations.length).toString
+  let next := {ds with symbols, declarations, count := i+1}
+  return {next with datatypeDeclarations := (next.datatypeDeclarations.push datatypeDeclaration)}
+
+def DataEnv.extendAll (ds : DataEnv) (env : Environment) (names : Array Name) : DataEnv := Id.run do
+  let candidates := names.filter fun n =>
+    match env.constants.map₂.find? n with
+    | some (.inductInfo _) => true
+    | _ => false
+  let ordered := candidates.mergeSort Name.lt
+  let mut out := ds
+  for _ in [:ordered.size + 1] do
+    let previousCount := out.count
+    for n in ordered do
+      if let some next := out.extend env n then out := next
+    if out.count == previousCount then break
+  return out
+
+private def hasBridgeDataReference (text : String) (index : Nat) : Bool := Id.run do
+  let marker := s!"bridge_data{index}"
+  for suffix in (text.splitOn marker).drop 1 do
+    if !(suffix.toList.head?.map Char.isDigit).getD false then return true
+  return false
+
+def DataEnv.pruneUnusedDatatypeDeclarations (ds : DataEnv) (output : String) : String := Id.run do
+  let allData := String.join ds.datatypeDeclarations.toList
+  if allData.isEmpty then return output
+  let withoutData := output.replace allData ""
+  let mut keep := Array.replicate ds.datatypeDeclarations.size false
+  for i in [:keep.size] do
+    if hasBridgeDataReference withoutData i then keep := keep.set! i true
+  for _ in [:keep.size] do
+    let previous := keep
+    for i in [:keep.size] do
+      if previous[i]! then
+        for j in [:keep.size] do
+          if hasBridgeDataReference ds.datatypeDeclarations[i]! j then keep := keep.set! j true
+    if keep == previous then break
+  let mut retained := #[]
+  for i in [:keep.size] do
+    if keep[i]! then retained := retained.push ds.datatypeDeclarations[i]!
+  return output.replace allData (String.join retained.toList)
 
 -- Erase a single type parameter only when every constructor field is
 -- either Nat or a direct recursive occurrence at that same parameter.
@@ -4383,6 +4529,11 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
     if next == term then break
     if next.approxDepth > 512 then throw "local definition expansion too deep"
     term := next
+  -- The ordinary expansion loop handles aliases as they become visible. Keep
+  -- one bounded final alias pass for chains longer than the loop budget.
+  let aliasesExpanded := unfoldAbbrevTypes env term
+  if aliasesExpanded != term then
+    if let .ok result := attempt aliasesExpanded then return result
   attempt term
 
 -- Expand local aliases and predicate combinators but keep previously
@@ -6386,11 +6537,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
   let mut stringPosGetDefined := false
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
-  let mut ds : DataEnv := {}
-  for n in names.mergeSort Name.lt do
-    if let some ext := ds.extend env n then
-      IO.println s!"DATA {n} bridge_data{ds.count}"
-      ds := ext
+  let mut ds : DataEnv := DataEnv.extendAll {} env names.toArray
   for n in names.mergeSort Name.lt do
     if let some ext := ds.addTree env n then ds := ext
   if !ds.phantom.isEmpty then
@@ -7822,6 +7969,7 @@ lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
   by blast
 "#
     out := out.replace "lemma l0:" (reflected ++ "lemma l0:")
+  out := ds.pruneUnusedDatatypeDeclarations out
   return out ++ "end\n"
 end Bridge
 
