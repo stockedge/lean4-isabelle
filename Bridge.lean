@@ -4578,10 +4578,13 @@ proof (cases w)
   case 0 then show ?thesis by (simp add: bridge_signed_nat_def)
 next
   case (Suc k)
-  have h: "(2::nat)^k < (2::nat)^(Suc k)" by simp
-  have u: "((2::nat)^(Suc k - 1) mod (2::nat)^(Suc k)) = (2::nat)^k" using h by simp
+  have nat_pow: "nat ((2::int)^k) = (2::nat)^k" by simp
   have m: "(2::nat)^(Suc k) = 2 * (2::nat)^k" by (simp add: power_Suc)
-  show ?thesis using Suc h u m by (simp add: bridge_signed_nat_def)
+  have h: "(2::nat)^k < (2::nat)^(Suc k)" using m by simp
+  have half: "(2::nat)^(Suc k - 1) = (2::nat)^k" by simp
+  have u: "((2::nat)^(Suc k - 1) mod (2::nat)^(Suc k)) = (2::nat)^k"
+    using h half by simp
+  show ?thesis using Suc nat_pow h half u m by (simp add: bridge_signed_nat_def)
 qed
 lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
