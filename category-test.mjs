@@ -98,7 +98,9 @@ const inheritedMalformed = spawnSync('lean', [
 const inheritedMalformedLog = `${inheritedMalformed.stdout ?? ''}${inheritedMalformed.stderr ?? ''}`
 assert.notEqual(inheritedMalformed.status, 0,
   'an inherited Category with a weakened comp_id field must fail closed')
-assert.match(inheritedMalformedLog, /^REJECT .*malformed_inherited_category/m)
+assert.match(inheritedMalformedLog,
+  /^REJECT unsupported malformed_inherited_category unsupported CategoryTheory\.Category source shape/m,
+  'the otherwise identical malformed inherited fixture must be rejected by the verified law-shape gate')
 
 const malformedSource = readFileSync('CategoryMalformedRegression.lean', 'utf8')
 writeFileSync(`${dir}/malformed-manifest.txt`, String(sourceLine(malformedSource, 'malformed_category')))

@@ -1,6 +1,6 @@
 module
 @[expose] public section
-universe u v
+universe v u
 
 class Quiver (obj : Type u) where
   Hom : obj → obj → Sort v
