@@ -1,22 +1,46 @@
 {
   "schema": 1,
-  "report": {
+  "latestReport": {
+    "runId": "52893895387",
+    "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52893895387",
+    "sha256": "fc9513033467f29c43f3353f19ada39ba28b2ed370ab742292f80e5a013e3674",
+    "ordinarySurvey": {
+      "runId": "52871565445",
+      "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52871565445",
+      "translatorCommit": "3d25fbc8f0f7093053cc0de65a498bd22b56c6fa"
+    },
+    "upstreamCommit": "6be762c4573d467cf3159beda61a8e74cc269a36",
+    "totals": {
+      "candidates": 23039,
+      "ordinaryVerified": 11507,
+      "frontendSupplementalVerified": 286,
+      "combinedVerified": 11793,
+      "unverified": 11246
+    },
+    "evidence": {
+      "frontendRecoveryFiles": 177,
+      "verifiedAttemptRecords": 1005,
+      "fullFileCheckedByFrontendRecovery": false
+    },
+    "scope": "Same-commit declaration-level join for translator 3d25fbc. Supplemental frontend evidence does not imply full-file verification and is not combined with survey25."
+  },
+  "historicalReport": {
     "runId": "52883414418",
     "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52883414418",
-    "sha256": "5cf3e13d5d2f55703ee3b4659b4535026063dccaab47e62590d2df4c4da8e2da"
-  },
-  "ordinarySurvey": {
-    "runId": "52849232608",
-    "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52849232608",
-    "translatorCommit": "df7304cc8647b517b83ef0e5d78dda78f436d0b5"
-  },
-  "upstreamCommit": "6be762c4573d467cf3159beda61a8e74cc269a36",
-  "totals": {
-    "candidates": 23039,
-    "ordinaryVerified": 11476,
-    "frontendSupplementalVerified": 286,
-    "combinedVerified": 11762,
-    "unverified": 11277
-  },
-  "scope": "Same-commit declaration-level join. Supplemental recovery evidence does not imply full-file verification and is not combined with later survey runs."
+    "sha256": "5cf3e13d5d2f55703ee3b4659b4535026063dccaab47e62590d2df4c4da8e2da",
+    "ordinarySurvey": {
+      "runId": "52849232608",
+      "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52849232608",
+      "translatorCommit": "df7304cc8647b517b83ef0e5d78dda78f436d0b5"
+    },
+    "upstreamCommit": "6be762c4573d467cf3159beda61a8e74cc269a36",
+    "totals": {
+      "candidates": 23039,
+      "ordinaryVerified": 11476,
+      "frontendSupplementalVerified": 286,
+      "combinedVerified": 11762,
+      "unverified": 11277
+    },
+    "scope": "Historical same-commit declaration-level join. Supplemental frontend evidence does not imply full-file verification and is not combined with later survey runs."
+  }
 }
