@@ -7086,7 +7086,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
           else if hasNatDivCastToIntEquality info.type then
-            "  by (((rule allI | rule impI)+; simp add: bridge_int_nat_div bridge_int_nat_div_sgn zdiv_int; fail) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then

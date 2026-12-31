@@ -21,7 +21,7 @@ for (const name of ['int_div_nat', 'int_div_nat_zero']) {
   const id = row.match(/^(l\d+) /)?.[1]
   const block = theory.split(/(?=^lemma l\d+:)/m).find(text => text.startsWith(`lemma ${id}:`))
   assert.ok(block, `missing generated theorem for ${name}`)
-  assert.match(block, /bridge_int_nat_div bridge_int_nat_div_sgn zdiv_int/)
+  assert.match(block, /simp only: bridge_int_nat_div_sgn; simp; fail/)
   assert.match(block, /; fail\) \| \(/, 'guarded route must retain the standard fallback')
 }
 assert.match(theory, /lemma bridge_int_nat_div:/)
