@@ -63,6 +63,29 @@ jobs:
           mkdir -p build/driver
           lean -o build/driver/Bridge.olean Bridge.lean
           LEAN_PATH=build/driver lean PointwiseLatticeRegression.lean
+      - name: Check generic IntModule lowering and dictionary rejection
+        run: |
+          mkdir -p build/intmodule-lowering
+          printf '5,8,12,16,20,24,28' > build/intmodule-lowering/manifest.txt
+          lean --run Bridge.lean --survey IntModuleLoweringRegression.lean build/intmodule-lowering/Replay.thy build/intmodule-lowering/manifest.txt > build/intmodule-lowering/bridge.log
+          test "$(grep -c '^l[0-9]' build/intmodule-lowering/bridge.log)" -eq 7
+          grep -F 'intmodule_no_nat_sum_cancel' build/intmodule-lowering/bridge.log
+          grep -F 'bridge_intmodule_nsmul' build/intmodule-lowering/Replay.thy
+          grep -F 'bridge_intmodule_zsmul' build/intmodule-lowering/Replay.thy
+          theorem_name="$(awk '$1 == "SOURCE" && $2 == "28" { print $3; count++ } END { if (count != 1) exit 1 }' build/intmodule-lowering/bridge.log)"
+          lemma_id="$(awk -v name="$theorem_name" '$1 ~ /^l[0-9]+$/ && $2 == name { id = $1; sub(/^l/, "", id); print id; count++ } END { if (count != 1) exit 1 }' build/intmodule-lowering/bridge.log)"
+          grep -A1 "^lemma l${lemma_id}:" build/intmodule-lowering/Replay.thy | grep -F 'rule bridge_intmodule_nsmul_sum_cancel'
+          grep -F 'k \<noteq> 0 \<longrightarrow>' build/intmodule-lowering/Replay.thy
+          printf 'session IntModuleLowering = HOL +\n  theories\n    Replay\n' > build/intmodule-lowering/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/intmodule-lowering
+          printf '5' > build/intmodule-lowering/mismatch-manifest.txt
+          if lean --run Bridge.lean --survey IntModuleDictionaryMismatchRegression.lean build/intmodule-lowering/Mismatch.thy build/intmodule-lowering/mismatch-manifest.txt > build/intmodule-lowering/mismatch.log 2>&1; then
+            echo 'second, distinct IntModule dictionary unexpectedly translated' >&2
+            exit 1
+          fi
+          grep -E 'REJECT unsupported .*intmodule_duplicate_dictionary' build/intmodule-lowering/mismatch.log
+          grep -F 'multiple IntModule dictionaries are unsupported' build/intmodule-lowering/mismatch.log
+          grep -F 'uncaught exception: no named theorems' build/intmodule-lowering/mismatch.log
       - name: Audit and replay exact fixtures
         env:
           FOCUSED_FIXTURE_PATHS: ${{ inputs.fixtures }}
