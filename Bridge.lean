@@ -965,6 +965,10 @@ private def categoryTypeSort (e : Expr) : Bool :=
   | .sort _ => true
   | _ => false
 
+private def categoryAutoParamBody (e : Expr) : Expr :=
+  let e := e.consumeMData
+  if e.getAutoParamTactic?.isSome then e.getAppArgs[0]!.consumeMData else e
+
 private def categoryFamilyType (family object : Expr) : Bool := Id.run do
   let some (xDomain, afterX) := categoryOpenPi? family `bridgeCategoryShapeX0 | return false
   let x := categoryFVar `bridgeCategoryShapeX0
@@ -1028,12 +1032,14 @@ private def categoryClassShape? (env : Environment) : CoreM Bool := do
   let some (idCompType, afterIdComp) := categoryOpenPi? afterComp `bridgeCategoryShapeIdCompField | return false
 
   let checkIdentityLaw (lawType : Expr) (right : Bool) : Bool := Id.run do
+    let lawType := categoryAutoParamBody lawType
     let some (xType, afterX) := categoryOpenPi? lawType `bridgeCategoryShapeLawX | return false
     let x := categoryFVar `bridgeCategoryShapeLawX
     let some (yType, afterY) := categoryOpenPi? afterX `bridgeCategoryShapeLawY | return false
     let y := categoryFVar `bridgeCategoryShapeLawY
     let some (fType, result) := categoryOpenPi? afterY `bridgeCategoryShapeLawF | return false
     let f := categoryFVar `bridgeCategoryShapeLawF
+    let result := categoryAutoParamBody result
     if !categorySame xType object || !categorySame yType object || !categorySame fType (mkApp2 hom x y) then
       return false
     if !(result.isAppOfArity ``Eq 3) then return false
@@ -1047,6 +1053,7 @@ private def categoryClassShape? (env : Environment) : CoreM Bool := do
   let some (compIdType, afterCompId) := categoryOpenPi? afterIdComp `bridgeCategoryShapeCompIdField | return false
   if !(checkIdentityLaw compIdType true) then return false
   let some (assocType, afterAssoc) := categoryOpenPi? afterCompId `bridgeCategoryShapeAssocField | return false
+  let assocType := categoryAutoParamBody assocType
   let assoc := categoryFVar `bridgeCategoryShapeAssocField
   let some (wType, afterW) := categoryOpenPi? assocType `bridgeCategoryShapeAssocW | return false
   let w := categoryFVar `bridgeCategoryShapeAssocW
@@ -1062,6 +1069,7 @@ private def categoryClassShape? (env : Environment) : CoreM Bool := do
   let g := categoryFVar `bridgeCategoryShapeAssocG
   let some (hType, assocResult) := categoryOpenPi? afterG `bridgeCategoryShapeAssocH | return false
   let h := categoryFVar `bridgeCategoryShapeAssocH
+  let assocResult := categoryAutoParamBody assocResult
   if !(categorySame wType object && categorySame xType object && categorySame yType object &&
     categorySame zType object && categorySame fType (mkApp2 hom w x) &&
     categorySame gType (mkApp2 hom x y) && categorySame hType (mkApp2 hom y z) &&
@@ -1114,12 +1122,14 @@ private def categoryProjectionTypeShape (env : Environment) : CoreM Bool := do
 
   let checkIdentityLaw (name : Name) (right : Bool) : CoreM Bool := do
     let some (_, _, lawType) := categoryProjectionTail? env name | return false
+    let lawType := categoryAutoParamBody lawType
     let some (xDomain, afterX) := categoryOpenPi? lawType `bridgeCategoryProjectionLawX | return false
     let x := categoryFVar `bridgeCategoryProjectionLawX
     let some (yDomain, afterY) := categoryOpenPi? afterX `bridgeCategoryProjectionLawY | return false
     let y := categoryFVar `bridgeCategoryProjectionLawY
     let some (fDomain, result) := categoryOpenPi? afterY `bridgeCategoryProjectionLawF | return false
     let f := categoryFVar `bridgeCategoryProjectionLawF
+    let result := categoryAutoParamBody result
     if !(categorySame xDomain object && categorySame yDomain object &&
       categoryNamedApp fDomain homName #[object,dictionary,x,y] && result.isAppOfArity ``Eq 3) then return false
     let args := result.getAppArgs
@@ -1137,6 +1147,7 @@ private def categoryProjectionTypeShape (env : Environment) : CoreM Bool := do
   if !(← checkIdentityLaw `CategoryTheory.Category.id_comp false) then return false
   if !(← checkIdentityLaw `CategoryTheory.Category.comp_id true) then return false
   let some (_, _, assocType) := categoryProjectionTail? env `CategoryTheory.Category.assoc | return false
+  let assocType := categoryAutoParamBody assocType
   let some (wDomain, afterW) := categoryOpenPi? assocType `bridgeCategoryProjectionAssocW | return false
   let w := categoryFVar `bridgeCategoryProjectionAssocW
   let some (xDomain, afterX) := categoryOpenPi? afterW `bridgeCategoryProjectionAssocX | return false
@@ -1151,6 +1162,7 @@ private def categoryProjectionTypeShape (env : Environment) : CoreM Bool := do
   let g := categoryFVar `bridgeCategoryProjectionAssocG
   let some (hDomain, result) := categoryOpenPi? afterG `bridgeCategoryProjectionAssocH | return false
   let h := categoryFVar `bridgeCategoryProjectionAssocH
+  let result := categoryAutoParamBody result
   if !(categorySame wDomain object && categorySame xDomain object &&
     categorySame yDomain object && categorySame zDomain object &&
     categoryNamedApp fDomain homName #[object,dictionary,w,x] &&

@@ -36,6 +36,19 @@ assert.match(theory, /bridge_category_id0 x2/)
 assert.match(theory, /by \(rule impI;/,
   'the generated category-law premise must be discharged before source-guided introductions')
 
+const autoParamSource = readFileSync('CategoryAutoParamRegression.lean', 'utf8')
+writeFileSync(`${dir}/autoParam-manifest.txt`, String(sourceLine(autoParamSource, 'category_autoParam_id_left')))
+const autoParamLog = execFileSync('lean', [
+  '--run', 'Bridge.lean', '--survey', 'CategoryAutoParamRegression.lean',
+  `${dir}/AutoParam.thy`, `${dir}/autoParam-manifest.txt`
+], { encoding: 'utf8' })
+assert.match(autoParamLog, /^l0 category_autoParam_id_left /m,
+  'kernel-transparent autoParam law fields must retain the exact identity equation')
+assert.doesNotMatch(autoParamLog, /unsupported CategoryTheory\.Category source shape/)
+const autoParamTheory = readFileSync(`${dir}/AutoParam.thy`, 'utf8')
+assert.match(autoParamTheory, /bridge_category_comp0 x2 x2 x3/)
+assert.match(autoParamTheory, /bridge_category_id0 x2/)
+
 const malformedSource = readFileSync('CategoryMalformedRegression.lean', 'utf8')
 writeFileSync(`${dir}/malformed-manifest.txt`, String(sourceLine(malformedSource, 'malformed_category')))
 const malformed = spawnSync('lean', [
