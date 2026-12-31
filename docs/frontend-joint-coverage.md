@@ -10,13 +10,13 @@ The first strictly validated joint report used ordinary survey run [52849232608]
 
 The ordinary run verified 11,476 declarations. The join adds 286 verified declarations from frontend recovery, for 11,762 verified out of 23,039, with 11,277 unverified. Supplemental evidence applies only to the recovered declarations that passed the checks; it makes no claim that their files were fully checked. These totals come from this same-commit pair only. They do not combine results from survey24 or survey25, which used later translator commits, and they do not change `coverage.json`.
 
-To reproduce the joined report from the two Actions runs, download all ordinary shards, the selected frontend manifest, and every frontend evidence shard. Then run the join with the recorded normal run and source commit:
+To reproduce the joined report from the two Actions runs, start from a repository checkout containing the compatible verifier, such as commit `7bc087d`. Download all ordinary shards, the selected frontend manifest, and every frontend evidence shard into separate directories. Then run the join with the recorded normal run and source commit:
 
 ```sh
 gh run download 52849232608 --repo stockedge/lean4-isabelle --dir build/joint/normal --pattern 'survey-*'
 gh run download 52883414418 --repo stockedge/lean4-isabelle --dir build/joint/frontend --name frontend-active-manifest
-gh run download 52883414418 --repo stockedge/lean4-isabelle --dir build/joint/frontend --pattern 'frontend-evidence-shard-*'
-node frontend-joint-coverage.mjs build/joint/normal build/joint/frontend frontend-evidence-manifest.json build/joint/joined.json \
+gh run download 52883414418 --repo stockedge/lean4-isabelle --dir build/joint/shards --pattern 'frontend-evidence-shard-*'
+node frontend-joint-coverage.mjs build/joint/normal build/joint/shards build/joint/frontend/frontend-active-manifest.json build/joint/joined.json \
   --expect-run-id 52849232608 --expect-source-commit df7304cc8647b517b83ef0e5d78dda78f436d0b5
 sha256sum build/joint/joined.json
 ```
