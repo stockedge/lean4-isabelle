@@ -16,6 +16,11 @@ theorem intmodule_int_one [IntModule α] (x : α) : (1 : Int) • x = x := by
 theorem intmodule_torsion_compatible [IntModule α] (x : α) : - -x = x := by
   grind
 
+-- Keep a proposition-valued binder in a group without a torsion-free premise.
+theorem intmodule_torsion_hypothesis [IntModule α] (x : α)
+    (h : (2 : Nat) • x = 0) : (2 : Nat) • x = 0 := by
+  exact h
+
 theorem intmodule_no_nat_zero_divisors [IntModule α] [NoNatZeroDivisors α] (x y : α)
     (h : (2 : Nat) • x = (2 : Nat) • y) : x = y := by
   grind

@@ -3361,12 +3361,26 @@ partial def steps (e : Expr) : Option (List String) := do
   match e with
   | .mdata _ body => steps body
   | .lam _ t body _ =>
+    let t := t.consumeMData
     if t.isAppOfArity ``Decidable 1 || t.isAppOfArity ``BEq 1 then none
     if t.isAppOfArity ``LE 1 || t.isAppOfArity ``LT 1 then none
+    if t.isAppOfArity `Lean.Grind.IntModule 1 then
+      return ← steps body
+    if t.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2 then
+      return "rule impI" :: (← steps body)
+    if t.isAppOfArity ``Eq 3 then
+      return "rule impI" :: (← steps body)
     if t.isAppOfArity ``Inhabited 1 then
       let (_,g) ← (domainGuard (fun v c => emit v c) t.appArg! "fallback" []).toOption
       return ["rule allI"] ++ (if g.isSome then ["rule impI"] else []) ++ (← steps body)
     if carrierBinder t then
+      if let .lam _ cls inner _ := body then
+        let cls := cls.consumeMData
+        if cls.isAppOfArity `Lean.Grind.IntModule 1 then
+          let carrier := cls.appArg!
+          let marker := mkFVar ⟨`bridgeIntModule⟩
+          let inner := inner.replace fun x => if x == carrier then some marker else none
+          return ← steps inner
       -- Replace the type binder by the same marker shape used by emit.
       -- Only carrier recognition is needed here, never a printed set name.
       return "rule allI" :: (← steps (body.instantiate1 (mkFVar ⟨.num .anonymous 0⟩)))
