@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {delimiter, relative, resolve, sep} from 'node:path'
-import {spawnSync} from 'node:child_process'
+import {execFileSync, spawnSync} from 'node:child_process'
 
 const build = resolve('build/nat-mask-short')
 const driver = resolve('build/driver')
@@ -16,7 +16,14 @@ assert.equal(compile.status, 0, compile.stderr || 'Bridge.lean must compile')
 const launcher = resolve(driver, 'Launch.lean')
 writeFileSync(launcher, 'import Bridge\n')
 const source = resolve('NatMaskFixture.lean')
-const upstream = readFileSync(resolve('../upstream/tests/elab/grind_hom_and_mask.lean'), 'utf8')
+const upstreamRoot = existsSync(resolve('upstream')) ? resolve('upstream') : resolve('../upstream')
+const upstreamRelative = 'tests/elab/grind_hom_and_mask.lean'
+const upstreamPath = resolve(upstreamRoot, upstreamRelative)
+assert.equal(execFileSync('git', ['-C', upstreamRoot, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim(),
+  '6be762c4573d467cf3159beda61a8e74cc269a36', 'upstream checkout must match the pinned Lean revision')
+assert.equal(execFileSync('git', ['-C', upstreamRoot, 'hash-object', upstreamRelative], {encoding: 'utf8'}).trim(),
+  '0454ccc6c293e60f16d903bcb39a6bdcd0a358e9', 'upstream mask fixture source blob changed')
+const upstream = readFileSync(upstreamPath, 'utf8')
 const goals = [
   ['nat_mask_slice', 'x &&& 16 = x / 16 % 2 * 16'],
   ['nat_mask_slice_swapped', '0xe0 &&& x = x / 32 % 8 * 32'],
