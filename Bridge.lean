@@ -7832,11 +7832,13 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     #[idGoal, mkConst ``True.intro]
   let idWrongTypeArgument := mkAppN (mkConst ``id [Level.zero])
     #[mkConst ``Nat, mkConst ``True.intro]
-  let idMutationSafe := (strictIdentityArgument? env idProof idGoal).isSome &&
+  let idPositiveAvailable := (strictIdentityArgument? env idProof idGoal).isSome
+  let idMutationSafe := idPositiveAvailable == strictIdentityBodyCertified env &&
     (strictIdentityArgument? env idWrongUniverse idGoal).isNone &&
     (strictIdentityArgument? env idWrongTypeArgument idGoal).isNone
   let trivialProof := mkConst ``trivial
-  let trivialMutationSafe := strictTrivialApplication? env trivialProof (mkConst ``True) &&
+  let trivialPositiveAvailable := strictTrivialApplication? env trivialProof (mkConst ``True)
+  let trivialMutationSafe := trivialPositiveAvailable == strictTrivialBodyCertified env &&
     !strictTrivialApplication? env (mkConst ``trivial [Level.zero]) (mkConst ``True)
   let reducibleReflRejected ← Meta.withLocalDecl `n (BinderInfo.default) (mkConst ``Nat) fun n => do
     let value := mkApp2 (mkConst ``Nat.add) (mkFVar n.fvarId!) (mkNatLit 0)
