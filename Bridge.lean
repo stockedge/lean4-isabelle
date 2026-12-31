@@ -4795,7 +4795,7 @@ lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
   by (simp add: bridge_signed_nat_def)
 lemma bridge_signed_nat_negative:
-  assumes "x < m" "0 < m"
+  assumes "x < m"
   shows "(2*x <ge> m) = (bridge_signed_nat x m < 0)" for x m :: nat
   using assms by (auto simp: bridge_signed_nat_def; linarith)
 lemma bridge_signed_nat_all_ones:
@@ -7139,7 +7139,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             "  by (((rule allI)+; simp only: bridge_bit_at bridge_bit_mod_pow; fail) | (" ++ standard ++ "))"
           else if info.type.getUsedConstants.contains ``BitVec.msb &&
               info.type.getUsedConstants.contains ``BitVec.toInt then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_negative; simp; fail)) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_negative; assumption; fail)) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
