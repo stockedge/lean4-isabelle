@@ -28,7 +28,9 @@ jobs:
           tar -xzf isabelle.tar.gz
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
       - name: Check strict source proof-term replay
-        run: node strict-proof-terms.mjs
+        run: |
+          node strict-proof-terms.mjs
+          node strict-rejected-only.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -38,3 +40,7 @@ jobs:
             build/strict-proof-terms/ROOT
             build/strict-proof-terms/lines.csv
              build/strict-proof-terms/bridge.log
+            build/strict-proof-rejected-only/Replay.thy
+            build/strict-proof-rejected-only/ROOT
+            build/strict-proof-rejected-only/lines.csv
+            build/strict-proof-rejected-only/bridge.log
