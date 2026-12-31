@@ -68,6 +68,8 @@ jobs:
         run: node nat-zero-reduction.mjs
       - name: Render nat literal mask slices
         run: node nat-mask-short.mjs
+      - name: Verify guarded Nat to Int quotient and remainder rewrites
+        run: node nat-int-mod-short.mjs
       - name: Upload independent statement reproof evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -77,4 +79,5 @@ jobs:
             build/native-bv-statement/
             build/nat-zero-reduction/
             build/nat-mask-short/
+            build/nat-int-mod-short/
           if-no-files-found: warn

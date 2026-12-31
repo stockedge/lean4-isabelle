@@ -4794,6 +4794,23 @@ proof -
 qed
 "#
 
+private def natIntModLaws : String := r#"lemma bridge_int_nat_mod_neg:
+  fixes a m :: nat
+  assumes "a \<le> m"
+  shows "int ((m - a) mod m) = (- int a) mod int m"
+  using assms by (simp add: zmod_int of_nat_diff algebra_simps)
+lemma bridge_int_nat_mod_wrapped_sub:
+  fixes a b m :: nat
+  assumes "b < m"
+  shows "int ((a + m - b) mod m) = (int a - int b) mod int m"
+proof -
+  have b_le: "b \<le> a + m" using assms by arith
+  have cast: "int (a + m - b) = (int a - int b) + int m"
+    using b_le by (simp add: of_nat_diff algebra_simps)
+  show ?thesis by (simp add: zmod_int cast)
+qed
+"#
+
 def focusedArith? (prop : String) : Option String := do
   let parts := prop.splitOn "\\<longrightarrow>"
   let goal := parts.getLast!
@@ -6010,6 +6027,47 @@ partial def containsNatMod (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return containsNatMod b
   | _ => return false
 
+partial def containsNatDiv (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``HDiv.hDiv 6 then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat &&
+        args[2]!.isConstOf ``Nat && args[3]!.isAppOfArity ``instHDiv 2 &&
+        args[3]!.appArg!.isConstOf ``Nat.instDiv then
+      return true
+  match e with
+  | .app f a => return containsNatDiv f || containsNatDiv a
+  | .forallE _ t b _ | .lam _ t b _ => return containsNatDiv t || containsNatDiv b
+  | .letE _ t v b _ => return containsNatDiv t || containsNatDiv v || containsNatDiv b
+  | .mdata _ b | .proj _ _ b => return containsNatDiv b
+  | _ => return false
+
+partial def hasIntOfNatNatDivMod (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Int.ofNat 1 then
+    let source := e.appArg!
+    if containsNatMod source || containsNatDiv source then return true
+  match e with
+  | .app f a => return hasIntOfNatNatDivMod f || hasIntOfNatNatDivMod a
+  | .forallE _ t b _ | .lam _ t b _ => return hasIntOfNatNatDivMod t || hasIntOfNatNatDivMod b
+  | .letE _ t v b _ => return hasIntOfNatNatDivMod t || hasIntOfNatNatDivMod v || hasIntOfNatNatDivMod b
+  | .mdata _ b | .proj _ _ b => return hasIntOfNatNatDivMod b
+  | _ => return false
+
+partial def hasNatModDivCastToInt (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Eq 3 then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Int &&
+        (hasIntOfNatNatDivMod args[1]! || hasIntOfNatNatDivMod args[2]!) then
+      return true
+  match e with
+  | .app f a => return hasNatModDivCastToInt f || hasNatModDivCastToInt a
+  | .forallE _ t b _ | .lam _ t b _ => return hasNatModDivCastToInt t || hasNatModDivCastToInt b
+  | .letE _ t v b _ => return hasNatModDivCastToInt t || hasNatModDivCastToInt v || hasNatModDivCastToInt b
+  | .mdata _ b | .proj _ _ b => return hasNatModDivCastToInt b
+  | _ => return false
+
 partial def hasNatAndNumeralMask (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``HAnd.hAnd 6 then
@@ -6752,6 +6810,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
+          else if hasNatModDivCastToInt info.type then
+            "  by (((rule allI | rule impI)+)?; simp add: zmod_int zdiv_int of_nat_diff bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
@@ -6988,6 +7048,8 @@ lemma bridge_lexD:
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
   if out.contains "bridge_nat_mod_add_cancel" then
     out := out.replace "lemma l0:" (natModAddLaws ++ "lemma l0:")
+  if out.contains "bridge_int_nat_mod_wrapped_sub" then
+    out := out.replace "lemma l0:" (natIntModLaws ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
     -- domain-based solver this also works in rings with zero divisors.
