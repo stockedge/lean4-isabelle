@@ -6756,21 +6756,21 @@ def hasBitVecToIntModAddition (e : Expr) (prop : String) : Bool :=
   containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
     prop.contains " mod " && prop.contains " + " && prop.contains ") = (" && prop.contains "int "
 
-def hasBitVecToIntComplement (e : Expr) (prop : String) : Bool :=
-  containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
-    prop.contains " - 1 -" && prop.contains " mod "
+def hasBitVecToIntComplement (prop : String) : Bool :=
+  prop.contains " - 1 -" && prop.contains "mod (int (" &&
+    prop.contains "if 2 * u < m then int u else int u - int m"
 
-def hasBitVecToIntPow (e : Expr) : Bool :=
-  let constants := e.getUsedConstants
-  constants.contains ``BitVec.toInt && constants.contains ``BitVec.pow
+def hasBitVecToIntPow (prop : String) : Bool :=
+  prop.contains "x0 ^ x1" && prop.contains " mod " &&
+    prop.contains "if 2 * u < m then int u else int u - int m"
 
-def hasBitVecToIntShiftLeft (e : Expr) : Bool :=
-  let constants := e.getUsedConstants
-  constants.contains ``BitVec.toInt && constants.contains ``BitVec.shiftLeft
+def hasBitVecToIntShiftLeft (prop : String) : Bool :=
+  prop.contains " * (2 ^ " && prop.contains " mod " &&
+    prop.contains "if 2 * u < m then int u else int u - int m"
 
-def hasBitVecToIntShiftRight (e : Expr) : Bool :=
-  let constants := e.getUsedConstants
-  constants.contains ``BitVec.toInt && constants.contains ``BitVec.sshiftRight
+def hasBitVecToIntShiftRight (prop : String) : Bool :=
+  prop.contains "nat (" && prop.contains " div (2 ^" &&
+    prop.contains "if 2 * u < m then int u else int u - int m"
 
 def hasBitVecToIntOfNatMod (e : Expr) : Bool :=
   let constants := e.getUsedConstants
@@ -7194,19 +7194,20 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         let proofSuffix := if translatedWithUnitCase then "  apply (simp)\n" else ""
         proofPrefix ++ String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ proofSuffix ++ "  done"
       | none =>
+        let signedFallback := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger | (subst of_nat_le_iff[symmetric, where 'a=int], simp))?"
         if let some script := relProof then script
-        else if hasBitVecToIntComplement info.type prop then
-          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; (simp add: bridge_signed_nat_complement_pow bridge_signed_nat_add; presburger)))"
-        else if hasBitVecToIntPow info.type then
-          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_pow; assumption))"
-        else if hasBitVecToIntShiftLeft info.type then
-          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_mul; assumption; simp add: bridge_signed_nat_mul))"
-        else if hasBitVecToIntShiftRight info.type then
-          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_div_pow; assumption))"
+        else if hasBitVecToIntComplement prop then
+          "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; (simp add: bridge_signed_nat_complement_pow bridge_signed_nat_add; presburger))) | (" ++ signedFallback ++ "))"
+        else if hasBitVecToIntPow prop then
+          "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_pow; assumption)) | (" ++ signedFallback ++ "))"
+        else if hasBitVecToIntShiftLeft prop then
+          "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_mul; assumption; simp add: bridge_signed_nat_mul)) | (" ++ signedFallback ++ "))"
+        else if hasBitVecToIntShiftRight prop then
+          "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_div_pow; assumption)) | (" ++ signedFallback ++ "))"
         else if hasBitVecToIntModAddition info.type prop then
-          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_add; assumption))"
+          "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_add; assumption)) | (" ++ signedFallback ++ "))"
         else if hasBitVecToIntOfNatMod info.type then
-          "  by (((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp add: zmod_int))"
+          "  by ((((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp add: zmod_int)) | (" ++ signedFallback ++ "))"
         else if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
           "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
         else if prop.contains "(map the (filter " && prop.contains "(concat (map " &&
@@ -7415,16 +7416,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if info.type.getUsedConstants.contains ``BitVec.msb &&
               info.type.getUsedConstants.contains ``BitVec.toInt then
             "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_negative; assumption; fail)) | (" ++ standard ++ "))"
-          else if hasBitVecToIntComplement info.type prop then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; (simp add: bridge_signed_nat_complement_pow bridge_signed_nat_add; presburger; fail))) | (" ++ standard ++ "))"
-          else if hasBitVecToIntPow info.type then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_pow; assumption; fail)) | (" ++ standard ++ "))"
-          else if hasBitVecToIntShiftLeft info.type then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_mul; assumption; simp; fail)) | (" ++ standard ++ "))"
-          else if hasBitVecToIntShiftRight info.type then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_div_pow; assumption; fail)) | (" ++ standard ++ "))"
-          else if hasBitVecToIntModAddition info.type prop then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_add; assumption; fail)) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
@@ -7441,8 +7432,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
-          else if hasBitVecToIntOfNatMod info.type then
-            "  by ((((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp add: zmod_int; fail)) | (" ++ standard ++ "))"
           else if hasNatDivCastToIntEquality info.type then
             "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
           else if hasNatModCastToIntEquality info.type ||
