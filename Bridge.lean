@@ -293,18 +293,61 @@ namespace Bridge
 -- Apply only the pinned WP/monad apply equations to expose predicate-transformer
 -- semantics. In particular, do not use the ambient simp set: source declarations
 -- may add rules that change the proposition being translated.
+partial def exposeStateTRunComputations (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 then return e
+  let fuel := fuel - 1
+  match e with
+  | .app .. =>
+      let fn ← exposeStateTRunComputations fuel e.getAppFn
+      let mut args := e.getAppArgs
+      for i in [:args.size] do
+        args := args.set! i (← exposeStateTRunComputations fuel args[i]!)
+      return mkAppN fn args
+  | .lam .. => Meta.lambdaTelescope e fun xs body => do
+      Meta.mkLambdaFVars xs (← exposeStateTRunComputations fuel body)
+  | .forallE .. => Meta.forallTelescope e fun xs body => do
+      Meta.mkForallFVars xs (← exposeStateTRunComputations fuel body)
+  | .mdata md body => return .mdata md (← exposeStateTRunComputations fuel body)
+  | .proj n i body => do
+      let mut body ← exposeStateTRunComputations fuel body
+      if n == ``StateT && i == 0 then
+        let bodyType ← Meta.whnf (← Meta.inferType body)
+        if bodyType.isAppOf ``StateT then
+          body ← Meta.whnf body
+      return .proj n i body
+  | _ => return e
+
 def reducePredTransWithProof (e : Expr) : MetaM (Expr × Expr) := do
   let mut theorems : Meta.SimpTheoremsArray := #[{}]
   for name in [``Std.WP.WP.trans_apply_eq, ``Std.WP.Id.wp_apply_eq,
-      ``Std.WP.StateT.wp_apply_eq, ``StateT.run_pure, ``Id.run_pure] do
+      ``Std.WP.StateT.wp_apply_eq, ``StateT.run_pure, ``StateT.run_bind,
+      ``StateT.run_get, ``StateT.run_set, ``Id.run_pure, ``Id.run_bind] do
     let proof ← Meta.mkConstWithFreshMVarLevels name
     theorems ← theorems.addTheorem (.decl name) proof
   let ctx ← Meta.Simp.mkContext (simpTheorems := theorems)
-  let (result, _) ← Meta.simp e ctx
-  let proof ← match result.proof? with
+  let prepared ← exposeStateTRunComputations 512 e
+  unless (← Meta.isDefEq e prepared) do
+    throwError "StateT run exposure changed the WP expression"
+  let (first, _) ← Meta.simp prepared ctx
+  let exposed ← exposeStateTRunComputations 512 first.expr
+  unless (← Meta.isDefEq first.expr exposed) do
+    throwError "StateT run exposure changed the rewritten WP expression"
+  let (second, _) ← Meta.simp exposed ctx
+  let firstProof ← match first.proof? with
     | some proof => pure proof
-    | none => Meta.mkEqRefl e
-  return (result.expr, proof)
+    | none => Meta.mkEqRefl prepared
+  let initialBridge ← Meta.mkEqRefl e
+  let preparedToFirst ← Meta.mkAppM ``Eq.trans #[initialBridge, firstProof]
+  let exposureBridge ← Meta.mkEqRefl first.expr
+  let preparedToExposed ← Meta.mkAppM ``Eq.trans #[preparedToFirst, exposureBridge]
+  let secondProof ← match second.proof? with
+    | some proof => pure proof
+    | none => Meta.mkEqRefl exposed
+  let proof ← Meta.mkAppM ``Eq.trans #[preparedToExposed, secondProof]
+  let expected ← Meta.mkAppM ``Eq #[e, second.expr]
+  unless (← Meta.isDefEq (← Meta.inferType proof) expected) do
+    throwError "StateT WP reduction evidence does not match its result"
+  return (second.expr, ← instantiateMVars proof)
 
 def reducePredTrans (e : Expr) : MetaM Expr := do
   return (← reducePredTransWithProof e).1
@@ -323,17 +366,21 @@ def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
     let args := body.getAppArgs
     let sourceDecl ← getConstInfo ``Std.WP.Triple
     let theoremDecl ← getConstInfo ``Std.WP.Triple.iff
-    let sourceNames ← Meta.forallTelescopeReducing sourceDecl.type fun sourceParams _ => do
-      sourceParams.mapM fun param => return (← param.fvarId!.getDecl).userName
-    let theoremNames ← Meta.forallTelescopeReducing theoremDecl.type fun theoremParams _ => do
-      theoremParams.mapM fun param => return (← param.fvarId!.getDecl).userName
-    unless sourceNames.size == args.size do
-      throwError "could not align Triple application arguments"
-    let mut theoremArgs := #[]
-    for theoremName in theoremNames do
-      let sourceIndex? := (List.range sourceNames.size).find? fun i => sourceNames[i]! == theoremName
-      theoremArgs := theoremArgs.push (sourceIndex?.map fun i => args[i]!)
-    let iffProof ← Meta.mkAppOptM ``Std.WP.Triple.iff theoremArgs
+    let sourceArgCount ← Meta.forallTelescopeReducing sourceDecl.type fun sourceParams _ =>
+      pure sourceParams.size
+    let theoremArgCount ← Meta.forallTelescopeReducing theoremDecl.type fun theoremParams _ =>
+      pure theoremParams.size
+    unless args.size == 11 && sourceArgCount == args.size && theoremArgCount == args.size do
+      throwError "pinned Triple and Triple.iff parameter layouts changed"
+    let theoremLevels := body.getAppFn.constLevels!
+    unless theoremLevels.length == theoremDecl.levelParams.length do
+      throwError "Triple.iff universe levels do not match its declaration"
+    -- `Triple` stores `x` before its WP instance, while `Triple.iff` takes
+    -- the WP instance before `x`. Keep every source argument, especially the
+    -- explicit Prog and WP instance, and only reorder those two positions.
+    let theoremArgs := #[args[0]!, args[1]!, args[2]!, args[3]!, args[4]!,
+      args[5]!, args[7]!, args[6]!, args[8]!, args[9]!, args[10]!]
+    let iffProof := mkAppN (mkConst ``Std.WP.Triple.iff theoremLevels) theoremArgs
     let iffType ← Meta.inferType iffProof
     let iffArgs := iffType.getAppArgs
     unless iffType.isAppOf ``Iff && iffArgs.size == 2 do
@@ -354,7 +401,10 @@ def lowerTripleType? (e : Expr) : MetaM (Option (Expr × Expr)) := do
       Meta.mkLambdaFVars #[lowered] sourceLambda
     let evidence ← Meta.mkAppM ``Iff.intro #[forward, backward]
     let expected ← Meta.mkAppM ``Iff #[e, result]
-    unless (← Meta.isDefEq (← Meta.inferType evidence) expected) do
+    let checkedEvidenceType ← match Kernel.check (← getEnv) {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "constructed Triple equivalence evidence failed kernel checking"
+    unless (← Meta.isDefEq checkedEvidenceType expected) do
       throwError "constructed Triple equivalence evidence has the wrong type"
     return some (← instantiateMVars result, ← instantiateMVars evidence)
 
@@ -394,6 +444,45 @@ partial def reducePredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
   | .mdata md b => return .mdata md (← reducePredTransWhnf fuel b)
   | .proj n i b => return .proj n i (← reducePredTransWhnf fuel b)
   | _ => return e
+
+private def isTaggedWpArithmeticBoundary (e : Expr) : Bool :=
+  let fn := e.getAppFn
+  [``LT.lt, ``LE.le, ``GT.gt, ``GE.ge, ``Nat.ble, ``Nat.blt].any
+    (fun n => fn.isConstOf n)
+
+-- A definally equal, explicitly named program type can carry WP parameters
+-- that cannot be inferred from the program's reduced type. Normalize only
+-- these additional candidates, and only keep them after the caller verifies
+-- the source-to-candidate Iff mapping with kernel-checked evidence.
+partial def reduceTaggedPredTransWhnf (fuel : Nat) (e : Expr) : MetaM Expr := do
+  if fuel == 0 || isCompleteLatticeOperator e || isTaggedWpArithmeticBoundary e then return e
+  let e ← Meta.whnf e
+  if isCompleteLatticeOperator e || isTaggedWpArithmeticBoundary e then return e
+  let fuel := fuel - 1
+  match e with
+  | .app .. =>
+    let f ← reduceTaggedPredTransWhnf fuel e.getAppFn
+    let mut args := e.getAppArgs
+    for i in [:args.size] do
+      let arg := args[i]!
+      unless (← Meta.isProof arg) do
+        args := args.set! i (← reduceTaggedPredTransWhnf fuel arg)
+    return mkAppN f args
+  | .lam .. => return e
+  | .forallE .. => Meta.forallTelescope e fun xs body => do
+    Meta.mkForallFVars xs (← reduceTaggedPredTransWhnf fuel body)
+  | .mdata md b => return .mdata md (← reduceTaggedPredTransWhnf fuel b)
+  | .proj n i b => return .proj n i (← reduceTaggedPredTransWhnf fuel b)
+  | _ => return e
+
+def tripleUsesDefeqProgramAlias? (e : Expr) : MetaM Bool :=
+  Meta.forallTelescopeReducing e fun _ body => do
+    unless body.isAppOfArity ``Std.WP.Triple 11 do return false
+    let args := body.getAppArgs
+    let prog := args[2]!
+    let programType ← Meta.inferType args[6]!
+    if prog == programType then return false
+    Meta.isDefEq prog programType
 
 -- Remove source-provided markers before the emitter can interpret them. Most
 -- expressions have no such marker, so keep the common path allocation-free.
@@ -6195,6 +6284,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           | .ok evidenceType => pure ((Kernel.isDefEq env {} evidenceType expected).toOption == some true)
           | .error _ => pure false
       | none => pure false
+    let taggedProgramAlias ← if tripleMappingVerified then
+        try
+          match ← attemptMetaBounded 3000 (tripleUsesDefeqProgramAlias? info.type) with
+          | some result => pure result
+          | none => pure false
+        catch _ => pure false
+      else pure false
     let rawBaseType := if tripleMappingVerified then
         match tripleLowering? with
         | some (lowered, _) => lowered
@@ -6237,16 +6333,22 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       if let some (some (candidate, eqProof)) := pinned? then
         reducedCandidates := reducedCandidates.push candidate
         candidateEqProofs := candidateEqProofs.push (candidate, eqProof)
-        let whnf? ← try
+        let whnf? ← if taggedProgramAlias && hasPredicateTransformer candidate then try
             attemptMetaBounded 20000 do
-              let reduced ← reducePredTransWhnf 512 candidate
+              let reduced ← reduceTaggedPredTransWhnf 512 candidate
               let cleaned := stripLogicalImplicationMarkers reduced
               let expanded ← markLogicalImplicationsCore 512 cleaned
-              if tripleMappingVerified ||
-                  (Kernel.isDefEq env {} baseType expanded).toOption == some true then
-                pure (some (expanded, eqProof))
-              else pure none
+              let mappingVerified ← if (Kernel.isDefEq env {} candidate expanded).toOption != some true then
+                  pure false
+                else if tripleMappingVerified then
+                  match tripleLowering? with
+                  | some (lowered, tripleIff) => do
+                      verifyTripleCandidateIff env info.type lowered expanded tripleIff eqProof
+                  | none => pure false
+                else pure ((Kernel.isDefEq env {} baseType expanded).toOption == some true)
+              if mappingVerified then pure (some (expanded, eqProof)) else pure none
           catch _ => pure none
+          else pure none
         if let some (some (expanded, expandedProof)) := whnf? then
           if expanded != candidate then
             reducedCandidates := reducedCandidates.push expanded

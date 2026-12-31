@@ -249,6 +249,67 @@ theorem statePureTripleRegression :
   simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq]
   exact PartialOrder.rel_refl
 
+theorem stateGetTripleRegression :
+    Std.WP.Triple (get : StateM Nat Nat) (fun _ => True) (fun n s => n = s) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    StateT.run_get, Id.run_pure]
+  exact PartialOrder.rel_refl
+
+theorem stateSetTripleRegression :
+    Std.WP.Triple (set 42 : StateM Nat PUnit) (fun _ => True) (fun _ s => s = 42) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    StateT.run_set, Id.run_pure]
+  exact PartialOrder.rel_refl
+
+def stateSetAlias : StateM Nat PUnit := set 42
+
+theorem stateSetAliasTripleRegression :
+    Std.WP.Triple stateSetAlias (fun _ => True) (fun _ s => s = 42) () := by
+  constructor
+  intro s
+  simp only [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    stateSetAlias, StateT.run_set, Id.run_pure]
+  exact PartialOrder.rel_refl
+
+def stateBranchProgram (b : Bool) : StateM Nat PUnit := do
+  if b then set 1 else set 2
+
+theorem stateBranchTripleRegression (b : Bool) :
+    Std.WP.Triple (stateBranchProgram b) (fun _ => True) (fun _ _ => True) () := by
+  constructor
+  intro s
+  simp [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    stateBranchProgram, StateT.run_set, StateT.run_pure, Id.run_pure]
+
+def stateMatchProgram (x : Option Nat) : StateM Nat PUnit := do
+  match x with
+  | some n => set n
+  | none => set 0
+
+theorem stateMatchTripleRegression (x : Option Nat) :
+    Std.WP.Triple (stateMatchProgram x) (fun _ => True) (fun _ _ => True) () := by
+  constructor
+  intro s
+  simp [Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    stateMatchProgram, StateT.run_set, StateT.run_pure, Id.run_pure]
+
+def stateBindProgram : StateM Nat Nat := do
+  let previous ← get
+  set (previous + 1)
+  pure previous
+
+theorem stateBindTripleRegression :
+    Std.WP.Triple stateBindProgram (fun _ => True) (fun n s => s = n + 1) () := by
+  constructor
+  intro s
+  simp only [stateBindProgram, Std.WP.StateT.wp_apply_eq, Std.WP.Id.wp_apply_eq,
+    StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, Id.run_pure, Id.run_bind]
+  exact PartialOrder.rel_refl
+
 open Lean Elab Command Meta in
 elab "#assert_triple_iff_mapping " target:ident : command => do
   let constant ← getConstInfo target.getId
@@ -272,6 +333,12 @@ elab "#assert_triple_iff_mapping " target:ident : command => do
 #assert_triple_iff_mapping idTripleIffRegression
 #assert_triple_iff_mapping stateTripleIffRegression
 #assert_triple_iff_mapping statePureTripleRegression
+#assert_triple_iff_mapping stateGetTripleRegression
+#assert_triple_iff_mapping stateSetTripleRegression
+#assert_triple_iff_mapping stateSetAliasTripleRegression
+#assert_triple_iff_mapping stateBranchTripleRegression
+#assert_triple_iff_mapping stateMatchTripleRegression
+#assert_triple_iff_mapping stateBindTripleRegression
 
 open Lean Elab Command Meta in
 elab "#assert_unverified_triple_retry_blocked" : command => do
@@ -293,19 +360,30 @@ elab "#assert_state_m_wp_reduction " target:ident : command => do
   let constant ← getConstInfo target.getId
   let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
     | throwError "StateM Triple did not produce a checked WP mapping"
-  let (recognized, reduced, equivalent, noWpHead) ← liftTermElabM do
+  let (recognized, reduced, equivalent, proofChecked, noWpHead) ← liftTermElabM do
     let pointwise ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
     let recognized := Bridge.hasPredicateTransformer pointwise
-    let reduced ← Bridge.reducePredTrans pointwise
+    let (reduced, reductionProof) ← Bridge.reducePredTransWithProof pointwise
     let sourceEquivalent ← isDefEq lowered pointwise
     let reducedEquivalent ← isDefEq pointwise reduced
+    let proofType ← match Kernel.check (← getEnv) {} reductionProof with
+      | .ok type => pure type
+      | .error _ => throwError "StateM WP reduction evidence failed kernel checking"
+    let expected ← mkAppM ``Eq #[pointwise, reduced]
+    let proofChecked ← isDefEq proofType expected
     let noWpHead := (reduced.find? fun node =>
       node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
-    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, noWpHead)
-  unless recognized && equivalent && noWpHead do
+    pure (recognized, reduced, sourceEquivalent && reducedEquivalent, proofChecked, noWpHead)
+  unless recognized && equivalent && proofChecked && noWpHead do
     throwError "StateM WP reduction did not preserve and expose the pinned semantics: {reduced}"
 
 #assert_state_m_wp_reduction stateTripleIffRegression
+#assert_state_m_wp_reduction stateGetTripleRegression
+#assert_state_m_wp_reduction stateSetTripleRegression
+#assert_state_m_wp_reduction stateSetAliasTripleRegression
+#assert_state_m_wp_reduction stateBranchTripleRegression
+#assert_state_m_wp_reduction stateMatchTripleRegression
+#assert_state_m_wp_reduction stateBindTripleRegression
 
 def regressionStrictNatComparison (n : Nat) : Prop := n > 0
 
@@ -324,7 +402,7 @@ elab "#assert_bounded_whnf_preserves_nat_comparison" : command => do
 #assert_bounded_whnf_preserves_nat_comparison
 
 open Lean Elab Command Meta in
-elab "#assert_state_m_pure_reduced " target:ident : command => do
+elab "#assert_state_m_run_reduced " target:ident : command => do
   let constant ← getConstInfo target.getId
   let some (lowered, _) ← liftTermElabM do Bridge.lowerTripleType? constant.type
     | throwError "StateM pure Triple did not produce a checked WP mapping"
@@ -335,13 +413,145 @@ elab "#assert_state_m_pure_reduced " target:ident : command => do
     let equivalent ← isDefEq lowered reduced
     let noWpHead := (reduced.find? fun node =>
       node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
-    let noStateRun := (reduced.find? fun node =>
-      node.isApp && node.getAppFn.isConstOf ``StateT.run).isNone
+    let noStateRun := (reduced.find? fun
+      | .proj n i _ => n == ``StateT && i == 0
+      | _ => false).isNone
     pure (reduced, equivalent, noWpHead, noStateRun)
   unless equivalent && noWpHead && noStateRun do
-    throwError "StateM pure WP did not expose its pinned run equation: {reduced}"
+    throwError "StateM WP did not expose its pinned run equations: {reduced}"
 
-#assert_state_m_pure_reduced statePureTripleRegression
+#assert_state_m_run_reduced statePureTripleRegression
+#assert_state_m_run_reduced stateGetTripleRegression
+#assert_state_m_run_reduced stateSetTripleRegression
+#assert_state_m_run_reduced stateSetAliasTripleRegression
+#assert_state_m_run_reduced stateBranchTripleRegression
+#assert_state_m_run_reduced stateMatchTripleRegression
+#assert_state_m_run_reduced stateBindTripleRegression
+
+inductive defeqAbuseExp where
+  | lit (k : Nat)
+  | add (a b : defeqAbuseExp)
+
+def defeqAbuseEval : defeqAbuseExp → Nat
+  | .lit k => k
+  | .add a b => defeqAbuseEval a + defeqAbuseEval b
+
+def defeqAbuseTagged (_n : Nat) (α : Type) := α
+
+instance {n : Nat} : Std.WP.WP (defeqAbuseTagged n defeqAbuseExp) Nat
+    (Fin (n + 1) → Prop) EStack⟨⟩ where
+  trans e := PredTrans.mk (fun Q _ i => Q (defeqAbuseEval e) i)
+    fun hQ _ i h => hQ _ i h
+
+theorem defeqAbuseTripleRegression :
+    Std.WP.Triple (Prog := defeqAbuseTagged 3 defeqAbuseExp)
+      (defeqAbuseExp.add (.lit 1) (.lit 2)) (fun _ => True)
+      (fun r _ => r = 3) (⊥ : EStack⟨⟩) := by
+  apply Std.WP.Triple.iff.mpr
+  intro i _
+  rfl
+
+theorem defeqAbuseForallTriple (n : Nat) :
+    Std.WP.Triple (Prog := defeqAbuseTagged n defeqAbuseExp)
+      (defeqAbuseExp.add (.lit 1) (.lit 2)) (fun _ => True)
+      (fun r _ => r = 3) (⊥ : EStack⟨⟩) := by
+  apply Std.WP.Triple.iff.mpr
+  intro i _
+  rfl
+
+theorem defeqAbuseExpected : ∀ i : Fin 4, True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+theorem defeqAbuseWrongIndex : ∀ i : Fin 5, True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+theorem defeqAbuseForallExpected (n : Nat) :
+    ∀ i : Fin (n + 1), True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+theorem defeqAbuseForallWrongIndex (n : Nat) :
+    ∀ i : Fin (n + 2), True → (3 : Nat) = 3 := by
+  intro _ _
+  rfl
+
+open Lean Elab Command Meta in
+elab "#assert_triple_keeps_program_index" : command => do
+  let source ← getConstInfo `defeqAbuseTripleRegression
+  let expected ← getConstInfo `defeqAbuseExpected
+  let wrong ← getConstInfo `defeqAbuseWrongIndex
+  let forallSource ← getConstInfo `defeqAbuseForallTriple
+  let forallExpected ← getConstInfo `defeqAbuseForallExpected
+  let forallWrong ← getConstInfo `defeqAbuseForallWrongIndex
+  let (mappingChecked, reducedMatchesIndex, wrongIndexRejected) ← liftTermElabM do
+    let some (lowered, evidence) ← Bridge.lowerTripleType? source.type
+      | throwError "tagged WP Triple did not produce its exact mapping"
+    let env ← getEnv
+    let evidenceType ← match Kernel.check env {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "tagged WP Triple mapping failed kernel checking"
+    let expectedIff ← mkAppM ``Iff #[source.type, lowered]
+    let mappingChecked ← isDefEq evidenceType expectedIff
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
+    let (reduced, reductionProof) ← Bridge.reducePredTransWithProof normalized
+    let reductionType ← match Kernel.check env {} reductionProof with
+      | .ok type => pure type
+      | .error _ => throwError "tagged WP reduction failed kernel checking"
+    let expectedEq ← mkAppM ``Eq #[normalized, reduced]
+    unless (← isDefEq reductionType expectedEq) do
+      throwError "tagged WP reduction proof has the wrong endpoints"
+    let expanded ← Bridge.reduceTaggedPredTransWhnf 512 reduced
+    let reducedMatchesIndex ← isDefEq expanded expected.type
+    let wrongIndexMatches ← isDefEq expanded wrong.type
+    let noWpHead := (expanded.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
+    let wrongIndexRejected := !wrongIndexMatches
+    pure (mappingChecked, reducedMatchesIndex && noWpHead, wrongIndexRejected)
+  unless mappingChecked && reducedMatchesIndex && wrongIndexRejected do
+    throwError "tagged WP lowering changed or inferred the Fin index"
+  let (forallMappingChecked, forallReducedMatchesIndex, forallWrongIndexRejected) ← liftTermElabM do
+    let some (lowered, evidence) ← Bridge.lowerTripleType? forallSource.type
+      | throwError "forall-wrapped tagged WP Triple did not produce its exact mapping"
+    let env ← getEnv
+    let evidenceType ← match Kernel.check env {} evidence with
+      | .ok type => pure type
+      | .error _ => throwError "forall-wrapped tagged mapping failed kernel checking"
+    let expectedIff ← mkAppM ``Iff #[forallSource.type, lowered]
+    let forallMappingChecked ← isDefEq evidenceType expectedIff
+    let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations lowered
+    let (reduced, reductionProof) ← Bridge.reducePredTransWithProof normalized
+    let reductionType ← match Kernel.check env {} reductionProof with
+      | .ok type => pure type
+      | .error _ => throwError "forall-wrapped tagged reduction failed kernel checking"
+    let expectedEq ← mkAppM ``Eq #[normalized, reduced]
+    unless (← isDefEq reductionType expectedEq) do
+      throwError "forall-wrapped tagged reduction proof has the wrong endpoints"
+    let expanded ← Bridge.reduceTaggedPredTransWhnf 512 reduced
+    let forallReducedMatchesIndex ← isDefEq expanded forallExpected.type
+    let forallWrongIndexMatches ← isDefEq expanded forallWrong.type
+    let noWpHead := (expanded.find? fun node =>
+      node.isApp && node.getAppFn.isConstOf ``Std.WP.WP.wp).isNone
+    let forallWrongIndexRejected := !forallWrongIndexMatches
+    pure (forallMappingChecked, forallReducedMatchesIndex && noWpHead, forallWrongIndexRejected)
+  unless forallMappingChecked && forallReducedMatchesIndex && forallWrongIndexRejected do
+    throwError "forall-wrapped tagged WP lowering changed or inferred the Fin index"
+
+#assert_triple_keeps_program_index
+#assert_triple_iff_mapping defeqAbuseForallTriple
+
+open Lean Elab Command Meta in
+elab "#assert_tagged_program_alias_scope" : command => do
+  let tagged ← getConstInfo `defeqAbuseTripleRegression
+  let ordinary ← getConstInfo `idTripleIffRegression
+  let (taggedAlias, ordinaryAlias) ← liftTermElabM do
+    pure (← Bridge.tripleUsesDefeqProgramAlias? tagged.type,
+      ← Bridge.tripleUsesDefeqProgramAlias? ordinary.type)
+  unless taggedAlias && !ordinaryAlias do
+    throwError "Tagged WP reduction scope included an ordinary Id Triple"
+
+#assert_tagged_program_alias_scope
 
 def RegressionOpaqueHeapProp : Type := Nat → Prop
 
