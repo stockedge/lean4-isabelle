@@ -90,6 +90,7 @@ jobs:
         env:
           FOCUSED_FIXTURE_PATHS: ${{ inputs.fixtures }}
           FOCUSED_TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
+          OFFICIAL_ELAB_PARITY: '1'
         run: node focused.mjs
       - uses: actions/upload-artifact@v4
         if: always()

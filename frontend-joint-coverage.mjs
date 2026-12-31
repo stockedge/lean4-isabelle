@@ -2,7 +2,7 @@
 // Join the ordinary 20-shard survey with validated recovery evidence for files
 // whose ordinary run actually failed in the frontend and mapped no sources.
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -13,6 +13,23 @@ import { PINNED_COMMIT } from './parser-inventory.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const here = fileURLToPath(new URL('.', import.meta.url))
+
+export const APPROVED_FRONTEND_RECOVERY_RUNS = new Map([
+  ['52849232608', 'df7304cc8647b517b83ef0e5d78dda78f436d0b5'],
+  ['52871565445', '3d25fbc8f0f7093053cc0de65a498bd22b56c6fa'],
+])
+
+export function validateApprovedSurveyRun(run, expectedRunId, workflowCommit = null) {
+  const runId = String(expectedRunId)
+  const historicalCommit = APPROVED_FRONTEND_RECOVERY_RUNS.get(runId)
+  if (!run || String(run.id) !== runId || run.path !== '.github/workflows/survey.yml' ||
+      run.status !== 'completed' || !/^[0-9a-f]{40}$/.test(run.head_sha || ''))
+    throw Error(`normal survey run ${runId} does not match its pinned workflow and source commit`)
+  const sameCommit = /^[0-9a-f]{40}$/.test(workflowCommit || '') && run.head_sha === workflowCommit
+  if (!sameCommit && run.head_sha !== historicalCommit)
+    throw Error(`normal survey run ${runId} is neither same-commit nor an approved historical pair`)
+  return { runId, sourceCommit: run.head_sha, translatorCommit: run.head_sha }
+}
 
 function requiredSha(value, label) {
   if (!/^[0-9a-f]{64}$/.test(value || '')) throw Error(`invalid ${label} SHA-256`)
@@ -193,10 +210,21 @@ export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
   const surveyedFiles = validateSurveyCandidateFiles(normal)
   const baseline = validateFrontendEvidenceManifest(manifest)
   const meta = normal.metadata
+  const historicalTranslator = APPROVED_FRONTEND_RECOVERY_RUNS.get(String(meta.workflowRunId))
+  const sameCommit = /^[0-9a-f]{40}$/.test(meta.sourceCommit || '') &&
+    frontend?.execution?.workflowCommit === meta.sourceCommit &&
+    frontend?.execution?.translatorCommit === meta.sourceCommit
+  const approvedTranslator = sameCommit ? meta.sourceCommit : historicalTranslator
   if (meta.upstreamCommit !== PINNED_COMMIT || frontend?.upstreamCommit !== PINNED_COMMIT ||
       frontend.baseline?.inventorySha256 !== normal.inventorySha256 ||
       frontend.baseline?.files !== baseline.fileCount || frontend.baseline?.candidates !== baseline.candidateCount ||
-      frontend.bridgeSha256 !== meta.bridgeSha256 || frontend.execution?.sourceCommit !== meta.sourceCommit)
+      frontend.bridgeSha256 !== meta.bridgeSha256 || frontend.execution?.sourceCommit !== meta.sourceCommit ||
+      frontend.execution?.normalWorkflowRunId !== String(meta.workflowRunId) ||
+      frontend.execution?.translatorCommit !== approvedTranslator ||
+      (!sameCommit && (historicalTranslator !== meta.sourceCommit || frontend.execution?.workflowCommit === meta.sourceCommit)) ||
+      !/^[0-9a-f]{40}$/.test(frontend.execution?.workflowCommit || '') ||
+      !/^[0-9a-f]{40}$/.test(frontend.execution?.translatorCommit || '') ||
+      frontend.execution?.workflowRunId == null)
     throw Error('normal and frontend evidence do not share the same source, Bridge, and inventory hashes')
   if (!Array.isArray(frontend.results) || frontend.results.length !== manifest.files.length)
     throw Error('frontend evidence does not cover the exact manifest')
@@ -246,6 +274,8 @@ export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
   return { schema: 1, source: 'same-commit-joint-survey-and-frontend-evidence',
     upstreamCommit: PINNED_COMMIT,
     execution: { sourceCommit: meta.sourceCommit, normalWorkflowRunId: meta.workflowRunId,
+      translatorCommit: frontend.execution.translatorCommit,
+      frontendWorkflowCommit: frontend.execution.workflowCommit,
       normalShardAttempts: meta.shardAttempts, frontendWorkflowRunId: frontend.execution.workflowRunId,
       frontendShardAttempts: frontend.execution.shardAttempts ??
         [{ shard: null, attempt: frontend.execution.workflowAttempt }] },

@@ -11,7 +11,10 @@ export const FRONTEND_EVIDENCE_PIN = '6be762c4573d467cf3159beda61a8e74cc269a36'
 export const FRONTEND_EVIDENCE_SHARDS = 8
 
 function executionIdentity() {
-  return { sourceCommit: process.env.GITHUB_SHA ?? null,
+  return { sourceCommit: process.env.FRONTEND_NORMAL_SOURCE_COMMIT ?? process.env.GITHUB_SHA ?? null,
+    workflowCommit: process.env.GITHUB_SHA ?? null,
+    translatorCommit: process.env.FRONTEND_TRANSLATOR_COMMIT ?? process.env.GITHUB_SHA ?? null,
+    normalWorkflowRunId: process.env.FRONTEND_NORMAL_RUN_ID ?? null,
     workflowRunId: process.env.GITHUB_RUN_ID ?? null,
     workflowAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null }
 }
@@ -206,7 +209,8 @@ function totals(results, manifest) {
 }
 
 export function runFrontendEvidence({ upstreamRoot, manifest, outDir, lean = 'lean', lake = 'lake',
-  isabelle = 'isabelle', parserTimeoutMs = 900_000, recoveryTimeoutMs = 6_600_000,
+  isabelle = 'isabelle', translatorRoot = fileURLToPath(new URL('.', import.meta.url)),
+  parserTimeoutMs = 900_000, recoveryTimeoutMs = 6_600_000,
   shard = null, shardCount = FRONTEND_EVIDENCE_SHARDS }) {
   validateFrontendEvidenceManifest(manifest)
   const groups = partitionFrontendEvidence(manifest, shardCount)
@@ -244,7 +248,8 @@ export function runFrontendEvidence({ upstreamRoot, manifest, outDir, lean = 'le
     if (!parserRow) throw Error(`parser audit omitted ${baseline.file}`)
     const matching = matchBaselineCandidates(baseline, parserRow)
     const scopedRow = { ...parserRow, parserCandidates: matching.matched, parserCount: matching.matched.length }
-    const recovery = runFrontendRecovery({ upstreamRoot, parserReport: { commit: parser.commit, results: [scopedRow] },
+    const recovery = runFrontendRecovery({ upstreamRoot, translatorRoot,
+      parserReport: { commit: parser.commit, results: [scopedRow] },
       outDir: join(out, 'recovery'), files: [baseline.file], lean, lake, isabelle, timeoutMs: recoveryTimeoutMs })
     const result = recovery.results[0]
     const record = { ...result, baselineCandidateCount: baseline.possibleDeclarations,
@@ -305,6 +310,9 @@ export function aggregateFrontendEvidenceReports({ manifest, shards, shardCount 
         report.baseline.attempt !== manifest.baseline.attempt ||
         report.baseline.inventorySha256 !== manifest.baseline.inventorySha256 ||
         report.execution?.sourceCommit !== first.execution?.sourceCommit ||
+        report.execution?.workflowCommit !== first.execution?.workflowCommit ||
+        report.execution?.translatorCommit !== first.execution?.translatorCommit ||
+        report.execution?.normalWorkflowRunId !== first.execution?.normalWorkflowRunId ||
         report.execution?.workflowRunId !== first.execution?.workflowRunId)
       throw Error('frontend evidence shards came from different compiler, bridge, or baseline runs')
     shardRows.push({ shard: index, parserAuditSha256: report.parserAuditSha256,
@@ -334,19 +342,22 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const [upstreamRoot, manifestPath, outDir, ...options] = process.argv.slice(2)
     if (!upstreamRoot || !manifestPath || !outDir)
-      throw Error('usage: node frontend-evidence.mjs <pinned-upstream> <manifest.json> <output-dir> [--shard N --shards N]')
+      throw Error('usage: node frontend-evidence.mjs <pinned-upstream> <manifest.json> <output-dir> [--shard N --shards N --translator-root PATH]')
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
     let shard = null, shardCount = FRONTEND_EVIDENCE_SHARDS
+    let translatorRoot = fileURLToPath(new URL('.', import.meta.url))
     for (let i = 0; i < options.length; i++) {
       if (options[i] === '--shard') shard = Number(options[++i])
       else if (options[i] === '--shards') shardCount = Number(options[++i])
+      else if (options[i] === '--translator-root') translatorRoot = resolve(options[++i])
       else throw Error(`unknown frontend evidence option: ${options[i]}`)
     }
     const report = runFrontendEvidence({ upstreamRoot, manifest, outDir,
       lean: process.env.LEAN_BIN || 'lean', lake: process.env.LAKE_BIN || 'lake',
       isabelle: process.env.ISABELLE_BIN || 'isabelle',
       parserTimeoutMs: Number(process.env.PARSER_TIMEOUT_MS || 900_000),
-      recoveryTimeoutMs: Number(process.env.FRONTEND_RECOVERY_TIMEOUT_MS || 6_600_000), shard, shardCount })
+      recoveryTimeoutMs: Number(process.env.FRONTEND_RECOVERY_TIMEOUT_MS || 6_600_000),
+      translatorRoot, shard, shardCount })
     console.log(JSON.stringify(report.totals, null, 2))
   } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1 }
 }

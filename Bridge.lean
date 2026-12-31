@@ -7886,7 +7886,11 @@ private def recoverExamples (snap : Language.Lean.InitialSnapshot) (targetEnv : 
     | none => IO.println s!"EXAMPLE-REJECT {line} declaration-kernel-check-failed-or-not-proposition"
   pure recovered
 
-private def runFrontendForRecovery (input : String) (opts : Options) (fileName : String) (wanted : Array Nat) : IO (Option Environment × Bool × Array RecoveredExample) := do
+private def runFrontendForRecovery (input : String) (opts : Options) (fileName : String)
+    (wanted : Array Nat) (officialElab : Bool := false) : IO (Option Environment × Bool × Array RecoveredExample) := do
+  let opts := if officialElab then
+      (opts.setBool `Elab.inServer true).setBool `compiler.postponeCompile false
+    else opts
   let inputCtx := Parser.mkInputContext input fileName
   let opts := Lean.internal.cmdlineSnapshots.setIfNotSet opts true
   let opts := Elab.async.setIfNotSet opts true
@@ -7909,9 +7913,12 @@ private def runFrontendForRecovery (input : String) (opts : Options) (fileName :
   return (some cmdState.env, hasErrors, examples)
 
 unsafe def main (args : List String) : IO Unit := do
-  let recovery := args.head? == some "--survey-recovery"
+  let officialElab := args.head? == some "--survey-official" ||
+    args.head? == some "--survey-recovery-official"
+  let recovery := args.head? == some "--survey-recovery" ||
+    args.head? == some "--survey-recovery-official"
   let statementReplay := args.head? == some "--statement-replay"
-  let survey := args.head? == some "--survey" || recovery || statementReplay
+  let survey := args.head? == some "--survey" || args.head? == some "--survey-official" || recovery || statementReplay
   let (file,dest,wanted) ← match args with
     | ["--statement-replay",file,dest,manifest] => do
       let lines := (← IO.FS.readFile manifest).splitOn ","
@@ -7925,11 +7932,20 @@ unsafe def main (args : List String) : IO Unit := do
       let lines := (← IO.FS.readFile manifest).splitOn ","
       let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
       pure (file,dest,some ns.toArray)
+    | ["--survey-official",file,dest,manifest] => do
+      let lines := (← IO.FS.readFile manifest).splitOn ","
+      let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
+      pure (file,dest,some ns.toArray)
+    | ["--survey-recovery-official",file,dest,manifest,_statusFile] => do
+      let lines := (← IO.FS.readFile manifest).splitOn ","
+      let some ns := lines.mapM String.toNat? | throw (IO.userError "invalid line manifest")
+      pure (file,dest,some ns.toArray)
     | ["--survey",file,dest] | [file,dest] => pure (file,dest,none)
     | _ => throw (IO.userError "expected [--survey|--statement-replay] INPUT.lean OUTPUT.thy survey-lines")
   let statusFile ← if recovery then
     match args with
-    | ["--survey-recovery",_,_,_,statusFile] => pure statusFile
+    | ["--survey-recovery",_,_,_,statusFile] |
+        ["--survey-recovery-official",_,_,_,statusFile] => pure statusFile
     | _ => throw (IO.userError "missing recovery status path")
   else pure ""
   enableInitializersExecution
@@ -7937,9 +7953,12 @@ unsafe def main (args : List String) : IO Unit := do
   -- The survey gives anonymous examples synthetic definition names. Avoid
   -- adding a defProp warning inside the fixture's #guard_msgs block.
   let opts : Options := if wanted.isSome && !recovery then ({} : Options).setBool `linter.defProp false else {}
+  let opts := if officialElab then
+      (opts.setBool `Elab.inServer true).setBool `compiler.postponeCompile false
+    else opts
   let source ← IO.FS.readFile file
   let (env?, recoveredExamples) ← if recovery then do
-    let (env?, hasErrors, examples) ← runFrontendForRecovery source opts file (wanted.getD #[])
+    let (env?, hasErrors, examples) ← runFrontendForRecovery source opts file (wanted.getD #[]) officialElab
     let status := Json.mkObj [
       ("frontendHasErrors", toJson hasErrors),
       ("environmentAvailable", toJson env?.isSome),
