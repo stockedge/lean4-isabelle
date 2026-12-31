@@ -4911,6 +4911,67 @@ partial def conclusionIsFalse (e : Expr) : Bool := Id.run do
   | .const name _ => return name == ``False
   | _ => return false
 
+private def intNumeralValue? (e : Expr) : Option Int := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``OfNat.ofNat 3 then
+    let args := e.getAppArgs
+    guard (args[0]!.isConstOf ``Int)
+    let some value := args[1]!.rawNatLit? | return none
+    return Int.ofNat value
+  if e.isAppOfArity ``Neg.neg 3 then
+    let some value := intNumeralValue? e.appArg! | return none
+    return -value
+  return none
+
+private def intLinearCoefficient? (e : Expr) : Option Int := do
+  guard (e.isAppOfArity ``HMul.hMul 6)
+  let args := e.getAppArgs
+  guard (args[0]!.isConstOf ``Int && args[1]!.isConstOf ``Int && args[2]!.isConstOf ``Int)
+  match intNumeralValue? args[4]!, intNumeralValue? args[5]! with
+  | some coefficient, none => some coefficient
+  | none, some coefficient => some coefficient
+  | _, _ => none
+
+private def intTwoTermEquation? (e : Expr) : Option (Int × Int × Int) := do
+  guard (e.isAppOfArity ``Eq 3)
+  let args := e.getAppArgs
+  guard (args[0]!.isConstOf ``Int)
+  let inspect (sum rhs : Expr) := do
+    guard (sum.isAppOfArity ``HAdd.hAdd 6)
+    let terms := sum.getAppArgs
+    guard (terms[0]!.isConstOf ``Int && terms[1]!.isConstOf ``Int && terms[2]!.isConstOf ``Int)
+    let a ← intLinearCoefficient? terms[4]!
+    let b ← intLinearCoefficient? terms[5]!
+    let c ← intNumeralValue? rhs
+    return (a,b,c)
+  inspect args[1]! args[2]! <|> inspect args[2]! args[1]!
+
+private partial def findIntGcdEquation? (e : Expr) : Option (Int × Int × Int × Nat) := Id.run do
+  if let some (a,b,c) := intTwoTermEquation? (e.consumeMData) then
+    let divisor := Nat.gcd a.natAbs b.natAbs
+    if divisor > 1 then return some (a,b,c,divisor)
+  match e.consumeMData with
+  | .app f a =>
+      match findIntGcdEquation? f with
+      | some result => return some result
+      | none => return findIntGcdEquation? a
+  | .forallE _ t b _ | .lam _ t b _ =>
+      match findIntGcdEquation? t with
+      | some result => return some result
+      | none => return findIntGcdEquation? b
+  | .letE _ t v b _ =>
+      match findIntGcdEquation? t with
+      | some result => return some result
+      | none =>
+        match findIntGcdEquation? v with
+        | some result => return some result
+        | none => return findIntGcdEquation? b
+  | .proj _ _ b | .mdata _ b => return findIntGcdEquation? b
+  | _ => return none
+
+def intGcdContradiction? (e : Expr) : Option (Int × Int × Int × Nat) :=
+  if conclusionIsFalse e then findIntGcdEquation? e else none
+
 def isCooperLinearContradiction (e : Expr) : Bool :=
   let (bounds, divisors) := intLinearAtomCounts e
   conclusionIsFalse e && (bounds >= 4 || (bounds >= 2 && divisors >= 1))
@@ -6761,6 +6822,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               isCooperLinearContradiction info.type &&
               !hasUnsupportedPresburgerOp info.type then
             "  by ((intro allI impI; presburger; fail) | (" ++ standard ++ "))"
+          else if let some (a,b,c,d) := intGcdContradiction? info.type then
+            let divisor := Int.ofNat d
+            let specialize := s!"bridge_int_gcd_linear_contradiction[where d=\"{divisor}::int\" and a=\"{a}::int\" and b=\"{b}::int\" and c=\"{c}::int\"]"
+            "  by (((rule allI | rule impI)+; rule " ++ specialize ++ "; (assumption | simp); fail) | (" ++ standard ++ "))"
           else if containsDvd info.type && hasOnlyNumeralDivisors info.type &&
               prop.contains "::int" && !prop.contains "::nat" &&
               !prop.contains "::ring_1" && !prop.contains "::comm_ring_1" &&
@@ -7245,6 +7310,24 @@ lemma bridge_indices_small [simp]: "n \<le> 64 \<Longrightarrow> bridge_indices 
   by (induction xs) simp_all
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
+  if out.contains "bridge_int_gcd_linear_contradiction" then
+    let helper := r#"lemma bridge_int_gcd_linear_contradiction:
+  fixes d a b c x y :: int
+  assumes eq: "a * x + b * y = c"
+    and da: "d dvd a" and db: "d dvd b" and nc: "\<not> d dvd c"
+  shows False
+proof -
+  obtain p where ap: "a = d * p" using da by (auto simp: dvd_def)
+  obtain q where bq: "b = d * q" using db by (auto simp: dvd_def)
+  have factor: "a * x + b * y = d * (p * x + q * y)"
+    using ap bq by (simp add: algebra_simps)
+  have value: "c = d * (p * x + q * y)" using eq factor by simp
+  have "d dvd c" unfolding dvd_def
+    by (rule exI[of _ "p * x + q * y"]; simp add: value)
+  with nc show False by contradiction
+qed
+"#
+    out := out.replace "lemma l0:" (helper ++ "lemma l0:")
   if out.contains "simp add: bridge_folds" then
     let equations := r#"lemma bridge_foldr_guard:
   assumes "xs \<in> lists A" "z \<in> B" "\<And>x y. x \<in> A \<Longrightarrow> y \<in> B \<Longrightarrow> f x y \<in> B"
