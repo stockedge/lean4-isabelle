@@ -15,6 +15,7 @@ const log = execFileSync('lean', [
   '--run', bridge, '--survey-strict-proof-terms',
   'StrictProofTermFixture.lean', theory, lines
 ], { encoding: 'utf8' })
+writeFileSync(`${outDir}bridge.log`, log)
 
 const generated = readFileSync(theory, 'utf8')
 const accepted = Array.from(generated.matchAll(/\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"])*") (l\d+) line (\d+) \*\)/g),
@@ -81,7 +82,7 @@ assert.match(lemmaBlock(trueId), /PROOF_TERM_ACCEPT/)
 assert.equal(evidenceHasGenericFallback(forgedAuto, trueId), true)
 
 const oracleChecks = accepted.map(([, id]) =>
-  `ML ‹if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"›`
+  `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
 ).join('\n')
 assert.match(generated, /\nend\s*$/)
 writeFileSync(theory, generated.replace(/\nend\s*$/, `\n${oracleChecks}\nend\n`))
@@ -93,4 +94,5 @@ execFileSync('isabelle', [
   _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
 } })
 
-console.log('PASS: strict proof-term slot selection, supported intro, six rejections, and Isabelle replay')
+console.log(`PASS: ${accepted.length} strict acceptances, ${rejected.length} source rejections, ` +
+  `${selftestRejected.length} mutation rejection, adversarial marker check, and Isabelle replay`)

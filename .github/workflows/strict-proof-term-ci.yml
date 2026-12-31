@@ -29,3 +29,12 @@ jobs:
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
       - name: Check strict source proof-term replay
         run: node strict-proof-terms.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strict-proof-term-replay
+          path: |
+            build/strict-proof-terms/Replay.thy
+            build/strict-proof-terms/ROOT
+            build/strict-proof-terms/lines.csv
+             build/strict-proof-terms/bridge.log
