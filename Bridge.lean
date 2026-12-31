@@ -6955,7 +6955,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           "  by (fastforce | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
-          let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
+          let intModuleSimp := if hasNestedIntModuleBinder info.type then " add_eq_0_iff2" else ""
+          let standard := "auto simp: ac_simps algebra_simps" ++ intModuleSimp ++ " power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           let divisorCount := if prop.contains "::int" && containsDvd info.type then (intLinearAtomCounts info.type).2 else 0
           if hasBitVecAllOnesToIntConclusion info.type then
             "  by (((rule allI)+; simp only: Let_def bridge_signed_nat_all_ones; fail) | (" ++ standard ++ "))"
