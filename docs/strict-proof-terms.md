@@ -35,6 +35,33 @@ finite fixture, not a completeness claim for Lean proofs.
 
 ## Official full-scope measurement
 
+Run [53026962621](https://github.com/stockedge/lean4-isabelle/actions/runs/53026962621),
+at translator commit `b84557893e20ca9d1617becafdf8b0ecc71cbbb0`, selected all
+23,039 candidates across 2,530 files. The report records 230 accepted proof
+terms and all 230 passed Isabelle replay, 20,151 rejected records, and 2,658
+unmarked declarations. It paired 2,089 rejected records with independent
+non-proof evidence and reported 20,720 unresolved candidates.
+
+Reviewing stored-theory provenance found 410 mapped rejected records in
+marker-mismatch rows without a stored source theory. Those rows cannot receive
+non-proof credit. Fourteen of the 2,089 paired records came from those rows,
+so the conservative verified count is 2,075 and the unresolved count is
+20,734. The original archived JSON remains byte-for-byte unchanged and retains
+its produced counts; these adjusted figures are the result of the follow-up
+provenance review.
+
+The report contains structured diagnostic tails for 19,741 of the 20,151
+rejection records. The mismatch rows have 436 raw rejection comments, of which
+410 map to candidate rejection records; 26 are unbound. The missing source
+theories and unbound comments prevent complete diagnostic attribution. Do not
+read the dependency or proof-head counts as exhaustive.
+
+The durable report is
+[`proof-term-coverage-53026962621.json`](../reports/proof-term-coverage-53026962621.json),
+SHA-256 `c105732fb99da8b4ff0bc370ff83d0ac9a004b55ca4ca101f824589e5d0d2561`.
+
+### Earlier full-scope measurement
+
 The official all-scope strict survey is separate from the ordinary statement
 survey. The pinned inventory contains 23,039 candidates across 2,530 files.
 Run [53021079489](https://github.com/stockedge/lean4-isabelle/actions/runs/53021079489),
