@@ -43,7 +43,7 @@ assert.ok(reflId, 'theorem with one retained object binder must be emitted')
 const reflStart = theory.indexOf(`lemma l${reflId}:`)
 assert.notEqual(reflStart, -1, 'mapped object reflexivity lemma must exist in the theory')
 const reflTail = theory.slice(reflStart)
-const reflBoundary = reflTail.search(/\r?\n(?=ML <|lemma l\d+:|end$)/m)
+const reflBoundary = reflTail.search(/\r?\n(?=^ML\s|^lemma l\d+:|^end$)/m)
 const reflBlock = reflBoundary < 0 ? reflTail : reflTail.slice(0, reflBoundary)
 assert.match(reflBlock, /^lemma l\d+:[^\r\n]*\r?\n  apply \(rule impI\)\+\r?\n  apply \(rule allI\)\r?\n  apply \(rule impI\)\r?\n  apply \(rule refl \| simp\)\r?\n  done$/,
   'category and carrier binders must be removed while the object binder remains')
