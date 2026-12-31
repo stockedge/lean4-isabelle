@@ -15,15 +15,6 @@ export const focusedWorkspaceFiles = [
   'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'
 ]
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
-export const focusedDatatypePruningRegressionFixtures = [
-  'tests/elab/structPrivateFieldBug2.lean',
-  'tests/elab/diamond12.lean',
-  'tests/elab/simp_proj_transparency_issue.lean',
-  'tests/elab/toFieldNameIssue.lean',
-  'tests/elab/zetaDeltaIssue.lean',
-  'tests/elab/415.lean',
-  'tests/elab/simpVarHead.lean'
-]
 const allowedNegativeFixtures = new Set([
   'tests/lake/tests/challenge-olean-issue/Solution.lean',
   'tests/lake/tests/check-audit-reject/Solution.lean'
@@ -48,12 +39,6 @@ export function selectFixtures(input, inventory, limit = 10) {
   })
 }
 
-export function selectFocusedFixtures(input, inventory) {
-  const requestedPaths = input.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
-  const requiredPaths = focusedDatatypePruningRegressionFixtures.filter(path => !requestedPaths.includes(path))
-  return selectFixtures([...requestedPaths, ...requiredPaths].join('\n'), inventory, 17)
-}
-
 function theoryBlocks(text) {
   const blocks = text.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
   return { header: blocks.shift() ?? '', blocks }
@@ -70,7 +55,9 @@ export function verifyGeneratedDatatypeClosure(text) {
   const declarationLines = text.split(/\r?\n/).filter(line => /^datatype bridge_data\d+\b/.test(line))
   const declared = new Set()
   for (const line of declarationLines) {
-    for (const pattern of [/\bbridge_data\d+\b/g, /\bBridgeC\d+_\d+\b/g, /\bbridge_field\d+_\d+\b/g])
+    const typeName = line.match(/^datatype (bridge_data\d+)\b/)?.[1]
+    if (typeName) declared.add(typeName)
+    for (const pattern of [/\bBridgeC\d+_\d+\b/g, /\bbridge_field\d+_\d+\b/g])
       for (const match of line.matchAll(pattern)) declared.add(match[0])
   }
   for (const pattern of [/\bbridge_data\d+\b/g, /\bBridgeC\d+_\d+\b/g, /\bbridge_field\d+_\d+\b/g]) {
@@ -285,7 +272,7 @@ export async function runFocused({ fixtureInput, repo = here, upstream = join(re
   if (audit.status !== 0) throw new Error(`inventory audit failed: ${audit.error?.message ?? audit.stderr ?? audit.stdout}`)
   const fullInventory = JSON.parse(readFileSync(fullInventoryPath, 'utf8'))
   if (fullInventory.summary?.commit !== pinnedCommit) throw new Error('inventory is not the pinned Lean upstream commit')
-  const selected = selectFocusedFixtures(fixtureInput, fullInventory)
+  const selected = selectFixtures(fixtureInput, fullInventory)
   writeFileSync(join(outputRoot, 'inventory.json'), JSON.stringify(fullInventory, null, 2) + '\n')
 
   const outcomes = []

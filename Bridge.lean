@@ -4632,9 +4632,9 @@ private def hasGeneratedNameReference (text name : String) : Bool := Id.run do
   let needle := name.toList.toArray
   if needle.isEmpty || chars.size < needle.size then return false
   for i in [:chars.size - needle.size + 1] do
-    let matches := (List.range needle.size).all fun j => chars[i+j]! == needle[j]!
-    if !matches then continue
-    let ident := fun c => c.isAlphanum || c == '_'
+    let sameName := (List.range needle.size).all fun j => chars[i+j]! == needle[j]!
+    if !sameName then continue
+    let ident : Char → Bool := fun c => c.isAlphanum || c == '_'
     let leftBoundary := i == 0 || !ident chars[i-1]!
     let after := i + needle.size
     let rightBoundary := after == chars.size || !ident chars[after]!
