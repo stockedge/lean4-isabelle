@@ -7756,13 +7756,21 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
   by (cases n) simp_all
 "#
     out := out.replace "lemma l0:" (tails ++ "lemma l0:")
-  if out.contains " @ " && out.contains " # " then
+  let hasAppendConsGoal := (out.splitOn "lemma l").any fun chunk =>
+    let statement := (chunk.splitOn "\n").headD ""
+    statement.contains " @ " && statement.contains " # " &&
+      statement.contains " = " && statement.contains "longleftrightarrow"
+  if hasAppendConsGoal then
     let appendCons := r#"lemma bridge_append_cons [simp]:
   "xs @ ys = a # zs \<longleftrightarrow> (xs = [] \<and> ys = a # zs) \<or> (\<exists>ws. xs = a # ws \<and> zs = ws @ ys)"
   by (cases xs) auto
 "#
     out := out.replace "lemma l0:" (appendCons ++ "lemma l0:")
-  if out.contains " @ " && out.contains "replicate " then
+  let hasAppendReplicateGoal := (out.splitOn "lemma l").any fun chunk =>
+    let statement := (chunk.splitOn "\n").headD ""
+    statement.contains " @ " && statement.contains "replicate " &&
+      statement.contains " = " && statement.contains "longleftrightarrow"
+  if hasAppendReplicateGoal then
     let appendReplicate := r#"lemma bridge_append_replicate [simp]:
   "xs @ ys = replicate n a \<longleftrightarrow>
     xs = replicate (length xs) a \<and> ys = replicate (length ys) a \<and> length xs + length ys = n"
