@@ -4,6 +4,25 @@
 
 The join fails closed unless both artifact sets agree on the pinned Lean commit, the exact inventory SHA-256, the `Bridge.lean` SHA-256, and the source commit used by their workflows. The integrated workflow also checks the supplied normal run ID against shard metadata and the GitHub Actions API (`survey.yml`, completed status, matching `head_sha`); a failed proof conclusion is allowed when all artifacts are present. It requires all ordinary shards and their shared run ID, candidate multiplicity equality, and independent Isabelle/oracle evidence. Each ordinary Isabelle batch records its own immutable `ROOT` snapshot, theory hashes, log hash, and `Finished LeanSurvey` marker. The join checks every credited batch against that exact evidence, so the last overwritten `ROOT` cannot stand in for earlier batches. Re-run attempts may differ by shard; the report retains every shard attempt. Frontend results remain marked as partial-file evidence; they never change an ordinary failure into a full-file check. The combined total is the ordinary verified count plus supplemental frontend declarations, with the ordinary error and recovery accounting attached to each file.
 
+## Historical same-commit joint result
+
+The first strictly validated joint report used ordinary survey run [52849232608](https://github.com/stockedge/lean4-isabelle/actions/runs/52849232608) and frontend evidence run [52883414418](https://github.com/stockedge/lean4-isabelle/actions/runs/52883414418). Both ran the translator at `df7304cc8647b517b83ef0e5d78dda78f436d0b5` against pinned Lean source `6be762c4573d467cf3159beda61a8e74cc269a36`. The full joined report is 12.5 MB and has SHA-256 `5cf3e13d5d2f55703ee3b4659b4535026063dccaab47e62590d2df4c4da8e2da`. A compact machine-readable summary is [joint-coverage-evidence.json](joint-coverage-evidence.json).
+
+The ordinary run verified 11,476 declarations. The join adds 286 verified declarations from frontend recovery, for 11,762 verified out of 23,039, with 11,277 unverified. Supplemental evidence applies only to the recovered declarations that passed the checks; it makes no claim that their files were fully checked. These totals come from this same-commit pair only. They do not combine results from survey24 or survey25, which used later translator commits, and they do not change `coverage.json`.
+
+To reproduce the joined report from the two Actions runs, download all ordinary shards, the selected frontend manifest, and every frontend evidence shard. Then run the join with the recorded normal run and source commit:
+
+```sh
+gh run download 52849232608 --repo stockedge/lean4-isabelle --dir build/joint/normal --pattern 'survey-*'
+gh run download 52883414418 --repo stockedge/lean4-isabelle --dir build/joint/frontend --name frontend-active-manifest
+gh run download 52883414418 --repo stockedge/lean4-isabelle --dir build/joint/frontend --pattern 'frontend-evidence-shard-*'
+node frontend-joint-coverage.mjs build/joint/normal build/joint/frontend frontend-evidence-manifest.json build/joint/joined.json \
+  --expect-run-id 52849232608 --expect-source-commit df7304cc8647b517b83ef0e5d78dda78f436d0b5
+sha256sum build/joint/joined.json
+```
+
+The generated joined report should match the recorded SHA-256 above. Its verified count is separate from the later complete ordinary survey report.
+
 ## Reproduce
 
 Use `.github/workflows/frontend-joint-evidence.yml` after the ordinary survey artifacts are available. Enter the normal survey run ID even when its proof gate failed. The workflow downloads all 20 shards, selects current frontend errors with zero mappings from the complete ordinary results, and creates recovery jobs only for those files. It derives the recovery manifest from every current inventory row, so new frontend errors enter the recovery set and formerly failing files drop out automatically. If the current error set is empty, the workflow emits zero supplemental credit. A shard may be re-run within the same GitHub run; shards with a different run ID, source commit, inventory hash, or Bridge hash are rejected.
