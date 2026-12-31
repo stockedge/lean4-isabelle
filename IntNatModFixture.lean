@@ -1,8 +1,8 @@
 import Std.Tactic
 
 theorem int_mod_add (a b m : Nat) :
-    Int.ofNat ((a + b) % m) = ((a : Int) + (b : Int)) % (m : Int) := by
-  simp only [Int.ofNat_eq_natCast, Int.natCast_emod, Int.natCast_add]
+    (↑((a + b) % m) : Int) = ((a : Int) + (b : Int)) % (m : Int) := by
+  simp only [Int.natCast_emod, Int.natCast_add]
 
 theorem int_mod_mul (a b m : Nat) :
     Int.ofNat ((a * b) % m) = ((a : Int) * (b : Int)) % (m : Int) := by
@@ -29,5 +29,5 @@ theorem int_mod_wrapped_sub (a b m : Nat) (hb : b < m) :
   simpa using h
 
 theorem int_div_nat (a b : Nat) :
-    Int.ofNat (a / b) = (a : Int) / (b : Int) := by
-  simp only [Int.ofNat_eq_natCast, Int.natCast_ediv]
+    (↑(a / b) : Int) = (a : Int) / (b : Int) := by
+  simp only [Int.natCast_ediv]

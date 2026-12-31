@@ -6082,6 +6082,11 @@ partial def hasIntOfNatNatDivMod (e : Expr) : Bool := Id.run do
   if e.isAppOfArity ``Int.ofNat 1 then
     let source := e.appArg!
     if containsNatMod source || containsNatDiv source then return true
+  if (e.isAppOfArity ``Nat.cast 3 || e.isAppOfArity ``NatCast.natCast 3) then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Int && args[1]!.isConstOf ``instNatCastInt &&
+        (containsNatMod args[2]! || containsNatDiv args[2]!) then
+      return true
   match e with
   | .app f a => return hasIntOfNatNatDivMod f || hasIntOfNatNatDivMod a
   | .forallE _ t b _ | .lam _ t b _ => return hasIntOfNatNatDivMod t || hasIntOfNatNatDivMod b
