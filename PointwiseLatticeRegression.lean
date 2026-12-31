@@ -681,6 +681,35 @@ def regressionCustomPredicateOrder : Lean.Order.PartialOrder (Nat → Prop) wher
   rel_trans := fun {p q r} hpq hqr => Eq.trans hpq hqr
   rel_antisymm := fun {p q} hpq _ => hpq
 
+abbrev regressionFieldName := String
+
+inductive regressionCommand where
+  | skip
+  | call (name : regressionFieldName)
+  | seq (left right : regressionCommand)
+
+inductive regressionEnvironment where
+  | nil
+  | snoc (rest : regressionEnvironment) (name : regressionFieldName) (body : regressionCommand)
+
+def regressionHeapPredicate : Type := (Nat → Option Nat) → Prop
+
+instance : CompleteLattice regressionHeapPredicate :=
+  inferInstanceAs (CompleteLattice ((Nat → Option Nat) → Prop))
+
+open Lean Elab Command in
+elab "#assert_abbrev_datatype_fields_lower" : command => do
+  let env ← getEnv
+  let some commandData := DataEnv.extend {} env ``regressionCommand
+    | throwError "recursive datatype with an aliased String field was not accepted"
+  let some environmentData := DataEnv.extend commandData env ``regressionEnvironment
+    | throwError "recursive datatype referring to the lowered command type was not accepted"
+  unless (environmentData.symbols.contains ``regressionCommand) &&
+      (environmentData.symbols.contains ``regressionEnvironment) do
+    throwError "recursive aliases were not mapped to the same datatype environment"
+
+#assert_abbrev_datatype_fields_lower
+
 open Lean Elab Command in
 elab "#assert_nat_gcd_red_dispatch" : command => do
   let info ← getConstInfo ``regressionNatGcdStep
@@ -703,7 +732,7 @@ elab "#assert_nat_gcd_red_dispatch" : command => do
 
 open Lean Elab Command Meta in
 elab "#assert_canonical_predicate_relation_lowering" : command => do
-  let (predicateText, listPredicateText, functionDomainText, nestedPredicateText,
+  let (predicateText, listPredicateText, functionDomainText, nestedPredicateText, aliasPredicateText,
       propositionText, rejectedCustom) ← liftTermElabM do
     let emitRelation (carrier dictionary : Expr) : MetaM String := do
       withLocalDeclD `P carrier fun p => withLocalDeclD `Q carrier fun q => do
@@ -774,6 +803,22 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
     let nestedPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
       #[some nestedPredicateType, some nestedAssertionComplete]
     let nestedPredicateText ← emitRelation nestedPredicateType nestedPredicateOrder
+    let aliasCarrier ← Meta.mkConstWithFreshMVarLevels ``regressionHeapPredicate
+    let completeLatticeType ← Meta.mkAppOptM ``Lean.Order.CompleteLattice #[some aliasCarrier]
+    let aliasComplete ← Meta.synthInstance completeLatticeType
+    let aliasOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some aliasCarrier, some aliasComplete]
+    let aliasPredicateText ← withLocalDeclD `P aliasCarrier fun p =>
+        withLocalDeclD `Q aliasCarrier fun q => do
+          let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
+            #[some aliasCarrier, some aliasOrder, some p, some q]
+          let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations relation
+          unless (← Meta.isDefEq relation normalized) do
+            throwError "abbrev predicate relation normalization changed its meaning"
+          let closed ← Meta.mkForallFVars #[p, q] normalized
+          match Bridge.emit closed with
+          | .ok text => pure text
+          | .error error => throwError "abbrev predicate relation failed to emit: {error}"
     let propositionType := mkSort .zero
     let propositionAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
       #[some propositionType, some propComplete]
@@ -787,9 +832,10 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
       withLocalDeclD `Q predicateType fun q => do
         let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
           #[some predicateType, some customOrder, some p, some q]
-        pure (Bridge.PointwiseLattice.lowerRelationApp? relation).isNone
+        let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations relation
+        pure ((Bridge.PointwiseLattice.lowerRelationApp? relation).isNone && normalized == relation)
     pure (predicateText, listPredicateText, functionDomainText, nestedPredicateText,
-      propositionText, rejectedCustom)
+      aliasPredicateText, propositionText, rejectedCustom)
   unless predicateText.contains "\\<longrightarrow>" && predicateText.contains "x2" do
     throwError "pointwise Prop relation was not emitted as a quantified implication: {predicateText}"
   unless listPredicateText.contains "\\<longrightarrow>" do
@@ -798,6 +844,8 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
     throwError "function-domain predicate relation was not emitted pointwise: {functionDomainText}"
   unless nestedPredicateText.contains "\\<longrightarrow>" && nestedPredicateText.contains "x2" do
     throwError "nested predicate relation was not emitted with both pointwise binders: {nestedPredicateText}"
+  unless aliasPredicateText.contains "\\<longrightarrow>" && aliasPredicateText.contains "x2" do
+    throwError "abbrev predicate relation was not emitted pointwise after a defeq check: {aliasPredicateText}"
   unless propositionText.contains "x0 \\<longrightarrow> x1" do
     throwError "Prop assertion relation was not emitted as implication: {propositionText}"
   unless rejectedCustom do

@@ -854,6 +854,16 @@ def normalizePointwiseRelations (e : Expr) : MetaM Expr :=
         args[0]! args[1]! args[2]! args[3]! node.getAppFn.constLevels! then
       if ← Meta.isDefEq node pointwise then
         return .done pointwise
+    -- A local CompleteLattice alias can unfold to the canonical Pi lattice
+    -- without passing through Std.WP.Assertion. Rebuild only Prop-valued
+    -- function relations, and require the original relation to be defeq to
+    -- the pointwise implication before exposing the candidate.
+    try
+      let carrier ← Meta.whnf args[0]!
+      if let some pointwise := lowerPropFunctionRelation? carrier args[2]! args[3]! then
+        if ← Meta.isDefEq node pointwise then
+          return .done pointwise
+    catch _ => pure ()
     try
       let carrier ← Meta.whnf args[0]!
       let dictionary ← Meta.whnf args[1]!
@@ -3878,6 +3888,18 @@ def lowerEnums (env : Environment) (e : Expr) : Expr :=
     let _ ← enumSize? env c.induct
     return mkRawNatLit c.cidx
 
+private def unfoldAbbrevTypes (env : Environment) (input : Expr) : Expr := Id.run do
+  let mut current := input
+  for _ in [:32] do
+    let next := current.replace fun node => do
+      let .const n levels := node.getAppFn | none
+      let some (.defnInfo d) := env.constants.map₂.find? n | none
+      guard (d.safety == .safe && d.hints == .abbrev && d.levelParams.length == levels.length)
+      return (mkAppN (d.value.instantiateLevelParams d.levelParams levels) node.getAppArgs).headBeta
+    if next == current || next.approxDepth > 512 then break
+    current := next
+  return current
+
 structure DataEnv where
   symbols : NameMap Expr := {}
   phantom : NameMap Expr := {}
@@ -3968,7 +3990,8 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
         recursive := true
         fields := fields ++ s!" bridge_data{i}"
       else
-        let field ← (ty (ds.lower a)).toOption
+        let fieldType := unfoldAbbrevTypes env (ds.lower a)
+        let field ← (ty fieldType).toOption
         if d.ctors.length == 1 then
           fields := fields ++ s!" (bridge_field{i}_{j}: \"{field}\")"
         else
