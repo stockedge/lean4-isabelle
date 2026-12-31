@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
 import { surveyShardAssignments, balancedSurveyLayout } from './survey-sharding.mjs'
 
 const commit = '6be762c4573d467cf3159beda61a8e74cc269a36'
@@ -39,6 +40,41 @@ function runReport(root, cwd) {
   return spawnSync(process.execPath, [fileURLToPath(new URL('./report.mjs', import.meta.url)), root], { cwd, encoding: 'utf8' })
 }
 
+function setupRecovery(root) {
+  const file = 'tests/elab/recovery.lean'
+  const mapping = ['l0 Demo.ok #[propext] false']
+  const sourceTheory = 'Survey0Recovery0'
+  const partTheory = `${sourceTheory}P0`
+  const artifact = `${sourceTheory}.recovery-source`
+  const source = `theory ${sourceTheory} imports Main\n\nlemma l0: True by simp\nML \\<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\\<close>\nend\n`
+  const part = source.replace(`theory ${sourceTheory} `, `theory ${partTheory} `)
+  const sourceHash = createHash('sha256').update(source).digest('hex')
+  const record = {
+    file, status: 'manifest-recovery-checked', possibleDeclarations: 1, theory: 'Survey0',
+    mapping, sources: [[4, 'Demo.ok']], missing: [], rejected: [], programs: [], unmapped: [],
+    unresolvedDiagnostics: [], guardedDiagnostics: [], unreachable: [],
+    recovery: { outcomes: [{ lines: [4], status: 'ok', theory: sourceTheory,
+      sourceArtifact: artifact, sourceHash }] },
+    parts: [{ name: partTheory, sourceTheory, sourceArtifact: artifact, sourceHash,
+      manifestLines: [4], status: 'batch-checked', map: mapping }]
+  }
+  const inventory = JSON.stringify({ summary: { commit }, rows: [{ file, candidates: [[4, 'theorem']] }] })
+  for (let shard = 0; shard < 4; shard++) {
+    const dir = join(root, `survey-${shard}`)
+    mkdirSync(join(dir, 'survey'), { recursive: true })
+    writeFileSync(join(dir, 'inventory.json'), inventory)
+    const ownsRow = shard === 0
+    writeFileSync(join(dir, 'survey', 'results.jsonl'), ownsRow ? JSON.stringify(record) + '\n' : '')
+    writeFileSync(join(dir, 'survey', 'summary.json'), JSON.stringify(ownsRow ? { 'manifest-recovery-checked': 1 } : {}))
+    if (ownsRow) {
+      writeFileSync(join(dir, 'survey', `${sourceTheory}.thy`), source)
+      writeFileSync(join(dir, 'survey', `${partTheory}.thy`), part)
+      writeFileSync(join(dir, 'survey', artifact), source)
+    }
+  }
+  return { record, source, part, sourceTheory, partTheory, artifact }
+}
+
 test('report accepts complete four, eight, and sixteen shard artifacts', t => {
   const dir = mkdtempSync(join(tmpdir(), 'survey-report-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -50,6 +86,39 @@ test('report accepts complete four, eight, and sixteen shard artifacts', t => {
     assert.equal(result.status, 0, result.stderr || result.stdout)
     assert.match(result.stdout, /unsupported: 4/)
   }
+})
+
+test('report verifies manifest recovery evidence with oracle checks', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'survey-report-recovery-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const root = join(dir, 'run'), cwd = join(dir, 'out')
+  mkdirSync(root); mkdirSync(cwd)
+  const recovery = setupRecovery(root)
+  const result = spawnSync(process.execPath,
+    [fileURLToPath(new URL('./report.mjs', import.meta.url)), root, '--require-oracles'],
+    { cwd, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr || result.stdout)
+  assert.match(result.stdout, /'manifest-recovery-checked': 1/)
+  const coverage = JSON.parse(readFileSync(join(cwd, 'coverage.json'), 'utf8'))
+  assert.equal(coverage.files[0].status, 'manifest-recovery-checked')
+
+  const forged = recovery.source.replace(/\nML \\<open>[\s\S]*?\\<close>/, '')
+  const forgedHash = createHash('sha256').update(forged).digest('hex')
+  recovery.record.recovery.outcomes[0].sourceHash = forgedHash
+  recovery.record.parts[0].sourceHash = forgedHash
+  const surveyDir = join(root, 'survey-0', 'survey')
+  writeFileSync(join(surveyDir, `${recovery.sourceTheory}.thy`), forged)
+  writeFileSync(join(surveyDir, recovery.artifact), forged)
+  writeFileSync(join(surveyDir, `${recovery.partTheory}.thy`),
+    forged.replace(`theory ${recovery.sourceTheory} `, `theory ${recovery.partTheory} `))
+  writeFileSync(join(surveyDir, 'results.jsonl'), JSON.stringify(recovery.record) + '\n')
+  const forgedCwd = join(dir, 'forged-out')
+  mkdirSync(forgedCwd)
+  const missingGuard = spawnSync(process.execPath,
+    [fileURLToPath(new URL('./report.mjs', import.meta.url)), root, '--require-oracles'],
+    { cwd: forgedCwd, encoding: 'utf8' })
+  assert.notEqual(missingGuard.status, 0)
+  assert.match(missingGuard.stderr, /missing recovery oracle audit/)
 })
 
 test('report accepts balanced-v1 twenty-shard artifacts and rejects misplaced files', t => {

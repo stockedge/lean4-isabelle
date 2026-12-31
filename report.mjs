@@ -31,7 +31,7 @@ for(let i=0;i<shardCount;i++){
  const totals={}
  const shardFiles=[]
  for(const line of src.split(/\r?\n/).filter(line=>line.trim())){
-   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts,unreachable=[],unmapped=[],guardedDiagnostics=[],unresolvedDiagnostics=[]}=JSON.parse(line)
+   const {file,status,possibleDeclarations,mapping=[],theory,programs=[],missing=[],rejected=[],sources=[],parts,recovery,unreachable=[],unmapped=[],guardedDiagnostics=[],unresolvedDiagnostics=[]}=JSON.parse(line)
    const id=index.get(file)
    assert.notEqual(id,undefined,'unexpected input '+file)
    assert.equal(balanced?assignments.get(file):id%shardCount,i,file)
