@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 export const focusedWorkspaceFiles = [
   'survey.mjs', 'survey-sharding.mjs', 'survey-batch.mjs', 'literal-string-pos-timeout.mjs', 'survey-provenance.mjs',
   'survey-manifest-recovery.mjs', 'survey-recovery-report.mjs', 'survey-large-arithmetic.mjs',
-  'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs',
+  'fixture.mjs', 'negative.mjs', 'verif-survey.mjs', 'survey-status.mjs', 'official-elab.mjs',
   'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'
 ]
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'

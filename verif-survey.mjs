@@ -18,8 +18,10 @@ export function verifBuildFailure(result) {
   return (result.error?.message || log || `lake build exited with status ${result.status}`).slice(-2000)
 }
 
-export function surveyInvocation({ file, root, bridge, input, output, manifest, base, lean = 'lean', lake = 'lake' }) {
-  const args = ['--run', bridge, '--survey', input, output, manifest]
+export function surveyInvocation({ file, root, bridge, input, output, manifest, base, lean = 'lean', lake = 'lake', officialElab = false }) {
+  if (officialElab && usesVerifLakeProject(file)) throw Error('official elab mode is not available for Verif Lake files')
+  const mode = officialElab ? '--survey-official' : '--survey'
+  const args = ['--run', bridge, mode, input, output, manifest]
   if (usesVerifLakeProject(file)) {
     return { command: lake, args: ['env', 'lean', ...args], cwd: verifProjectRoot(root) }
   }

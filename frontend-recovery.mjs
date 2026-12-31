@@ -12,6 +12,7 @@ import { guardedDiagnosticCases, removeGeneratedSurveyLemmas, separateGeneratedE
 import { exitPosition, PINNED_COMMIT } from './parser-inventory.mjs'
 import { usesVerifLakeProject, verifProjectRoot } from './verif-survey.mjs'
 import { auditOracleGuards } from './parser-survey.mjs'
+import { inspectOfficialElabCheckout, isTrustedOfficialElabFile } from './official-elab.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -219,6 +220,7 @@ export function runFrontendRecovery({ upstreamRoot, translatorRoot = here, parse
   lean = 'lean', lake = 'lake', isabelle = 'isabelle', timeoutMs = 600_000 }) {
   const commit = execFileSync('git', ['-C', upstreamRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   if (commit !== PINNED_COMMIT) throw Error(`expected pinned upstream ${PINNED_COMMIT}, got ${commit}`)
+  const officialElabCheckout = inspectOfficialElabCheckout(upstreamRoot)
   if (parserReport.commit !== PINNED_COMMIT || !Array.isArray(parserReport.results))
     throw Error('parser report is not pinned to the required upstream commit')
   if (!Array.isArray(files) || !files.length || new Set(files).size !== files.length)
@@ -249,6 +251,8 @@ export function runFrontendRecovery({ upstreamRoot, translatorRoot = here, parse
     const source = typeof sourceOverride === 'string' ? sourceOverride : readFixture(upstreamRoot, file)
     if (typeof sourceOverride !== 'string' && !pinnedBlobBytes(upstreamRoot, commit, file).equals(Buffer.from(source, 'utf8')))
       throw Error(`working source differs from pinned Git blob: ${file}`)
+    const officialElab = process.env.OFFICIAL_ELAB_PARITY === '1' && typeof sourceOverride !== 'string' &&
+      isTrustedOfficialElabFile({ file, source, ...officialElabCheckout, enabled: true })
     const plan = planFrontendRecovery({ file, source, parserRow: row })
     const dir = resolve(out, file.replaceAll('/', '__'))
     if (!dir.startsWith(out + '\\') && !dir.startsWith(out + '/')) throw Error('fixture output escaped recovery directory')
@@ -260,7 +264,8 @@ export function runFrontendRecovery({ upstreamRoot, translatorRoot = here, parse
     writeFileSync(input, source)
     if (sha256(readFileSync(input)) !== plan.sourceHash) throw Error(`input copy changed source bytes: ${file}`)
     writeFileSync(manifest, plan.lines.join(','))
-    const args = ['--run', launch, '--survey-recovery', input, output, manifest, statusPath]
+    const mode = officialElab ? '--survey-recovery-official' : '--survey-recovery'
+    const args = ['--run', launch, mode, input, output, manifest, statusPath]
     const cwd = usesVerifLakeProject(file) ? verifProjectRoot(upstreamRoot) : dir
     const command = usesVerifLakeProject(file) ? [lake, ['env', 'lean', ...args]] : [lean, args]
     const proc = run(command[0], command[1], { cwd, env: leanEnv, timeout: timeoutMs })
@@ -312,6 +317,7 @@ export function runFrontendRecovery({ upstreamRoot, translatorRoot = here, parse
       unmapped: unmappedNames.filter(name => !generatedNamesSet.has(name)),
       mapRows: mapRows.filter(row => !generatedNamesSet.has(row.name)), oracle, isabelle: isabelleResult })
     results.push({ ...plan, planStatus: plan.status,
+      ...(officialElab ? { officialElab: 'pinned-upstream' } : {}),
       sourceOrigin: typeof sourceOverride === 'string' ? 'repository-regression-fixture' : 'pinned-upstream',
       status: frontend.frontendHasErrors ? 'frontend-error-partial-environment' : 'frontend-clean',
       frontend, exitCode: proc.status, sourceAccounting, sources: rawSources, rejected: rejectNames,
