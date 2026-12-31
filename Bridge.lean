@@ -7194,7 +7194,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               info.type.getUsedConstants.contains ``BitVec.toInt then
             "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_negative; assumption; fail)) | (" ++ standard ++ "))"
           else if hasBitVecToIntModAddition info.type prop then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def; rule bridge_signed_nat_add; assumption; fail)) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_add; assumption; fail)) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
             "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
@@ -7212,7 +7212,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
           else if hasBitVecToIntOfNatMod info.type then
-            "  by ((((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp; fail)) | (" ++ standard ++ "))"
+            "  by ((((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp add: zmod_int; fail)) | (" ++ standard ++ "))"
           else if hasNatDivCastToIntEquality info.type then
             "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
           else if hasNatModCastToIntEquality info.type ||
