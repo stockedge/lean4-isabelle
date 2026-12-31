@@ -2,10 +2,10 @@
   "commit": "6be762c4573d467cf3159beda61a8e74cc269a36",
   "counts": {
     "unsupported": 380,
-    "batch-checked": 652,
+    "batch-checked": 653,
     "frontend-or-driver-error": 170,
-    "partial-checked": 530,
-    "batch-unconfirmed": 73,
+    "partial-checked": 531,
+    "batch-unconfirmed": 71,
     "axiom-rejected": 467,
     "resource-error": 13,
     "program-only": 100,
@@ -13,11 +13,11 @@
     "no-theorems": 11,
     "unreachable-partial-checked": 1,
     "unreachable-after-exit": 5,
-    "expected-hol-rejection": 2,
-    "manifest-recovery-partial": 1
+    "manifest-recovery-partial": 1,
+    "expected-hol-rejection": 2
   },
-  "guided": 1918,
-  "reproved": 9693,
+  "guided": 1919,
+  "reproved": 9706,
   "files": [
     {
       "file": "doc/examples/bintree.lean",
@@ -1469,7 +1469,7 @@
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 300
+      "reproved": 302
     },
     {
       "file": "tests/elab_bench/grind_ring_5.lean",
@@ -14879,7 +14879,7 @@
     },
     {
       "file": "tests/elab/grind_9825.lean",
-      "status": "batch-unconfirmed",
+      "status": "batch-checked",
       "possibleDeclarations": 6,
       "theory": "Survey929",
       "programCount": 0,
@@ -14889,7 +14889,7 @@
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 6
     },
     {
       "file": "tests/elab/grind_9828.lean",
@@ -17987,7 +17987,7 @@
     },
     {
       "file": "tests/elab/grind_lia_reorder_request.lean",
-      "status": "batch-unconfirmed",
+      "status": "partial-checked",
       "possibleDeclarations": 4,
       "theory": "Survey1156",
       "programCount": 0,
@@ -17997,7 +17997,7 @@
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/grind_lia_search_vars.lean",
@@ -18598,7 +18598,7 @@
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 6
+      "reproved": 8
     },
     {
       "file": "tests/elab/grind_module_normalization.lean",
@@ -18626,7 +18626,7 @@
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 4
+      "reproved": 5
     },
     {
       "file": "tests/elab/grind_mon_order.lean",
@@ -29931,8 +29931,8 @@
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
-      "proofGuided": 6,
-      "reproved": 1
+      "proofGuided": 7,
+      "reproved": 0
     },
     {
       "file": "tests/elab/try_first_par.lean",
@@ -30498,7 +30498,7 @@
     },
     {
       "file": "tests/elab/vcgenImp.lean",
-      "status": "partial-checked",
+      "status": "manifest-recovery-partial",
       "possibleDeclarations": 28,
       "theory": "Survey2063",
       "programCount": 0,
@@ -36037,51 +36037,17 @@
     },
     {
       "file": "tests/verif/Verif/runtime/RC.lean",
-      "status": "manifest-recovery-partial",
+      "status": "partial-checked",
       "possibleDeclarations": 35,
       "theory": "Survey2529",
       "programCount": 0,
-      "missingLines": [
-        131,
-        145,
-        231,
-        245,
-        303,
-        326,
-        333,
-        367,
-        378,
-        409,
-        425,
-        430,
-        444,
-        458,
-        466,
-        473,
-        478,
-        484,
-        494,
-        508,
-        520,
-        535,
-        539,
-        602,
-        616,
-        634,
-        653,
-        654,
-        661,
-        662,
-        669,
-        673,
-        679
-      ],
+      "missingLines": [],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 1,
+      "rejectedCount": 31,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 3
     }
   ]
 }
