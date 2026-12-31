@@ -39,3 +39,15 @@ canonical raw Expr JSON, and requires one clean Isabelle session for the three
 generated theories. Its JSON report counts certificate checks as a subset of
 strict proof-term acceptances. It is a focused regression check and does not
 claim full-inventory coverage.
+
+The official-source replay was run in CI as
+[53052557126](https://github.com/stockedge/lean4-isabelle/actions/runs/53052557126),
+using translator commit `213837ae7e72c1e4b274631fa65508eb42a79018` and pinned
+Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. It checked the
+three selected declarations listed above: all three exact proof terms were
+accepted and replayed by Isabelle, and all three source-term certificates were
+checked in the same clean Isabelle session with `quick_and_dirty=false`. The
+certificate count is a subset of those three strict proof-term acceptances.
+This focused result does not imply full-inventory coverage. The durable report
+is [`strict-official-certificate-replay-53052557126.json`](../reports/strict-official-certificate-replay-53052557126.json),
+SHA-256 `7d6ffab36854bc41c7a4b9b5732e6f0f0fe037edca8f6e2ef5fd49ea87859d42`.

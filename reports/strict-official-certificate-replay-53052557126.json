@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "proofMode": "exact-proof-term-v1",
+  "upstreamCommit": "6be762c4573d467cf3159beda61a8e74cc269a36",
+  "sourceCommit": "213837ae7e72c1e4b274631fa65508eb42a79018",
+  "workflowRunId": "53052557126",
+  "workflowAttempt": "1",
+  "scope": "three pinned official examples",
+  "candidateCount": 3,
+  "exactProofTermsAccepted": 3,
+  "exactProofTermsIsabelleChecked": 3,
+  "sourceTermCertificatesAccepted": 3,
+  "sourceTermCertificatesIsabelleChecked": 3,
+  "certificateSubsetOfStrictAcceptances": true,
+  "fullInventoryCoverageClaim": false,
+  "selected": [
+    {
+      "file": "tests/elab/1037.lean",
+      "line": 19,
+      "name": "SurveyExample3",
+      "lemma": "l0",
+      "proofTermAccepted": true,
+      "sourceTermCertificateAccepted": true,
+      "theorySha256": "d12db9515e55dc3b62c79491848197bedee483c3e9852238e0d9e5c59f4f6c97"
+    },
+    {
+      "file": "tests/elab/impLambdaTac.lean",
+      "line": 1,
+      "name": "SurveyExample1",
+      "lemma": "l0",
+      "proofTermAccepted": true,
+      "sourceTermCertificateAccepted": true,
+      "theorySha256": "6bd5f6ce760ad87f9c31abf32c39f749dbcf28c3b97b2bb6d6eab352ea40d060"
+    },
+    {
+      "file": "tests/elab/solve_by_elim.lean",
+      "line": 124,
+      "name": "SurveyExample34",
+      "lemma": "l0",
+      "proofTermAccepted": true,
+      "sourceTermCertificateAccepted": true,
+      "theorySha256": "6112816776d9d364995fd972b7acc14e399c9848a115c56f75749ebb6cb4cd08"
+    }
+  ]
+}
