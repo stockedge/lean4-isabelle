@@ -7324,9 +7324,9 @@ proof -
   obtain q where bq: "b = d * q" using db by (auto simp: dvd_def)
   have factor: "a * x + b * y = d * (p * x + q * y)"
     using ap bq by (simp add: algebra_simps)
-  have value: "c = d * (p * x + q * y)" using eq factor by simp
+  have factor_eq: "c = d * (p * x + q * y)" using eq factor by metis
   have "d dvd c" unfolding dvd_def
-    by (rule exI[of _ "p * x + q * y"]; simp add: value)
+    by (rule exI[of _ "p * x + q * y"]; simp add: factor_eq)
   with nc show False by contradiction
 qed
 "#
