@@ -6,6 +6,25 @@ The join fails closed unless both artifact sets agree on the pinned Lean commit,
 
 ## Latest same-commit joint result
 
+This join combines ordinary survey run [52898217231](https://github.com/stockedge/lean4-isabelle/actions/runs/52898217231) with frontend evidence run [52922927563](https://github.com/stockedge/lean4-isabelle/actions/runs/52922927563). Both used translator commit `3f0635fc99acb203b0a592a7210b5502b310520f` against pinned Lean source `6be762c4573d467cf3159beda61a8e74cc269a36`. The joined report is 12.4 MB and has SHA-256 `de9338271394a62278cfc060faef2c9069ec8300e4b6315a102d036c1d0bd937`. The compact machine-readable summary is in [joint-coverage-evidence.json](joint-coverage-evidence.json).
+
+The ordinary report verified 11,611 declarations. Frontend recovery adds 283 checked declarations, for 11,894 of 23,039, with 11,145 unverified. Recovery examined 170 files and recorded 992 attempts; 13 files had Isabelle attempts and 11 had checked lemma IDs. No recovered file was fully checked. The combined total is declaration-level coverage only; it does not change the ordinary `coverage.json` or turn any recovered file into a full-file check.
+
+To reproduce this join from its Actions runs, download the ordinary shards, frontend manifest, and frontend evidence shards into separate directories, then run the join with the recorded ordinary run and source commit:
+
+```sh
+gh run download 52898217231 --repo stockedge/lean4-isabelle --dir build/joint25/normal --pattern 'survey-*'
+gh run download 52922927563 --repo stockedge/lean4-isabelle --dir build/joint25/frontend --name frontend-active-manifest
+gh run download 52922927563 --repo stockedge/lean4-isabelle --dir build/joint25/shards --pattern 'frontend-evidence-shard-*'
+node frontend-joint-coverage.mjs build/joint25/normal build/joint25/shards build/joint25/frontend/frontend-active-manifest.json build/joint25/joined.json \
+  --expect-run-id 52898217231 --expect-source-commit 3f0635fc99acb203b0a592a7210b5502b310520f
+sha256sum build/joint25/joined.json
+```
+
+The generated report should match the SHA-256 above.
+
+## Previous same-commit joint result (survey24)
+
 This join uses ordinary survey run [52871565445](https://github.com/stockedge/lean4-isabelle/actions/runs/52871565445) and frontend evidence run [52893895387](https://github.com/stockedge/lean4-isabelle/actions/runs/52893895387). Both used translator commit `3d25fbc8f0f7093053cc0de65a498bd22b56c6fa` against pinned Lean source `6be762c4573d467cf3159beda61a8e74cc269a36`. The full joined report is 12.5 MB and has SHA-256 `fc9513033467f29c43f3353f19ada39ba28b2ed370ab742292f80e5a013e3674`. A compact machine-readable summary is in [joint-coverage-evidence.json](joint-coverage-evidence.json).
 
 The ordinary report verified 11,507 declarations. The join adds 286 verified declarations, for 11,793 of 23,039, with 11,246 unverified. Frontend recovery examined 177 files, ran Isabelle for 16 and produced checked lemma IDs for 13. No recovered file was fully verified. This is a same-commit join for the survey24 translator. It does not combine survey25 results and does not change the ordinary `coverage.json`.
@@ -23,7 +42,7 @@ sha256sum build/joint/joined.json
 
 The generated report should match the recorded SHA-256 above.
 
-## Earlier same-commit joint result
+## Earlier historical same-commit joint result (survey23)
 
 The first strictly validated joint report used ordinary survey run [52849232608](https://github.com/stockedge/lean4-isabelle/actions/runs/52849232608) and frontend evidence run [52883414418](https://github.com/stockedge/lean4-isabelle/actions/runs/52883414418). Both ran the translator at `df7304cc8647b517b83ef0e5d78dda78f436d0b5` against pinned Lean source `6be762c4573d467cf3159beda61a8e74cc269a36`. The full joined report is 12.5 MB and has SHA-256 `5cf3e13d5d2f55703ee3b4659b4535026063dccaab47e62590d2df4c4da8e2da`. A compact machine-readable summary is [joint-coverage-evidence.json](joint-coverage-evidence.json).
 

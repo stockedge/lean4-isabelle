@@ -1,6 +1,34 @@
 {
   "schema": 1,
   "latestReport": {
+    "runId": "52922927563",
+    "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52922927563",
+    "sha256": "de9338271394a62278cfc060faef2c9069ec8300e4b6315a102d036c1d0bd937",
+    "ordinarySurvey": {
+      "runId": "52898217231",
+      "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52898217231",
+      "translatorCommit": "3f0635fc99acb203b0a592a7210b5502b310520f"
+    },
+    "upstreamCommit": "6be762c4573d467cf3159beda61a8e74cc269a36",
+    "inventorySha256": "a8bc5281d45b6d914660619a5c28630e27590a1f765a98ec785a7fb1a5ab75d6",
+    "bridgeSha256": "15c159733380d1e99fc2b976ff26f6be75c56615eaaf6e5b1cf7ad549ace7cd9",
+    "totals": {
+      "candidates": 23039,
+      "ordinaryVerified": 11611,
+      "frontendSupplementalVerified": 283,
+      "combinedVerified": 11894,
+      "unverified": 11145
+    },
+    "evidence": {
+      "frontendRecoveryFilesExamined": 170,
+      "frontendRecoveryAttempts": 992,
+      "filesWithIsabelleAttempts": 13,
+      "filesWithCheckedLemmaIds": 11,
+      "fullFileCheckedByFrontendRecovery": false
+    },
+    "scope": "Same-commit survey25 declaration-level join. Frontend recovery contributes supplemental declaration checks only; no recovered file was fully checked and ordinary coverage.json is unchanged."
+  },
+  "previousReport": {
     "runId": "52893895387",
     "url": "https://github.com/stockedge/lean4-isabelle/actions/runs/52893895387",
     "sha256": "fc9513033467f29c43f3353f19ada39ba28b2ed370ab742292f80e5a013e3674",
@@ -23,7 +51,7 @@
       "filesWithCheckedLemmaIds": 13,
       "fullFileCheckedByFrontendRecovery": false
     },
-    "scope": "Same-commit declaration-level join for translator 3d25fbc. Supplemental frontend evidence does not imply full-file verification and is not combined with survey25."
+    "scope": "Historical same-commit survey24 declaration-level join. Supplemental frontend evidence does not imply full-file verification and is not combined with later survey runs."
   },
   "historicalReport": {
     "runId": "52883414418",
