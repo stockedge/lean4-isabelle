@@ -700,9 +700,9 @@ instance : CompleteLattice regressionHeapPredicate :=
 open Lean Elab Command in
 elab "#assert_abbrev_datatype_fields_lower" : command => do
   let env ← getEnv
-  let some commandData := DataEnv.extend {} env ``regressionCommand
+  let some commandData := Bridge.DataEnv.extend {} env ``regressionCommand
     | throwError "recursive datatype with an aliased String field was not accepted"
-  let some environmentData := DataEnv.extend commandData env ``regressionEnvironment
+  let some environmentData := Bridge.DataEnv.extend commandData env ``regressionEnvironment
     | throwError "recursive datatype referring to the lowered command type was not accepted"
   unless (environmentData.symbols.contains ``regressionCommand) &&
       (environmentData.symbols.contains ``regressionEnvironment) do
@@ -808,8 +808,9 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
     let aliasComplete ← Meta.synthInstance completeLatticeType
     let aliasOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
       #[some aliasCarrier, some aliasComplete]
-    let aliasPredicateText ← withLocalDeclD `P aliasCarrier fun p =>
-        withLocalDeclD `Q aliasCarrier fun q => do
+    let expandedAliasCarrier ← Meta.whnf aliasCarrier
+    let aliasPredicateText ← withLocalDeclD `P expandedAliasCarrier fun p =>
+        withLocalDeclD `Q expandedAliasCarrier fun q => do
           let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
             #[some aliasCarrier, some aliasOrder, some p, some q]
           let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations relation
