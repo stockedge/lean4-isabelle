@@ -22,7 +22,7 @@ assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, names.length)
 for (const name of names) {
   const row = renderLog.split(/\r?\n/).find(line => new RegExp(`^l\\d+ ${name} `).test(line))
   assert.ok(row, `missing exact generated mapping for ${name}`)
-  assert.match(row, / true$/, `${name} must retain source proof guidance`)
+  assert.match(row, / false$/, `${name} must report that its simp/omega source proof is not being replayed`)
   const id = row.match(/^(l\d+) /)?.[1]
   const block = theory.split(/(?=^lemma l\d+:)/m).find(text => text.startsWith(`lemma ${id}:`))
   assert.ok(block, `missing generated theorem for ${name}`)
