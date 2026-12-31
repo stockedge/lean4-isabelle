@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { explicitNoTheoremCoverage, manifestRecoveryAccounting, manifestRecoveryLimits, manifestSourceAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
+import { explicitNoTheoremCoverage, inheritedManifestPartMetadata, manifestRecoveryAccounting, manifestRecoveryLimits, manifestSourceAccounting, recoverTimedOutManifest } from './survey-manifest-recovery.mjs'
 
 test('timeout bisection preserves original global line ids and isolates a slow declaration', async () => {
   const calls = []
@@ -83,6 +83,29 @@ test('overlapping declaration ranges across chunks cannot credit one source twic
   ])
   assert.equal(result.invalid, true)
   assert.equal(result.exact, false)
+})
+
+test('source evidence metadata survives nested recovery theory splits', () => {
+  const parent = { sourceTheory: 'Survey2529Recovery1',
+    sourceArtifact: 'Survey2529Recovery1.recovery-source', sourceHash: 'a'.repeat(64),
+    manifestLines: [14, 15, 18, 22] }
+  const split = (name, part, lines) => ({ name, map: lines, ...inheritedManifestPartMetadata(part) })
+  const left = split('Survey2529Recovery1L', parent, [14, 15])
+  const right = split('Survey2529Recovery1R', parent, [18, 22])
+  const descendants = [
+    split('Survey2529Recovery1LL', left, [14]),
+    split('Survey2529Recovery1LR', left, [15]),
+    split('Survey2529Recovery1RL', right, [18]),
+    split('Survey2529Recovery1RR', right, [22])
+  ]
+  for (const child of [left, right, ...descendants]) {
+    assert.equal(child.sourceTheory, parent.sourceTheory)
+    assert.equal(child.sourceArtifact, parent.sourceArtifact)
+    assert.equal(child.sourceHash, parent.sourceHash)
+    assert.deepEqual(child.manifestLines, parent.manifestLines)
+  }
+  assert.notEqual(left.manifestLines, parent.manifestLines)
+  assert.deepEqual(inheritedManifestPartMetadata({}), {})
 })
 
 test('no named theorems is accepted only when each selected line has one explicit rejection or program record', () => {

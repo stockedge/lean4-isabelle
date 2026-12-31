@@ -8,7 +8,7 @@ import {readFixture} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
-import {explicitNoTheoremCoverage,manifestRecoveryAccounting,manifestRecoveryLimits,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
+import {explicitNoTheoremCoverage,inheritedManifestPartMetadata,manifestRecoveryAccounting,manifestRecoveryLimits,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
 import {hasLiteralStringPosGetCandidate} from './literal-string-pos-timeout.mjs'
 import {exitPosition} from './parser-inventory.mjs'
@@ -370,8 +370,7 @@ function isolate(s){
     if(prefix===header)throw Error('invalid header '+s.name)
     writeFileSync(base+'/'+name+'.thy',prefix+blocks.slice(start,end).join('')+'end\n')
     return {name,r:s.r,map:s.map.slice(start,end),largeArithmetic:blocks.slice(start,end).some(isLargeArithmeticSingleton),
-      ...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
-      ...(s.manifestLines?{manifestLines:s.manifestLines}:{})}
+      ...inheritedManifestPartMetadata(s)}
   })
   s.parts.splice(index,1,...children)
   for(const child of children)check([{...child,parts:s.parts,original:s.original}])
@@ -399,8 +398,7 @@ function queueLemmas(s){
     const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
     writeFileSync(base+'/'+name+'.thy',prefix+block+'end\n')
     return {name,r:s.r,map:[s.map[i]],largeArithmetic:isLargeArithmeticSingleton(block),
-      ...(s.sourceTheory?{sourceTheory:s.sourceTheory}:{}),
-      ...(s.manifestLines?{manifestLines:s.manifestLines}:{})}
+      ...inheritedManifestPartMetadata(s)}
   })
   s.parts.splice(index,1,...children)
   for(const child of children)retries.push({...child,parts:s.parts,original:s.original,modularPower:s.modularPower})

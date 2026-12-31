@@ -101,6 +101,17 @@ export function manifestSourceAccounting(expectedCounts, chunks) {
     actual: [...actual].sort(([a], [b]) => a - b) }
 }
 
+// Source provenance belongs to the logical recovery part, so every later
+// bisection or per-lemma split must carry it to each child unchanged.
+export function inheritedManifestPartMetadata(part) {
+  return {
+    ...(part.sourceTheory ? { sourceTheory: part.sourceTheory } : {}),
+    ...(part.sourceArtifact ? { sourceArtifact: part.sourceArtifact } : {}),
+    ...(part.sourceHash ? { sourceHash: part.sourceHash } : {}),
+    ...(part.manifestLines ? { manifestLines: [...part.manifestLines] } : {})
+  }
+}
+
 export function explicitNoTheoremCoverage(lines, log, spawnError = false) {
   if (spawnError || !log.includes('uncaught exception: no named theorems')) return false
   const sources = [...log.matchAll(/^SOURCE (\d+) (.+)$/gm)].map(match => ({ line: Number(match[1]), name: match[2] }))
