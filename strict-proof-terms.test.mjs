@@ -56,6 +56,12 @@ for (const name of expectedRejected) {
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_refl_definitional" "reflexivity endpoints rely on unsupported definitional reduction"/,
   'reflexivity over defeq but textually different HOL endpoints must fail closed')
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_refl_definitional" .* deps \[\] head "HAdd\.hAdd"/,
+  'unsupported data heads must be present in safely encoded rejection diagnostics')
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_axiom_symm" .*deps \["StrictProofTermEquality\.strict_forbidden_equality"\]/,
+  'all source axiom dependency names must be recorded in rejection diagnostics')
 for (const rule of ['rule mp', 'rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
   assert.ok(theory.includes(rule), `generated theory must preserve exact proof rule ${rule}`)
 }

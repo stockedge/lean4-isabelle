@@ -7172,12 +7172,77 @@ private def strictEqArgs? (expression : Expr) : Option (Expr × Expr × Expr) :=
   let args := expression.getAppArgs
   return (args[0]!, args[1]!, args[2]!)
 
+private partial def strictDataHead? (env : Environment) : Expr → Option String
+  | .mdata _ body => strictDataHead? env body
+  | .app fn arg =>
+      match strictDataHead? env fn with
+      | some head => some head
+      | none => strictDataHead? env arg
+  | .const name _ => if env.isConstructor name then none else some name.toString
+  | _ => none
+
+private partial def strictProofHead? (env : Environment) : Expr → Option String
+  | .mdata _ body => strictProofHead? env body
+  | .lam _ _ body _ => strictProofHead? env body
+  | .letE .. => some "<let>"
+  | .app fn arg =>
+      match fn.getAppFn.constName? with
+      | some name =>
+          let args := (mkApp fn arg).getAppArgs
+          if name == ``Eq.symm then
+            if args.size == 4 then strictProofHead? env args[3]! else some name.toString
+          else if name == ``Eq.trans then
+            if args.size == 6 then strictProofHead? env args[4]! <|> strictProofHead? env args[5]!
+            else some name.toString
+          else if name == ``congrArg then
+            if args.size == 6 then strictDataHead? env args[4]! <|> strictProofHead? env args[5]!
+            else some name.toString
+          else if name == ``rfl || name == ``Eq.refl then
+            if args.size == 2 then strictDataHead? env args[1]! else some name.toString
+          else if name == ``And.intro then
+            if args.size == 4 then strictProofHead? env args[2]! <|> strictProofHead? env args[3]!
+            else some name.toString
+          else if name == ``And.left || name == ``And.right then
+            if args.size == 3 then strictProofHead? env args[2]! else some name.toString
+          else if name == ``Or.inl || name == ``Or.inr then
+            if args.size == 3 then strictProofHead? env args[2]! else some name.toString
+          else if name == ``Exists.intro then
+            if args.size == 4 then strictDataHead? env args[2]! <|> strictProofHead? env args[3]!
+            else some name.toString
+          else if name == ``False.elim then
+            if args.size == 2 then strictProofHead? env args[1]! else some name.toString
+          else if name == ``True.intro then none
+          else if env.isConstructor name then strictDataHead? env (mkApp fn arg)
+          else some name.toString
+      | none =>
+          match fn with
+          | .fvar _ => strictProofHead? env arg
+          | .lam .. => some "<lambda>"
+          | .letE .. => some "<let>"
+          | _ => strictProofHead? env arg
+  | .const name _ =>
+      if name == ``rfl || name == ``Eq.refl || name == ``True.intro || env.isConstructor name then none
+      else some name.toString
+  | _ => none
+
 private def strictIndent (text : String) (spaces : Nat) : String :=
   let indentation := String.ofList (List.replicate spaces ' ')
   String.intercalate "\n" ((text.splitOn "\n").map fun line => indentation ++ line)
 
+private def strictSafeJson (json : String) : String :=
+  (json.replace "(*" "\\u0028*" |>.replace "*)" "*\\u0029")
+
 private def strictJsonString (text : String) : String :=
-  ((Json.str text).compress.replace "(*" "\\u0028*" |>.replace "*)" "*\\u0029")
+  strictSafeJson (Json.str text).compress
+
+private def strictProofRejectComment (env : Environment) (name reason : String) (line : Nat)
+    (axioms : Array Name) (type proof : Expr) : String :=
+  let dependencies := Json.arr (axioms.map fun ax => Json.str ax.toString)
+  let head? := strictProofHead? env proof <|> strictDataHead? env type
+  let headJson := (head?.map Json.str).getD Json.null
+  let dependenciesJson := strictSafeJson dependencies.compress
+  let headJson := strictSafeJson headJson.compress
+  s!"(* PROOF_TERM_REJECT {strictJsonString name} {strictJsonString reason} line {line} deps {dependenciesJson} head {headJson} *)"
 
 private def strictGoalProof (goal proof : String) : String :=
   "  show \"" ++ goal ++ "\"\n" ++ strictIndent proof 4
@@ -7623,6 +7688,8 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
       let result ← strictProofTermBody env ds invalidType invalidProof #[]
       pure (match result with | .error _ => true | .ok _ => false)
     catch _ => pure true
+  let partialEqSymmDiagnosticSafe :=
+    (strictProofHead? env (mkApp (mkConst ``Eq.symm [Level.succ .zero]) (mkConst ``Nat))).isSome
   let reducibleReflRejected ← Meta.withLocalDecl `n (BinderInfo.default) (mkConst ``Nat) fun n => do
     let value := mkApp2 (mkConst ``Nat.add) (mkFVar n.fvarId!) (mkNatLit 0)
     let target := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) value (mkFVar n.fvarId!)
@@ -7635,7 +7702,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     | .ok _ => false
   pure (isRejected topMismatch && isRejected malformedAnd && isRejected malformedPremise &&
     isRejected malformedRefl && malformedDataAppRejected && malformedUniverseRejected &&
-    malformedNestedReflRejected && reducibleReflRejected)
+    malformedNestedReflRejected && reducibleReflRejected && partialEqSymmDiagnosticSafe)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])
@@ -7726,7 +7793,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       let axs ← collectAxioms n
       if value.hasSorry || !axs.isEmpty then
         let why := if value.hasSorry then "proof-hole" else "axiom-dependency"
-        out := out ++ s!"(* PROOF_TERM_REJECT {nameText} {strictJsonString why} line {sourceLine} *)\n"
+        out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
         continue
       let translated? ← attemptMetaBounded 5000
@@ -7734,11 +7801,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       match translated? with
       | none =>
           let error := "strict-translation-timeout"
-          out := out ++ s!"(* PROOF_TERM_REJECT {nameText} {strictJsonString error} line {sourceLine} *)\n"
+          out := out ++ strictProofRejectComment env n.toString error sourceLine axs info.type value ++ "\n"
           IO.println s!"PROOF_TERM_REJECT {n} {error}"
           continue
       | some (.error error) =>
-          out := out ++ s!"(* PROOF_TERM_REJECT {nameText} {strictJsonString error} line {sourceLine} *)\n"
+          out := out ++ strictProofRejectComment env n.toString error sourceLine axs info.type value ++ "\n"
           IO.println s!"PROOF_TERM_REJECT {n} {error}"
           continue
       | some (.ok (goalText, proofText)) =>
