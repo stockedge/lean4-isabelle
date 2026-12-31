@@ -7195,6 +7195,18 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         proofPrefix ++ String.join (rules.map fun r => "  apply (" ++ r ++ ")\n") ++ proofSuffix ++ "  done"
       | none =>
         if let some script := relProof then script
+        else if hasBitVecToIntComplement info.type prop then
+          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; (simp add: bridge_signed_nat_complement_pow bridge_signed_nat_add; presburger)))"
+        else if hasBitVecToIntPow info.type then
+          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_pow; assumption))"
+        else if hasBitVecToIntShiftLeft info.type then
+          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_mul; assumption; simp add: bridge_signed_nat_mul))"
+        else if hasBitVecToIntShiftRight info.type then
+          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_div_pow; assumption))"
+        else if hasBitVecToIntModAddition info.type prop then
+          "  by ((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_add; assumption))"
+        else if hasBitVecToIntOfNatMod info.type then
+          "  by (((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp add: zmod_int))"
         else if prop.contains "(\\<lambda>" && prop.contains "bridge_data" && prop.contains "if " then
           "  by (auto simp: fun_eq_iff split: if_splits; presburger)"
         else if prop.contains "(map the (filter " && prop.contains "(concat (map " &&

@@ -42,7 +42,7 @@ for (const name of ['bv_shift_left_signed', 'bv_shift_left_nested', 'bv_shift_le
 assert.match(blocks.get('bv_natcast'), /mod \(2 \^/)
 assert.match(blocks.get('bv_mask_subtract'), /bridge_int_nat_mod_wrapped_sub/)
 assert.match(blocks.get('bv_toInt_add'), /bridge_signed_nat_add/)
-assert.match(blocks.get('bv_toInt_ofNat'), /simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp add: zmod_int; fail/)
+assert.match(blocks.get('bv_toInt_ofNat'), /simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp add: zmod_int/)
 assert.match(blocks.get('bv_msb_eq_toInt'), /bridge_signed_nat_negative/)
 assert.match(blocks.get('bv_complement_signed'), /bridge_signed_nat_complement_pow/)
 assert.match(blocks.get('bv_complement_sum'), /bridge_signed_nat_complement_pow/)
