@@ -42,6 +42,11 @@ test('source, declaration, and expression digests bind the exported theorem to i
   assert.match(certificate.binding.typeExprSha256, /^[0-9a-f]{64}$/)
   assert.match(certificate.binding.valueExprSha256, /^[0-9a-f]{64}$/)
   assert.equal(verifyCertificateBinding(certificate, sourceText, sourceCommit, record), true)
+  const crlfBound = bindCertificateToSource({
+    sourcePath: 'TermCertificateFixture.lean', sourceLine: certificate.binding.sourceLine,
+    certificate: JSON.parse(readFileSync(resolve(root, 'term-certificate-source_second.json'), 'utf8')).certificate
+  }, sourceText.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), sourceCommit)
+  assert.equal(crlfBound.binding.sourceFileSha256, certificate.binding.sourceFileSha256)
 })
 
 test('tampered unrelated theorem, source metadata, and assumption slot fail binding verification', () => {

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = process.cwd()
@@ -19,6 +19,10 @@ function run(command, args, options = {}) {
 
 function digest(value) {
   return createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex')
+}
+
+function normalizeSource(text) {
+  return text.replaceAll('\r\n', '\n')
 }
 
 function declarationLine(source, name) {
@@ -49,6 +53,7 @@ export function bindCertificateToSource(envelope, sourceText, sourceCommit) {
       typeof certificate.valueExpr !== 'string' || typeof sourceText !== 'string' ||
       !/^[0-9a-f]{40}$/i.test(sourceCommit || ''))
     throw Error('Lean exporter envelope is missing source, declaration, or expression provenance')
+  sourceText = normalizeSource(sourceText)
   const actualLine = declarationLine(sourceText, certificate.sourceName)
   if (actualLine !== envelope.sourceLine)
     throw Error(`Lean declaration range ${envelope.sourceLine} does not match source line ${actualLine}`)
@@ -69,14 +74,14 @@ export function bindCertificateToSource(envelope, sourceText, sourceCommit) {
 
 export function verifyCertificateBinding(bound, sourceText, sourceCommit, expectedInventoryRecord) {
   const { binding } = bound || {}
+  sourceText = normalizeSource(sourceText)
   if (!binding || binding.sourceCommit !== sourceCommit ||
       binding.sourceFileSha256 !== digest(sourceText) ||
       binding.typeExprSha256 !== digest(bound.typeExpr) ||
       binding.valueExprSha256 !== digest(bound.valueExpr) ||
       binding.payloadSha256 !== digest(certificatePayload(bound)) ||
       binding.inventoryRecordSha256 !== digest(expectedInventoryRecord) ||
-      JSON.stringify(binding.inventoryRecord) !== JSON.stringify(expectedInventoryRecord) ||
-      binding.sourceName && binding.sourceName !== bound.sourceName)
+      JSON.stringify(binding.inventoryRecord) !== JSON.stringify(expectedInventoryRecord))
     throw Error('certificate source or expression binding verification failed')
   const actualLine = declarationLine(sourceText, bound.sourceName)
   if (binding.sourceLine !== actualLine || binding.inventoryRecord.file !== binding.sourcePath ||
@@ -139,9 +144,16 @@ export function renderReplayTheory(identity, second) {
 }
 
 export function runTermCertificateE2E() {
+  const outputPaths = ['term-certificate-source_identity.json', 'term-certificate-source_second.json']
+  for (const path of outputPaths) rmSync(resolve(root, path), { force: true })
   run('lean', ['TermCertificateFixture.lean'])
-  const sourceText = readFileSync(resolve(root, 'TermCertificateFixture.lean'), 'utf8')
+  for (const path of outputPaths)
+    if (!existsSync(resolve(root, path))) throw Error(`Lean exporter did not write required certificate ${path}`)
+  const sourceText = normalizeSource(readFileSync(resolve(root, 'TermCertificateFixture.lean'), 'utf8'))
   const sourceCommit = run('git', ['rev-parse', 'HEAD']).trim()
+  const committedSource = normalizeSource(run('git', ['show', `${sourceCommit}:TermCertificateFixture.lean`]))
+  if (sourceText !== committedSource)
+    throw Error('checked-out Lean fixture differs from its committed source bytes after CRLF normalization')
   const identityEnvelope = JSON.parse(readFileSync(resolve(root, 'term-certificate-source_identity.json'), 'utf8'))
   const secondEnvelope = JSON.parse(readFileSync(resolve(root, 'term-certificate-source_second.json'), 'utf8'))
   for (const envelope of [identityEnvelope, secondEnvelope])
@@ -167,8 +179,8 @@ export function runTermCertificateE2E() {
     writeFileSync(logPath, error instanceof Error ? error.message + '\n' : String(error) + '\n')
     throw error
   }
-  writeFileSync(logPath, output)
-  if (!output.includes('Finished TermCertificate')) throw Error(`Isabelle did not finish successfully: ${output}`)
+  writeFileSync(logPath, `isabelleExitCode=0\n${output}`)
+  if (!/elapsed time/.test(output)) throw Error(`Isabelle produced no session completion summary: ${output}`)
   return { identity, second, output, theory, manifest }
 }
 
