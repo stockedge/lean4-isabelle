@@ -14,9 +14,11 @@ import {hasLiteralStringPosGetCandidate} from './literal-string-pos-timeout.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {isLargeArithmeticSingleton} from './survey-large-arithmetic.mjs'
+import {inspectOfficialElabCheckout,isTrustedOfficialElabFile} from './official-elab.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
 const root = process.argv[2]
+const officialElabCheckout = inspectOfficialElabCheckout(root)
 const inventoryBytes=readFileSync('build/inventory.json')
 const inventory=JSON.parse(inventoryBytes.toString('utf8'))
 const {rows}=inventory
@@ -55,7 +57,7 @@ writeFileSync(sessionEvidencePath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
-  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...extra})+'\n')
+  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...(entry.officialElab ? {officialElab:entry.officialElab} : {}),...extra})+'\n')
 }
 if(shardLayout!=='modulo' && shardLayout!==balancedSurveyLayout) throw Error('invalid survey layout')
 if(shardLayout===balancedSurveyLayout && (shard===null || shardCount!==balancedSurveyShardCount))
@@ -86,6 +88,9 @@ for (const [i,r] of candidates.entries()){
   if(process.argv[3] && !r.file.includes(process.argv[3])) continue
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)
+  const officialElab=process.env.OFFICIAL_ELAB_PARITY==='1' &&
+    isTrustedOfficialElabFile({file:r.file,source:raw,...officialElabCheckout,enabled:true})
+  if(officialElab) r.officialElab='pinned-upstream'
   const exit=exitPosition(raw)
   r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
   r.unreachable=exit?r.candidates.filter(([line])=>line>exit.line)
@@ -116,7 +121,7 @@ for (const [i,r] of candidates.entries()){
   const useLake=usesVerifLakeProject(r.file)
   const invocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
     input:resolve(input),output:resolve(output),manifest:resolve(manifest),base,
-    lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake'})
+    lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake',officialElab})
   const extendedLiteralLookupTimeout=hasLiteralStringPosGetCandidate(raw,lines)
   const timeout=extendedLiteralLookupTimeout?300000:(process.platform==='win32'?300000:45000)
   const p=spawnSync(invocation.command,invocation.args,{cwd:invocation.cwd,
@@ -132,7 +137,7 @@ for (const [i,r] of candidates.entries()){
       writeFileSync(retryManifest,subset.join(','))
       const retryInvocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
         input:resolve(input),output:retryOutput,manifest:retryManifest,base,
-        lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake'})
+        lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake',officialElab})
       const attemptResult=spawnSync(retryInvocation.command,retryInvocation.args,{cwd:retryInvocation.cwd,
         env:useLake?process.env:leanEnv,timeout:timeoutMs,maxBuffer:4000000,encoding:'utf8'})
       const attemptLog=(attemptResult.stdout||'')+'\n'+(attemptResult.stderr||'')
