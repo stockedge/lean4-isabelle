@@ -64,6 +64,14 @@ test('source names match exact root, universe, namespace, and guillemet syntax',
   assert.equal(sourceMarkerMatches({marker:{name:'Other.Alpha.beta',line:2},candidates:[[2,'theorem']],sourceText:namespaceSource}),false)
 })
 
+test('bare theorem binders preserve the exact declaration-name boundary',()=>{
+  const sourceText='def f3 x y := x + y + 1\ntheorem f3eq x y : f3 x y = x + y + 1 := rfl\n'
+  const candidates=[[2,'theorem']]
+  assert.equal(sourceMarkerMatches({marker:{name:'f3eq',line:2},candidates,sourceText}),true)
+  for(const name of ['f3','f3eq.other','Other.f3eq','f3eq2'])
+    assert.equal(sourceMarkerMatches({marker:{name,line:2},candidates,sourceText}),false,name)
+})
+
 test('module declarations are private by default except in public sections',()=>{
   const sourceText=[
     'module',

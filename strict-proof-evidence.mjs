@@ -46,7 +46,7 @@ function declarationName(text){
   // Universe parameters decorate a declaration but are not part of its Lean Name.
   const universe=rest.match(/^\.\{([^{}]*)\}/u)
   if(universe)rest=rest.slice(universe[0].length)
-  if(!parsed.name||!/^\s*(?:\(|\{|\[|:|$)/u.test(rest))return ''
+  if(!parsed.name||!/^(?:\s|\(|\{|\[|:|$)/u.test(rest))return ''
   return parsed
 }
 
