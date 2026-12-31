@@ -6846,7 +6846,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if hasBitVecGetLsbDOfNatConclusion info.type then
             "  by (((rule allI)+; simp only: bridge_bit_at bridge_bit_mod_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
-            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow bridge_signed_nat_abs_mod bridge_signed_abs_nat_mod bridge_signed_abs_half_pow; fail) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | " ++
+              "((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow bridge_signed_nat_abs_mod bridge_signed_abs_half_pow; fail) | (" ++
+              standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (" ++ standard ++ "))"
           else if prop.contains " OR " && hasBitParityRewrite prop then
