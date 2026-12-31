@@ -25,6 +25,7 @@ for (const name of ['int_div_nat', 'int_div_nat_zero', 'int_mod_add', 'int_mod_m
     assert.match(block, /simp only: bridge_int_nat_div_sgn; simp; fail/)
   } else {
     assert.match(block, /simp only: bridge_int_nat_mod_add bridge_int_nat_mod_mul bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub bridge_int_nat_div_sgn; simp; fail/)
+    assert.doesNotMatch(block, /bridge_signed_nat_mod_int/)
   }
   assert.match(block, /; fail\)\) \| \(auto simp:/, 'guarded route must retain the standard fallback')
 }
