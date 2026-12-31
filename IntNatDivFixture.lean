@@ -34,6 +34,6 @@ theorem int_mod_wrapped_sub (a b m : Nat) (hb : b < m) :
   simpa using h
 
 theorem int_mod_wrapped_sub_power :
-    (↑((((2 : Nat) ^ 8 % (2 ^ 16)) + 2 ^ 16 - (1 % (2 ^ 16))) % (2 ^ 16)) : Int) =
+    (↑((((2 : Nat) ^ 8 % ((2 : Nat) ^ 16)) + (2 : Nat) ^ 16 - (1 : Nat) % ((2 : Nat) ^ 16)) % ((2 : Nat) ^ 16)) : Int) =
       (2 : Int) ^ 8 - 1 := by
-  norm_num
+  decide
