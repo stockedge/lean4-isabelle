@@ -75,9 +75,9 @@ result.
 The standalone term-certificate runner is a separate finite check. Clean run
 [53034915121](https://github.com/stockedge/lean4-isabelle/actions/runs/53034915121)
 checked two source declarations: `source_identity` selects the first proof
-assumption, while `source_second` selects the second of two same-typed
-assumptions. It also checks a swapped assumption-slot rejection and oracle
-dependencies in Isabelle. These two fixtures do not add proof credit to the
+assumption, while `source_second` has assumptions `hP : P` and `hQ : Q` and
+selects `hQ` to prove `Q`. It also checks a swapped assumption-slot rejection
+and oracle dependencies in Isabelle. These two fixtures do not add proof credit to the
 23,039-candidate survey.
 
 The durable full4 report is
