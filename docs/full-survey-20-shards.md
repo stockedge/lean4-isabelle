@@ -4,7 +4,16 @@
 
 The latest downloaded 20-shard artifact set is [run 52831410259](https://github.com/stockedge/lean4-isabelle/actions/runs/52831410259), from translator commit `8751c34ea35650f189ec6e26ca1b85ca2964f9d9` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. Shard 12 came from attempt 2. The other shards came from attempt 1. This is evidence for that tested commit and does not include later branch changes or focused-run results. All 20 shard directories were compared against [run 52786144099](https://github.com/stockedge/lean4-isabelle/actions/runs/52786144099). Both reports verified with no issues. Verified declarations rose from 11,435 to 11,457, a net gain of 22. The newer run added 34 verified declarations and lost 12 relative to the earlier run.
 
-The latest report credits 11,457 of 23,039 candidates, with 1,840 proof-guided and 9,617 independently reproved. The sum is `1,840 + 9,617 = 11,457`. An independent focused run, [52828219048](https://github.com/stockedge/lean4-isabelle/actions/runs/52828219048), checked 274 of 2,056 declarations across 177 files and no whole files. Those focused results are not included in the full-run total.
+The latest report credits 11,457 of 23,039 candidates, with 1,840 proof-guided and 9,617 independently reproved. The sum is `1,840 + 9,617 = 11,457`. An independent focused run, [52828219048](https://github.com/stockedge/lean4-isabelle/actions/runs/52828219048), checked 274 of 2,056 declarations across 177 files and no whole files. Those focused results are not included in the full-run total. It used translator commit `e943a639004f248de64119c82d61320ed13dd50d`.
+
+To reproduce its aggregate, check out that translator revision, download the eight shard artifacts, and rerun the aggregator.
+
+```sh
+git worktree add ../frontend-evidence-52828219048 e943a639004f248de64119c82d61320ed13dd50d
+cd ../frontend-evidence-52828219048
+gh run download 52828219048 --pattern 'frontend-evidence-shard-*' --dir build/frontend-evidence/shards
+node frontend-evidence-aggregate.mjs frontend-evidence-manifest.json build/frontend-evidence/shards build/frontend-evidence/aggregate.json
+```
 
 This run still failed the workflow's full-coverage gate. The report validates the downloaded evidence and oracle guards; it does not turn incomplete coverage into a passing survey. As with the earlier run below, survey inventory is heuristic and the HOL check proves the translated proposition, not general semantic preservation from Lean.
 
@@ -13,7 +22,7 @@ Reproduce the report and comparison from separate artifact directories.
 ```sh
 gh run download 52831410259 -D survey22
 gh run download 52786144099 -D survey21
-node report.mjs survey22 --require-oracles --allow-legacy-recovery-source
+node report.mjs survey22 --require-oracles
 node compare-surveys.mjs survey21 survey22 --shards=20 --allow-legacy-recovery-source
 ```
 
