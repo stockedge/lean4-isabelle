@@ -7122,24 +7122,50 @@ private def strictProofEmit (expression : Expr) (context : Array StrictProofBind
     emit (expression.abstract (context.map fun binder => mkFVar binder.fvarId))
       (context.toList.reverse.map (fun binder => some binder.valueName))
 
-private partial def strictDataExpr? (env : Environment) (context : Array StrictProofBinder) (expression : Expr) : Except String Unit :=
+private partial def strictLevelHasMVar : Level → Bool
+  | .mvar _ => true
+  | .succ level => strictLevelHasMVar level
+  | .max left right | .imax left right => strictLevelHasMVar left || strictLevelHasMVar right
+  | .zero | .param _ => false
+
+private partial def strictDataExpr? (env : Environment) (context : Array StrictProofBinder) (expression : Expr) : MetaM (Except String Unit) := do
   match expression with
   | .fvar id =>
       match context.find? (fun binder => binder.fvarId == id) with
-      | some binder => if binder.proofName.isNone then .ok () else .error "proof binder used as data"
-      | none => .error "data term refers to a local variable outside its exact binder context"
-  | .const name _ =>
-      if env.isConstructor name then .ok () else .error "unsupported data constant"
-  | .lit _ => .ok ()
+      | some binder => pure <| if binder.proofName.isNone then .ok () else .error "proof binder used as data"
+      | none => pure <| .error "data term refers to a local variable outside its exact binder context"
+  | .const name levels =>
+      let some info := env.find? name | return .error "unknown data constant"
+      unless info.levelParams.length == levels.length do
+        return .error "data constructor universe arity mismatch"
+      if levels.any strictLevelHasMVar then
+        return .error "data constructor contains an unresolved universe level"
+      if env.isConstructor name then return .ok ()
+      return .error "unsupported data constant"
+  | .lit _ => pure (.ok ())
   | .app fn arg => do
-      strictDataExpr? env context fn
-      strictDataExpr? env context arg
+      match ← strictDataExpr? env context fn with
+      | .error error => return .error error
+      | .ok () => pure ()
+      match ← strictDataExpr? env context arg with
+      | .error error => return .error error
+      | .ok () => pure ()
+      let functionType ← Meta.inferType fn
+      let .forallE _ domain _ _ := functionType
+        | return .error "data application head is not a function"
+      let argumentType ← Meta.inferType arg
+      unless ← Meta.isDefEq argumentType domain do
+        return .error "data application argument does not match its exact domain"
+      let resultType ← Meta.inferType expression
+      if resultType.hasMVar then return .error "data application result contains a metavariable"
+      return .ok ()
   | .mdata _ body => strictDataExpr? env context body
-  | _ => .error "unsupported data expression form"
+  | _ => pure (.error "unsupported data expression form")
 
-private def strictTermEmit (env : Environment) (expression : Expr) (context : Array StrictProofBinder) : Except String String := do
-  strictDataExpr? env context expression
-  strictProofEmit expression context
+private def strictTermEmit (env : Environment) (expression : Expr) (context : Array StrictProofBinder) : MetaM (Except String String) := do
+  match ← strictDataExpr? env context expression with
+  | .error error => pure (.error error)
+  | .ok () => pure (strictProofEmit expression context)
 
 private def strictEqArgs? (expression : Expr) : Option (Expr × Expr × Expr) := do
   guard (expression.isAppOfArity ``Eq 3)
@@ -7219,10 +7245,10 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           return .error "symmetry left endpoint differs from its exact goal"
         unless ← Meta.isDefEq args[2]! goalArgs[1]! do
           return .error "symmetry right endpoint differs from its exact goal"
-        let leftText ← match strictTermEmit env args[1]! context with
+        let leftText ← match ← strictTermEmit env args[1]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported symmetry endpoint"
-        let rightText ← match strictTermEmit env args[2]! context with
+        let rightText ← match ← strictTermEmit env args[2]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported symmetry endpoint"
         let premise ← Meta.inferType args[3]!
@@ -7258,13 +7284,13 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           return .error "transitivity source differs from its exact goal"
         unless ← Meta.isDefEq args[3]! goalArgs[2]! do
           return .error "transitivity target differs from its exact goal"
-        let sourceText ← match strictTermEmit env args[1]! context with
+        let sourceText ← match ← strictTermEmit env args[1]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported transitivity source"
-        let middleText ← match strictTermEmit env args[2]! context with
+        let middleText ← match ← strictTermEmit env args[2]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported transitivity intermediate"
-        let targetText ← match strictTermEmit env args[3]! context with
+        let targetText ← match ← strictTermEmit env args[3]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported transitivity target"
         let firstType ← Meta.inferType args[4]!
@@ -7332,13 +7358,13 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           return .error "congruence right endpoint differs from its exact function application"
         unless ← Meta.isDefEq firstResult secondResult do
           return .error "congruence function result depends on its input"
-        let functionText ← match strictTermEmit env args[4]! context with
+        let functionText ← match ← strictTermEmit env args[4]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported congruence function expression"
-        let firstText ← match strictTermEmit env args[2]! context with
+        let firstText ← match ← strictTermEmit env args[2]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported congruence input"
-        let secondText ← match strictTermEmit env args[3]! context with
+        let secondText ← match ← strictTermEmit env args[3]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported congruence input"
         let premise ← Meta.inferType args[5]!
@@ -7368,16 +7394,15 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless goal.isAppOfArity ``Eq 3 do
           return .error "reflexivity proof has a non-equality goal"
         let goalArgs := goal.getAppArgs
-        unless ← Meta.isDefEq args[0]! goalArgs[0]! do
-          return .error "reflexivity carrier differs from its exact goal"
+        unless args[0]!.consumeMData == goalArgs[0]!.consumeMData do
+          return .error "reflexivity carrier is not syntactically identical to its exact goal"
         let valueType ← Meta.inferType args[1]!
         unless ← Meta.isDefEq valueType args[0]! do
           return .error "reflexivity value differs from its carrier"
-        unless ← Meta.isDefEq args[1]! goalArgs[1]! do
-          return .error "reflexivity value differs from the left equality endpoint"
-        unless ← Meta.isDefEq args[1]! goalArgs[2]! do
-          return .error "reflexivity value differs from the right equality endpoint"
-        let _valueText ← match strictTermEmit env args[1]! context with
+        unless args[1]!.consumeMData == goalArgs[1]!.consumeMData &&
+            args[1]!.consumeMData == goalArgs[2]!.consumeMData do
+          return .error "reflexivity endpoints rely on unsupported definitional reduction"
+        let _valueText ← match ← strictTermEmit env args[1]! context with
           | .ok text => pure text
           | .error _ => return .error "unsupported reflexivity value expression"
         return .ok "by (rule refl)"
@@ -7476,7 +7501,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         let witnessType ← Meta.inferType args[2]!
         unless ← Meta.isDefEq witnessType args[0]! do
           return .error "existential witness type differs from its exact carrier"
-        let witness ← match strictTermEmit env args[2]! context with
+        let witness ← match ← strictTermEmit env args[2]! context with
           | .ok text => pure text
           | .error error => return .error s!"unsupported existential witness: {error}"
         let childType := mkApp goalArgs[1]! args[2]!
@@ -7580,13 +7605,37 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
         let binder : StrictProofBinder := { fvarId := h.fvarId!, valueName := "()", proofName := some "H0" }
         strictProofTermBody env ds q (mkFVar h.fvarId!) #[binder]
   let malformedRefl ← Meta.withLocalDecl `a (BinderInfo.default) (mkConst ``Nat) fun a => do
-    let type := mkApp3 (mkConst ``Eq) (mkConst ``Nat) (mkFVar a.fvarId!) (mkNatLit 0)
-    let proof := mkApp2 (mkConst ``Eq.refl [Level.zero]) (mkConst ``Nat) (mkFVar a.fvarId!)
+    let type := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) (mkFVar a.fvarId!) (mkNatLit 0)
+    let proof := mkApp2 (mkConst ``rfl [Level.succ .zero]) (mkConst ``Nat) (mkFVar a.fvarId!)
     strictProofTermBody env ds type proof #[]
+  let malformedDataApp := mkApp (mkConst ``Nat.succ) (mkConst ``Bool.true)
+  let malformedDataAppRejected ← match ← strictDataExpr? env #[] malformedDataApp with
+    | .error _ => pure true
+    | .ok _ => pure false
+  let malformedUniverse := mkConst ``Nat.succ [Level.zero]
+  let malformedUniverseRejected ← match ← strictDataExpr? env #[] malformedUniverse with
+    | .error _ => pure true
+    | .ok _ => pure false
+  let malformedNestedReflRejected ← try
+      let invalidType := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat)
+        malformedDataApp malformedDataApp
+      let invalidProof := mkApp2 (mkConst ``rfl [Level.succ .zero]) (mkConst ``Nat) malformedDataApp
+      let result ← strictProofTermBody env ds invalidType invalidProof #[]
+      pure (match result with | .error _ => true | .ok _ => false)
+    catch _ => pure true
+  let reducibleReflRejected ← Meta.withLocalDecl `n (BinderInfo.default) (mkConst ``Nat) fun n => do
+    let value := mkApp2 (mkConst ``Nat.add) (mkFVar n.fvarId!) (mkNatLit 0)
+    let target := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) value (mkFVar n.fvarId!)
+    let proof := mkApp2 (mkConst ``rfl [Level.succ .zero]) (mkConst ``Nat) value
+    let binder : StrictProofBinder := { fvarId := n.fvarId!, valueName := "x0", proofName := none }
+    let result ← strictProofTermBody env ds target proof #[binder]
+    pure (match result with | .error _ => true | .ok _ => false)
   let isRejected : Except String String → Bool
     | .error _ => true
     | .ok _ => false
-  pure (isRejected topMismatch && isRejected malformedAnd && isRejected malformedPremise && isRejected malformedRefl)
+  pure (isRejected topMismatch && isRejected malformedAnd && isRejected malformedPremise &&
+    isRejected malformedRefl && malformedDataAppRejected && malformedUniverseRejected &&
+    malformedNestedReflRejected && reducibleReflRejected)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])

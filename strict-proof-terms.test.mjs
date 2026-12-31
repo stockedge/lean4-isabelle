@@ -17,6 +17,7 @@ const selected = [
   'strict_reject_beta_application',
   'strict_reject_beta_congr',
   'strict_reject_refl_nested_data',
+  'strict_reject_refl_definitional',
   'strict_reject_axiom_symm'
 ]
 const lineFor = name => {
@@ -38,7 +39,7 @@ const expectedAccepted = [
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
-  'strict_reject_axiom_symm'
+  'strict_reject_refl_definitional', 'strict_reject_axiom_symm'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -52,6 +53,9 @@ for (const name of expectedRejected) {
     `${name} must have an artifact-bound strict rejection marker`)
   assert.match(log, new RegExp(`^PROOF_TERM_REJECT ${qualified} `, 'm'))
 }
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_refl_definitional" "reflexivity endpoints rely on unsupported definitional reduction"/,
+  'reflexivity over defeq but textually different HOL endpoints must fail closed')
 for (const rule of ['rule mp', 'rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
   assert.ok(theory.includes(rule), `generated theory must preserve exact proof rule ${rule}`)
 }
