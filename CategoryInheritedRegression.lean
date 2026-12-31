@@ -24,3 +24,8 @@ theorem category_inherited_id_left {C : Type u} [CategoryTheory.Category C]
     {X Y : C} (f : Quiver.Hom X Y) :
     CategoryTheory.CategoryStruct.comp (CategoryTheory.CategoryStruct.id X) f = f :=
   CategoryTheory.Category.id_comp f
+
+theorem category_inherited_nested_comp_refl {C : Type u} [CategoryTheory.Category C]
+    {W X Y Z : C} (f : Quiver.Hom W X) (g : Quiver.Hom X Y) (h : Quiver.Hom Y Z) :
+    CategoryTheory.CategoryStruct.comp (CategoryTheory.CategoryStruct.comp f g) h =
+      CategoryTheory.CategoryStruct.comp (CategoryTheory.CategoryStruct.comp f g) h := rfl

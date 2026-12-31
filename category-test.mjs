@@ -83,7 +83,9 @@ assert.match(autoParamTheory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(autoParamTheory, /bridge_category_id0 x2/)
 
 const inheritedSource = readFileSync('CategoryInheritedRegression.lean', 'utf8')
-writeFileSync(`${dir}/inherited-manifest.txt`, String(sourceLine(inheritedSource, 'category_inherited_id_left')))
+writeFileSync(`${dir}/inherited-manifest.txt`, [
+  'category_inherited_id_left', 'category_inherited_nested_comp_refl'
+].map(name => sourceLine(inheritedSource, name)).join(','))
 const inheritedLog = execFileSync('lean', [
   '--run', 'Bridge.lean', '--survey', 'CategoryInheritedRegression.lean',
   `${dir}/Inherited.thy`, `${dir}/inherited-manifest.txt`
@@ -91,12 +93,29 @@ const inheritedLog = execFileSync('lean', [
 renameGeneratedTheory(`${dir}/Inherited.thy`, 'Inherited')
 assert.match(inheritedLog, /^l0 category_inherited_id_left /m,
   'inherited Quiver and CategoryStruct projections must map to the guarded category model')
+assert.match(inheritedLog, /^l1 category_inherited_nested_comp_refl /m,
+  'nested inherited compositions without an assoc field must still translate when reflexive')
 assert.doesNotMatch(inheritedLog, /unsupported CategoryTheory\.Category source shape/)
 const inheritedTheory = readFileSync(`${dir}/Inherited.thy`, 'utf8')
 assert.match(inheritedTheory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(inheritedTheory, /bridge_category_id0 x2/)
 assert.doesNotMatch(inheritedTheory, /bridge_category_comp0 w y z \(bridge_category_comp0 w x y f g\) h = bridge_category_comp0 w x z f \(bridge_category_comp0 x y z g h\)/,
-  'an inherited class without associativity must not gain an unprovided law')
+  'nested compositions in a three-field inherited class must not gain an unprovided assoc premise')
+
+const inheritedAssocSource = readFileSync('CategoryInheritedAssocRegression.lean', 'utf8')
+writeFileSync(`${dir}/inherited-assoc-manifest.txt`, String(sourceLine(inheritedAssocSource, 'category_inherited_assoc')))
+const inheritedAssocLog = execFileSync('lean', [
+  '--run', 'Bridge.lean', '--survey', 'CategoryInheritedAssocRegression.lean',
+  `${dir}/InheritedAssoc.thy`, `${dir}/inherited-assoc-manifest.txt`
+], { encoding: 'utf8' })
+renameGeneratedTheory(`${dir}/InheritedAssoc.thy`, 'InheritedAssoc')
+assert.match(inheritedAssocLog, /^l0 category_inherited_assoc /m,
+  'the verified four-field inherited Category shape must translate composition associativity')
+assert.doesNotMatch(inheritedAssocLog, /unsupported CategoryTheory\.Category source shape/)
+const inheritedAssocTheory = readFileSync(`${dir}/InheritedAssoc.thy`, 'utf8')
+assert.match(inheritedAssocTheory,
+  /bridge_category_comp0 w y z \(bridge_category_comp0 w x y f g\) h = bridge_category_comp0 w x z f \(bridge_category_comp0 x y z g h\)/,
+  'nested compositions must carry the verified associativity premise')
 
 const inheritedMalformedSource = readFileSync('CategoryInheritedMalformedRegression.lean', 'utf8')
 writeFileSync(`${dir}/inherited-malformed-manifest.txt`, String(sourceLine(inheritedMalformedSource, 'malformed_inherited_category')))
@@ -111,6 +130,20 @@ assert.match(inheritedMalformedLog,
   /^REJECT unsupported malformed_inherited_category unsupported CategoryTheory\.Category source shape/m,
   'the otherwise identical malformed inherited fixture must be rejected by the verified law-shape gate')
 
+const inheritedAssocMalformedSource = readFileSync('CategoryInheritedAssocMalformedRegression.lean', 'utf8')
+writeFileSync(`${dir}/inherited-assoc-malformed-manifest.txt`,
+  String(sourceLine(inheritedAssocMalformedSource, 'malformed_inherited_assoc')))
+const inheritedAssocMalformed = spawnSync('lean', [
+  '--run', 'Bridge.lean', '--survey', 'CategoryInheritedAssocMalformedRegression.lean',
+  `${dir}/InheritedAssocMalformed.thy`, `${dir}/inherited-assoc-malformed-manifest.txt`
+], { encoding: 'utf8' })
+const inheritedAssocMalformedLog = `${inheritedAssocMalformed.stdout ?? ''}${inheritedAssocMalformed.stderr ?? ''}`
+assert.notEqual(inheritedAssocMalformed.status, 0,
+  'an inherited Category with a weakened assoc field must fail closed')
+assert.match(inheritedAssocMalformedLog,
+  /^REJECT unsupported malformed_inherited_assoc unsupported CategoryTheory\.Category source shape/m,
+  'the inherited assoc law shape must be verified before translating a theorem')
+
 const malformedSource = readFileSync('CategoryMalformedRegression.lean', 'utf8')
 writeFileSync(`${dir}/malformed-manifest.txt`, String(sourceLine(malformedSource, 'malformed_category')))
 const malformed = spawnSync('lean', [
@@ -121,8 +154,8 @@ const malformedLog = `${malformed.stdout ?? ''}${malformed.stderr ?? ''}`
 assert.notEqual(malformed.status, 0, 'same-named Category with weakened comp_id must fail closed')
 assert.match(malformedLog, /^REJECT .*malformed_category/m)
 
-writeFileSync(`${dir}/ROOT`, 'session CategoryReplay = HOL +\n  theories\n    Replay\n    AutoParam\n    Inherited\n')
-for (const name of ['Replay', 'AutoParam', 'Inherited']) {
+writeFileSync(`${dir}/ROOT`, 'session CategoryReplay = HOL +\n  theories\n    Replay\n    AutoParam\n    Inherited\n    InheritedAssoc\n')
+for (const name of ['Replay', 'AutoParam', 'Inherited', 'InheritedAssoc']) {
   const generatedTheory = readFileSync(`${dir}/${name}.thy`, 'utf8')
   assert.match(generatedTheory, new RegExp(`^theory ${name} imports `, 'm'),
     `${name}.thy must declare the name referenced by the Isabelle session ROOT`)
@@ -130,4 +163,4 @@ for (const name of ['Replay', 'AutoParam', 'Inherited']) {
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=60', '-D', dir
 ], { encoding: 'utf8', stdio: 'inherit', shell: process.platform === 'win32' })
-console.log('category encoding: direct, autoParam, and inherited category theories passed')
+console.log('category encoding: direct, autoParam, inherited identity and associativity theories passed')

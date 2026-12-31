@@ -919,6 +919,25 @@ def propParamIndex? (e : Expr) : Option Nat :=
   | .fvar ⟨.str (.num .anonymous i) "propParam"⟩ => some i
   | _ => none
 
+private def categoryAssocMarkerKey : Name := `bridgeCategoryAssocVerified
+
+private def categoryAssocMarker (e : Expr) : Bool :=
+  match e with
+  | .mdata data _ => data.getBool categoryAssocMarkerKey
+  | _ => false
+
+private partial def markCategoryClassBindersAssoc (e : Expr) : Expr :=
+  match e with
+  | .forallE name domain body binderInfo =>
+    let domain := domain.consumeMData
+    let domain := if domain.isAppOfArity `CategoryTheory.Category 1 then
+        mkMData (KVMap.empty.setBool categoryAssocMarkerKey true) domain
+      else domain
+    .forallE name domain (markCategoryClassBindersAssoc body) binderInfo
+  | .letE name type value body nondep =>
+    .letE name type value (markCategoryClassBindersAssoc body) nondep
+  | _ => e
+
 private def categoryObjectIndex? (e : Expr) : Option Nat :=
   match e with
   | .fvar ⟨.str (.num .anonymous i) "bridgeCategoryObject"⟩ => some i
@@ -985,6 +1004,14 @@ private def categoryClassCtorMatches (env : Environment) (className ctorName : N
   let some (.ctorInfo ctor) := env.find? ctorName | return false
   return !ctor.isUnsafe && ctor.induct == className && ctor.cidx == 0 &&
     ctor.numParams == 1 && ctor.numFields == fieldCount
+
+private def categoryAssocProjectionVerified (env : Environment) : Bool :=
+  (categoryClassCtorMatches env `CategoryTheory.Category `CategoryTheory.Category.mk 4 &&
+    categoryProjectionMetadataMatches env `CategoryTheory.Category.assoc
+      `CategoryTheory.Category.mk 3) ||
+  (categoryClassCtorMatches env `CategoryTheory.Category `CategoryTheory.Category.mk 6 &&
+    categoryProjectionMetadataMatches env `CategoryTheory.Category.assoc
+      `CategoryTheory.Category.mk 5)
 
 private def categoryToStructApp? (e object dictionary : Expr) : Option Expr := do
   let e := e.consumeMData
@@ -1230,9 +1257,11 @@ private def categoryInheritedShape? (env : Environment) : CoreM Bool := do
   let structCtor := `CategoryTheory.CategoryStruct.mk
   let categoryName := `CategoryTheory.Category
   let categoryCtor := `CategoryTheory.Category.mk
+  let categoryWithoutAssoc := categoryClassCtorMatches env categoryName categoryCtor 3
+  let categoryWithAssoc := categoryClassCtorMatches env categoryName categoryCtor 4
   if !(categoryClassCtorMatches env quiverName quiverCtor 1 &&
       categoryClassCtorMatches env structName structCtor 3 &&
-      categoryClassCtorMatches env categoryName categoryCtor 3) then return false
+      (categoryWithoutAssoc || categoryWithAssoc)) then return false
   if !(categoryProjectionMetadataMatches env `Quiver.Hom quiverCtor 0 &&
       categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.toQuiver structCtor 0 &&
       categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.id structCtor 1 &&
@@ -1240,6 +1269,9 @@ private def categoryInheritedShape? (env : Environment) : CoreM Bool := do
       categoryProjectionMetadataMatches env `CategoryTheory.Category.toCategoryStruct categoryCtor 0 &&
       categoryProjectionMetadataMatches env `CategoryTheory.Category.id_comp categoryCtor 1 &&
       categoryProjectionMetadataMatches env `CategoryTheory.Category.comp_id categoryCtor 2) then return false
+  if categoryWithAssoc &&
+      !(categoryProjectionMetadataMatches env `CategoryTheory.Category.assoc categoryCtor 3) then
+    return false
 
   let some (object, quiverDict, quiverHom) :=
       categoryProjectionTailFor? env quiverName `Quiver.Hom | return false
@@ -1305,6 +1337,63 @@ private def categoryInheritedShape? (env : Environment) : CoreM Bool := do
 
   if !(← checkInheritedIdentity `CategoryTheory.Category.id_comp false) then return false
   if !(← checkInheritedIdentity `CategoryTheory.Category.comp_id true) then return false
+  if categoryWithAssoc then
+    let some (lawObject, dictionary, lawType) :=
+        categoryProjectionTailFor? env categoryName `CategoryTheory.Category.assoc | return false
+    let lawType := categoryAutoParamBody lawType
+    let some (wType, afterW) := categoryOpenPi? lawType `bridgeCategoryInheritedAssocW | return false
+    let w := categoryFVar `bridgeCategoryInheritedAssocW
+    let some (xType, afterX) := categoryOpenPi? afterW `bridgeCategoryInheritedAssocX | return false
+    let x := categoryFVar `bridgeCategoryInheritedAssocX
+    let some (yType, afterY) := categoryOpenPi? afterX `bridgeCategoryInheritedAssocY | return false
+    let y := categoryFVar `bridgeCategoryInheritedAssocY
+    let some (zType, afterZ) := categoryOpenPi? afterY `bridgeCategoryInheritedAssocZ | return false
+    let z := categoryFVar `bridgeCategoryInheritedAssocZ
+    let some (fType, afterF) := categoryOpenPi? afterZ `bridgeCategoryInheritedAssocF | return false
+    let f := categoryFVar `bridgeCategoryInheritedAssocF
+    let some (gType, afterG) := categoryOpenPi? afterF `bridgeCategoryInheritedAssocG | return false
+    let g := categoryFVar `bridgeCategoryInheritedAssocG
+    let some (hType, result) := categoryOpenPi? afterG `bridgeCategoryInheritedAssocH | return false
+    let h := categoryFVar `bridgeCategoryInheritedAssocH
+    let result := categoryAutoParamBody result
+    let lawObjectsOK := categorySame lawObject object && categorySame wType object &&
+      categorySame xType object && categorySame yType object && categorySame zType object
+    let homTypesOK := categoryQuiverHomFromCategory? fType object dictionary w x &&
+      categoryQuiverHomFromCategory? gType object dictionary x y &&
+      categoryQuiverHomFromCategory? hType object dictionary y z
+    if !(lawObjectsOK && homTypesOK && result.isAppOfArity ``Eq 3) then
+      return false
+    let args := result.getAppArgs
+    let some structDictionary := categoryStructDictionaryFromHom? fType object dictionary w x | return false
+    let lhsOuter := args[1]!.consumeMData
+    let rhsOuter := args[2]!.consumeMData
+    if !(categoryQuiverHomFromCategory? args[0]! object dictionary w z &&
+        lhsOuter.isAppOfArity `CategoryTheory.CategoryStruct.comp 7 &&
+        rhsOuter.isAppOfArity `CategoryTheory.CategoryStruct.comp 7) then return false
+    let lhsOuterArgs := lhsOuter.getAppArgs
+    let rhsOuterArgs := rhsOuter.getAppArgs
+    let lhsInner := lhsOuterArgs[5]!.consumeMData
+    let rhsInner := rhsOuterArgs[6]!.consumeMData
+    if !(lhsInner.isAppOfArity `CategoryTheory.CategoryStruct.comp 7 &&
+        rhsInner.isAppOfArity `CategoryTheory.CategoryStruct.comp 7) then return false
+    let lhsInnerArgs := lhsInner.getAppArgs
+    let rhsInnerArgs := rhsInner.getAppArgs
+    let resultShapeOK :=
+      categorySame lhsOuterArgs[0]! object && categorySame lhsOuterArgs[1]! structDictionary &&
+      categorySame lhsOuterArgs[2]! w && categorySame lhsOuterArgs[3]! y &&
+      categorySame lhsOuterArgs[4]! z && categorySame lhsOuterArgs[6]! h &&
+      categorySame lhsInnerArgs[0]! object && categorySame lhsInnerArgs[1]! structDictionary &&
+      categorySame lhsInnerArgs[2]! w && categorySame lhsInnerArgs[3]! x &&
+      categorySame lhsInnerArgs[4]! y && categorySame lhsInnerArgs[5]! f &&
+      categorySame lhsInnerArgs[6]! g &&
+      categorySame rhsOuterArgs[0]! object && categorySame rhsOuterArgs[1]! structDictionary &&
+      categorySame rhsOuterArgs[2]! w && categorySame rhsOuterArgs[3]! x &&
+      categorySame rhsOuterArgs[4]! z && categorySame rhsOuterArgs[5]! f &&
+      categorySame rhsInnerArgs[0]! object && categorySame rhsInnerArgs[1]! structDictionary &&
+      categorySame rhsInnerArgs[2]! x && categorySame rhsInnerArgs[3]! y &&
+      categorySame rhsInnerArgs[4]! z && categorySame rhsInnerArgs[5]! g &&
+      categorySame rhsInnerArgs[6]! h
+    if !resultShapeOK then return false
   return true
 
 private def categoryInstanceFromStruct? (structDictionary : Expr) : Option (Nat × Expr × Expr) := do
@@ -1375,6 +1464,14 @@ private def categoryUsesDirectOperation (body : Expr) (i : Nat) : Bool :=
       else
         let args := e.getAppArgs
         args.size >= 2 && categoryDictionaryIndex? args[1]! == some i
+    | none => false).isSome ||
+  (body.find? fun e =>
+    match categoryProjection? e `CategoryTheory.Category.comp 7 with
+    | some (outerIndex, outerArgs) => outerIndex == i &&
+        #[outerArgs[5]!, outerArgs[6]!].any fun inner =>
+          match categoryProjection? inner `CategoryTheory.Category.comp 7 with
+          | some (innerIndex, _) => innerIndex == i
+          | none => false
     | none => false).isSome
 
 private def categoryClassAssumption (i : Nat) (includeAssoc : Bool) : String := Id.run do
@@ -1392,12 +1489,14 @@ private def categoryClassAssumption (i : Nat) (includeAssoc : Bool) : String := 
     let assoc := s!"(\\<forall>w x y z::{o}. \\<forall>f g h::{m}. f \\<in> {hom "w" "x"} \\<longrightarrow> g \\<in> {hom "x" "y"} \\<longrightarrow> h \\<in> {hom "y" "z"} \\<longrightarrow> {comp} w y z ({comp} w x y f g) h = {comp} w x z f ({comp} x y z g h))"
     return s!"({base} \\<and> {assoc})"
   return base
-private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat × Expr × Nat) := do
+private def categoryBodies? (body : Expr) (startIndex : Nat) :
+    Option (Array Nat × Expr × Nat × Bool) := do
   let mut current := body
   let mut objects : Array (Nat × Expr) := #[]
   let mut categories : Array Nat := #[]
   let mut binders : Array (Option Nat) := #[]
   let mut consumed := 0
+  let mut assocAvailable := false
   repeat
     let .forallE _ domain rest _ := current.consumeMData | break
     if categoryTypeSort domain then
@@ -1410,8 +1509,9 @@ private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat
       continue
     if current.isForall then
       let .forallE _ classType rest _ := current.consumeMData | break
-      if classType.isAppOfArity `CategoryTheory.Category 1 then
-        let object := classType.appArg!
+      if classType.consumeMData.isAppOfArity `CategoryTheory.Category 1 then
+        assocAvailable := assocAvailable || categoryAssocMarker classType
+        let object := classType.consumeMData.appArg!
         let index? := match categoryObjectIndex? object with
           | some index => some index
           | none => match object with
@@ -1432,7 +1532,7 @@ private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat
         continue
     break
   guard (!categories.isEmpty && categories.size == objects.size)
-  return (categories, current, consumed)
+  return (categories, current, consumed, assocAvailable)
 
 private def stripCategoryBinderIntroductions : Nat → List String → Option (List String)
   | 0, rules => some rules
@@ -2723,10 +2823,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a && ctx.isEmpty then
       let categoryIndex := ctx.length
-      if let some (categoryIndices, categoryBody, consumed) := categoryBodies? e categoryIndex then
+      if let some (categoryIndices, categoryBody, consumed, assocAvailable) :=
+          categoryBodies? e categoryIndex then
         let inner ← emit categoryBody (List.replicate consumed none)
         let assumptions := categoryIndices.map fun i =>
-          categoryClassAssumption i (categoryUsesDirectOperation categoryBody i)
+          categoryClassAssumption i (assocAvailable && categoryUsesDirectOperation categoryBody i)
         return assumptions.foldr (fun premise rest => s!"({premise} \\<longrightarrow> {rest})") inner
       if let some body := intModuleBodies? b then
         return ← emit body [none,none]
@@ -5074,6 +5175,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
     let t := if generalize then abstractOpaqueValues env e else e
     let t := ds.lower (lowerEnums env t)
     let t ← if (collectStringPosGets t).isEmpty then pure t else lowerLiteralStringPosGets t
+    let t := if categoryAssocProjectionVerified env then markCategoryClassBindersAssoc t else t
     renderTerm t
   let mut term := input
   for _ in [:12] do
@@ -7497,7 +7599,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
     let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
     let rules? := match categoryBodies? info.type 0, rules? with
-      | some (_, _, consumed), some rules =>
+      | some (_, _, consumed, _), some rules =>
         match stripCategoryBinderIntroductions consumed rules with
         | some remaining => some remaining
         | none => some rules
