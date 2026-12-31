@@ -20,6 +20,8 @@ theorem category_id_left {C : Type u} [CategoryTheory.Category C] {X Y : C}
     CategoryTheory.Category.comp (CategoryTheory.Category.id X) f = f :=
   CategoryTheory.Category.id_comp f
 
+theorem category_object_refl {C : Type u} [CategoryTheory.Category C] (x : C) : x = x := rfl
+
 theorem category_pair {C D : Type u} [CategoryTheory.Category C] [CategoryTheory.Category D]
     {X : C} {Y : D} (f : CategoryTheory.Category.Hom X X)
     (g : CategoryTheory.Category.Hom Y Y) :

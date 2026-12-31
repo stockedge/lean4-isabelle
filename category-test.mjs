@@ -20,7 +20,7 @@ const renameGeneratedTheory = (path, name) => {
   writeFileSync(path, renamed)
 }
 const manifest = [
-  'category_id_left', 'category_pair', 'category_interleaved', 'category_swapped'
+  'category_id_left', 'category_object_refl', 'category_pair', 'category_interleaved', 'category_swapped'
 ].map(name => sourceLine(source, name)).join(',')
 writeFileSync(`${dir}/manifest.txt`, manifest)
 
@@ -37,7 +37,11 @@ for (const name of ['category_pair', 'category_interleaved', 'category_swapped']
 }
 
 const theory = readFileSync(`${dir}/Replay.thy`, 'utf8')
-assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, 4)
+assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, 5)
+const reflProof = theory.match(/lemma l1:.*?\n(.*?\n  done)/s)?.[1]
+assert.ok(reflProof, 'theorem with one retained object binder must be emitted')
+assert.match(reflProof, /^  apply \(rule impI\)\+\n  apply \(rule allI\)\n  apply \(rule impI\)\n  apply \(rule refl \| simp\)$/,
+  'category and carrier binders must be removed while the object binder remains')
 assert.match(theory, /bridge_category_hom0 x2 x3/,
   'typed morphisms must retain an explicit Hom X Y set')
 assert.match(theory, /fst x\d+\) = x2.*fst \(snd x\d+\)\) = x3/s,

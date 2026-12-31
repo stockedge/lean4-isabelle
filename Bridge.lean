@@ -1455,6 +1455,14 @@ private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat
   guard (!categories.isEmpty && categories.size == objects.size)
   return (categories, current, consumed)
 
+private def stripCategoryBinderIntroductions : Nat → List String → Option (List String)
+  | 0, rules => some rules
+  | count + 1, step :: rest =>
+      if step == "rule allI" || step == "rule impI" then
+        stripCategoryBinderIntroductions count rest
+      else none
+  | _, [] => none
+
 partial def ty (e : Expr) : Except String String := do
   if let some (i,_,_) := categoryHomParts? e then return categoryHomKind i
   if let some i := categoryObjectIndex? e then return categoryObjKind i
@@ -7330,6 +7338,12 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
     let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    let rules? := match categoryBodies? info.type 0, rules? with
+      | some (_, _, consumed), some rules =>
+        match stripCategoryBinderIntroductions consumed rules with
+        | some remaining => some remaining
+        | none => some rules
+      | _, _ => rules?
     -- String.Pos.get has already passed the kernel correspondence check above.
     -- Keep source proof expansion and step extraction for auditability, but the
     -- literal lookup's translated HOL statement is a direct computation and
