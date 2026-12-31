@@ -6427,10 +6427,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else "  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))"
         else if hasIntModuleNsmulEqAssumption info.type &&
             (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
-          "  by (((rule impI | rule allI)+; rule bridge_intmodule_nsmul_cancel; (assumption | metis numeral_neq_zero); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
+          "  by (((rule impI | rule allI)+; rule bridge_intmodule_nsmul_cancel; (assumption, assumption, simp); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if hasIntModuleNsmulSumAssumption info.type &&
             (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
-          "  by (((rule impI | rule allI)+; rule bridge_intmodule_nsmul_sum_cancel; (assumption | metis numeral_neq_zero); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
+          "  by (((rule impI | rule allI)+; rule bridge_intmodule_nsmul_sum_cancel; (assumption, assumption, simp); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
