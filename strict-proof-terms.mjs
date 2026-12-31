@@ -7,7 +7,8 @@ mkdirSync(outDir, { recursive: true })
 const theory = `${outDir}Replay.thy`
 const lines = `${outDir}lines.csv`
 rmSync(theory, { force: true })
-rmSync(lines, { force: true })
+const fixtureSource = readFileSync('StrictProofTermFixture.lean', 'utf8')
+writeFileSync(lines, Array.from({ length: fixtureSource.split(/\r?\n/).length }, (_, i) => i + 1).join(','))
 
 const log = execFileSync('lean', [
   '--run', 'Bridge.lean', '--survey-strict-proof-terms',
@@ -15,8 +16,10 @@ const log = execFileSync('lean', [
 ], { encoding: 'utf8' })
 
 const generated = readFileSync(theory, 'utf8')
-const accepted = Array.from(generated.matchAll(/\(\* PROOF_TERM_ACCEPT (\S+) (l\d+) \*\)/g), m => [m[1], m[2]])
-const rejected = Array.from(generated.matchAll(/\(\* PROOF_TERM_REJECT (\S+) (.+?) \*\)/g), m => m[1])
+const accepted = Array.from(generated.matchAll(/\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"])*") (l\d+) \*\)/g),
+  m => [JSON.parse(m[1]), m[2]])
+const rejected = Array.from(generated.matchAll(/\(\* PROOF_TERM_REJECT ("(?:\\.|[^"])*") "(?:\\.|[^"])*" \*\)/g),
+  m => JSON.parse(m[1]))
 assert.match(log, /PROOF_TERM_ACCEPT strict_stdout_spoof l999/)
 assert.ok(!accepted.some(([name]) => name === 'strict_stdout_spoof'), 'stdout cannot forge theory evidence')
 assert.deepEqual(accepted.map(([name]) => name).sort(), [
