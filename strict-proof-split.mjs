@@ -5,6 +5,12 @@ const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+
 const CERTIFICATE_PREAMBLE_SHA256='a0da24658bfd6c86df2ca55008ee2e06e9cd65fdd456195e92e8ce4783f08e8d'
 const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
 
+function stripTrailingRejectMarkers(block){
+  const lines=block.replace(/\r\n/g,'\n').trimEnd().split('\n')
+  while(/^\(\* PROOF_TERM_REJECT .* \*\)$/.test(lines.at(-1)||''))lines.pop()
+  return lines.join('\n')
+}
+
 export function splitStrictProofTheory(sourceTheory){
   const theory=sourceTheory.replace(/\nend\s*$/,'\n')
   const hasCertificateMarker=theory.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')
@@ -69,6 +75,7 @@ export function splitStrictProofTheory(sourceTheory){
       const formula=JSON.parse(formulaJson),proof=JSON.parse(proofJson)
       if(typeof formula!=='string'||typeof proof!=='string')
         throw Error(`source certificate payload is incomplete for ${id}`)
+      const certificateSourceBlock=stripTrailingRejectMarkers(blocks[index])
       const certificateLine=certificateMarkers[0]
       const proofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(JSON.parse(_nameJson))} ${id} line ${line} *)`
       assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
@@ -77,15 +84,15 @@ export function splitStrictProofTheory(sourceTheory){
       const checkerStatement=withoutPreamble.match(new RegExp(`^lemma ${checker.checkerName}: "([^\\r\\n]*)"`,'m'))?.[1]
       if(!checkerStatement||checkerStatement!==`strict_cert_check [] (${proof}) (${formula})`)
         throw Error(`source certificate checker proposition differs from marker AST for ${id}`)
-      if((blocks[index].match(new RegExp(`strict_cert_sound\\[OF ${checker.checkerName}\\]`,'g'))||[]).length!==1)
+      if((certificateSourceBlock.match(new RegExp(`strict_cert_sound\\[OF ${checker.checkerName}\\]`,'g'))||[]).length!==1)
         throw Error(`source lemma ${id} does not consume its certificate checker`)
       const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id} ${checker.checkerName}}) then () else error "oracle dependency: ${id}"\\<close>`
-      if((blocks[index].match(/Thm_Deps\.all_oracles/g)||[]).length!==1||
-        (blocks[index].match(/^ML /gm)||[]).length!==1||
-        blocks[index].includes('axiomatization')||blocks[index].includes('sorry'))
+      if((certificateSourceBlock.match(/Thm_Deps\.all_oracles/g)||[]).length!==1||
+        (certificateSourceBlock.match(/^ML /gm)||[]).length!==1||
+        certificateSourceBlock.includes('axiomatization')||certificateSourceBlock.includes('sorry'))
         throw Error(`source certificate lemma or oracle guard was altered for ${id}`)
       // Isabelle escapes these delimiters as cartouches in the rendered file.
-      const normalizedBlock=blocks[index].replaceAll('\\<open>','<open>').replaceAll('\\<close>','<close>')
+      const normalizedBlock=certificateSourceBlock.replaceAll('\\<open>','<open>').replaceAll('\\<close>','<close>')
       const normalizedGuard=oracleGuard.replaceAll('\\<open>','<open>').replaceAll('\\<close>','<close>')
       if(!normalizedBlock.includes(normalizedGuard))
         throw Error(`source certificate oracle guard differs from reviewed form for ${id}`)
@@ -95,7 +102,7 @@ export function splitStrictProofTheory(sourceTheory){
       certificates.push({name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,formula,proof,
         markerSha256:createHash('sha256').update(certificateMarkers[0]).digest('hex'),
-        checkedBlockSha256:createHash('sha256').update(checker.text+blocks[index]).digest('hex')})
+        checkedBlockSha256:createHash('sha256').update(checker.text+certificateSourceBlock).digest('hex')})
       blocks[index]=checker.text+blocks[index]
     }
   }
