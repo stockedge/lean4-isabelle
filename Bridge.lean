@@ -4581,19 +4581,19 @@ next
   have m: "(2::nat)^(Suc k) = 2 * (2::nat)^k" by (simp add: power_Suc)
   have half: "(2::nat)^(Suc k - 1) = (2::nat)^k" by simp
   have hbelow: "(2::nat)^k < 2 * (2::nat)^k" by simp
+  have half_mod:
+    "((2::nat)^(Suc k - 1) mod (2::nat)^(Suc k)) = (2::nat)^k"
+    using half m by (simp only: half m; exact mod_less[OF hbelow])
   have int_pow: "int ((2::nat)^k) = (2::int)^k" by simp
   have nat_pow: "nat ((2::int)^k) = (2::nat)^k" by simp
   have signed_abs:
     "nat (abs (bridge_signed_nat ((2::nat)^k) (2 * (2::nat)^k))) = nat ((2::int)^k)"
     using int_pow by (simp add: bridge_signed_nat_def algebra_simps)
-  calc
-    nat (abs (bridge_signed_nat (((2::nat)^(Suc k - 1)) mod (2::nat)^(Suc k)) ((2::nat)^(Suc k)))) mod (2::nat)^(Suc k)
-        = nat ((2::int)^k) mod (2 * (2::nat)^k)
-      using Suc half m signed_abs by (simp only: Suc half m signed_abs)
-    _ = (2::nat)^k
-      using nat_pow hbelow by (simp only: nat_pow; simp only: mod_less)
-    _ = ((2::nat)^(Suc k - 1)) mod (2::nat)^(Suc k)
-      using half m hbelow by (simp only: half m; simp only: mod_less)
+  have signed_mod:
+    "nat (abs (bridge_signed_nat (((2::nat)^(Suc k - 1)) mod (2::nat)^(Suc k)) ((2::nat)^(Suc k)))) mod (2::nat)^(Suc k) = (2::nat)^k"
+    using half m signed_abs nat_pow by
+      (simp only: half m signed_abs nat_pow; exact mod_less[OF hbelow])
+  show ?thesis using Suc signed_mod half_mod by (simp only: Suc signed_mod half_mod)
 qed
 lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
