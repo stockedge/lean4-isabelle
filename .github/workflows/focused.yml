@@ -72,7 +72,8 @@ jobs:
           grep -F 'intmodule_no_nat_sum_cancel' build/intmodule-lowering/bridge.log
           grep -F 'bridge_intmodule_nsmul' build/intmodule-lowering/Replay.thy
           grep -F 'bridge_intmodule_zsmul' build/intmodule-lowering/Replay.thy
-          lemma_id="$(awk '$2 == "intmodule_no_nat_sum_cancel" { id = $1; sub(/^l/, "", id); print id; count++ } END { if (count != 1) exit 1 }' build/intmodule-lowering/bridge.log)"
+          theorem_name="$(awk '$1 == "SOURCE" && $2 == "28" { print $3; count++ } END { if (count != 1) exit 1 }' build/intmodule-lowering/bridge.log)"
+          lemma_id="$(awk -v name="$theorem_name" '$1 ~ /^l[0-9]+$/ && $2 == name { id = $1; sub(/^l/, "", id); print id; count++ } END { if (count != 1) exit 1 }' build/intmodule-lowering/bridge.log)"
           grep -A1 "^lemma l${lemma_id}:" build/intmodule-lowering/Replay.thy | grep -F 'rule bridge_intmodule_nsmul_sum_cancel'
           grep -F 'k \<noteq> 0 \<longrightarrow>' build/intmodule-lowering/Replay.thy
           printf 'session IntModuleLowering = HOL +\n  theories\n    Replay\n' > build/intmodule-lowering/ROOT
