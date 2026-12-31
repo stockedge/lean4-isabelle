@@ -6532,6 +6532,10 @@ def hasBitVecToIntModAddition (e : Expr) (prop : String) : Bool :=
   containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
     prop.contains " mod " && prop.contains " + " && prop.contains ") = (" && prop.contains "int "
 
+def hasBitVecToIntOfNatMod (e : Expr) : Bool :=
+  containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
+    e.getUsedConstants.contains ``BitVec.ofNat
+
 partial def hasNonNumeralNatDiv (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``HDiv.hDiv 6 then
@@ -7177,6 +7181,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
+          else if hasBitVecToIntOfNatMod info.type then
+            "  by ((((rule allI | rule impI)+)?; (simp only: Let_def bridge_signed_nat_inline bridge_signed_nat_mod_int; simp; fail)) | (" ++ standard ++ "))"
           else if hasNatDivCastToIntEquality info.type then
             "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
           else if hasNatModCastToIntEquality info.type && containsBitVecType info.type &&
