@@ -13,6 +13,9 @@ const selected = [
   'strict_same_type_second_slot',
   'strict_eq_symm',
   'strict_eq_refl_local',
+  'strict_eq_refl_explicit',
+  'strict_id_wrapper',
+  'strict_trivial_wrapper',
   'strict_eq_trans',
   'strict_eq_congr_succ',
   'strict_quoted_compound_binders',
@@ -41,6 +44,7 @@ const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
+  'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped'
 ]
