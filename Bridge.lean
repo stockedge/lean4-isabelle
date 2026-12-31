@@ -6430,6 +6430,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
   for n in names.mergeSort Name.lt do
     if recoverySupport.contains n then continue
     let some info := env.find? n | continue
+    let stringPosGets := collectStringPosGets info.type
+    let hasStringPosGet := !stringPosGets.isEmpty
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} declaration-selected"
     let recoveredExampleLine? := (recoveredExamples.find? (·.1 == n)).map (·.2)
     let namedExample := wanted.isSome && info.isDefinition &&
       (match n with | .str _ s => s.startsWith "SurveyExample" | _ => false)
@@ -6485,7 +6488,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             (Kernel.isDefEq env {} info.type.appFn!.appArg! info.type.appArg!).toOption == some true then
           IO.println s!"AUX {n} (enum size metadata)"
           continue
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} axiom-audit-start"
     let axs ← collectAxioms n
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} axiom-audit-done"
     let native? := nativeCertificate? env n info.type value
     let nativeBv? := nativeBvDecideCertificate? env n value axs
     if statementReplay then
@@ -6698,6 +6703,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             translationType := fallback
             if fallbackMappingVerified then
               verifiedCandidates := verifiedCandidates.push fallback
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} translation-start"
     let translated := match ordinary with
       | .ok _ => ordinary
       | .error _ =>
@@ -6709,13 +6715,20 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           match tagObligation? env tagInput with
           | some obligation => translateType env ds obligation true
           | none => ordinary
-    let stringPosGets := collectStringPosGets info.type
-    let hasStringPosGet := !stringPosGets.isEmpty
-    let stringPosGetChecks := stringPosGets.all fun get => (literalStringPosGet? get).isSome
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} translation-done"
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} literal-check-start"
+    let stringPosGetChecks := stringPosGets.all fun get =>
+      match literalStringPosGet? get with
+      | none => false
+      | some (_, _, code) =>
+        let expected := mkApp (mkConst ``Char.ofNat) (mkNatLit code)
+        (Kernel.isDefEq env {} get expected).toOption == some true
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} literal-check-done"
     if !stringPosGetChecks then
       unless survey do throwError "{n}: unsupported String.Pos.get expression shape"
       IO.println s!"REJECT unsupported {n} unsupported String.Pos.get expression shape"
       continue
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} correspondence-check-done"
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
       IO.println s!"REJECT unsupported {n} {(repr translated).pretty.take 160}"
@@ -6732,10 +6745,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         "((" ++ prop.replace platformWidth "32" ++ ") \\<and> (" ++ prop.replace platformWidth "64" ++ "))"
       else prop
     let counts := prop.contains "bridge_log " || prop.contains "bridge_tz "
-    let sourceProof := if statementOnly || hasStringPosGet then info.type else (expandProofHelpers env n value 1024).1
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} proof-expansion-start"
+    let sourceProof := if statementOnly then info.type else (expandProofHelpers env n value 1024).1
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} proof-expansion-done"
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
-    let rules? := if statementOnly || hasStringPosGet || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} proof-steps-start"
+    let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
+    if hasStringPosGet then IO.eprintln s!"TRACE-SPG {n} proof-steps-done"
     let proof := if statementOnly then
         match minMaxCommutativityOperator? info.type with
         | some "min" => "  by (simp add: min.commute)"
@@ -7931,6 +7948,8 @@ unsafe def main (args : List String) : IO Unit := do
   -- adding a defProp warning inside the fixture's #guard_msgs block.
   let opts : Options := if wanted.isSome && !recovery then ({} : Options).setBool `linter.defProp false else {}
   let source ← IO.FS.readFile file
+  let traceStringPos := source.contains ".pos" && source.contains ".get"
+  if traceStringPos then IO.eprintln "TRACE-SPG main-frontend-start"
   let (env?, recoveredExamples) ← if recovery then do
     let (env?, hasErrors, examples) ← runFrontendForRecovery source opts file (wanted.getD #[])
     let status := Json.mkObj [
@@ -7950,6 +7969,7 @@ unsafe def main (args : List String) : IO Unit := do
     let some env ← Elab.runFrontend source opts file `ReplayInput
       | throw (IO.userError "Lean rejected input")
     pure (some env, (#[] : Array RecoveredExample))
+  if traceStringPos then IO.eprintln "TRACE-SPG main-frontend-done"
   if recovery && env?.isNone then return
   let some env := env? | throw (IO.userError "Lean rejected input header")
   let mut addExamples : Array RecoveredExample := #[]
@@ -7973,5 +7993,7 @@ unsafe def main (args : List String) : IO Unit := do
     let env ← getEnv
     let recoverySupport := addExamples.foldl (fun names recovered => names ++ recovered.support.map Prod.fst) #[]
     Bridge.render env survey wanted recoveredMappings recoverySupport statementReplay
+  if traceStringPos then IO.eprintln "TRACE-SPG main-render-start"
   let (result,_) ← core.toIO {fileName := file, fileMap := default} {env}
+  if traceStringPos then IO.eprintln "TRACE-SPG main-render-done"
   IO.FS.writeFile dest result
