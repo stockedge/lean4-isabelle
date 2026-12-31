@@ -16,7 +16,7 @@ const selected = [
   'strict_eq_congr_succ',
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
-  'strict_reject_true_let',
+  'strict_let_true_intro',
   'strict_reject_beta_application',
   'strict_reject_beta_congr',
   'strict_reject_refl_nested_data',
@@ -43,7 +43,7 @@ const expectedAccepted = [
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
-  'strict_reject_defeq_premise', 'strict_reject_true_let'
+  'strict_reject_defeq_premise'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -70,8 +70,10 @@ assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_defeq_premise" "local proof reference requires unsupported definitional conversion"/,
   'local proof references must reject definitional conversions that Isabelle cannot replay')
 assert.match(theory,
-  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_true_let" "True introduction requires unsupported definitional conversion"/,
-  'True introduction must reject a let-reduced proposition without an explicit conversion')
+  /PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_let_true_intro" l\d+ line \d+/,
+  'let-reduced proposition must use an explicit strict conversion')
+assert.match(theory, /unfolding Let_def/,
+  'let reduction must be justified by the explicit HOL Let_def theorem')
 const compoundMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_quoted_compound_binders" (l\d+) line/)
 assert.ok(compoundMarker, 'compound binder fixture must have a strict proof mapping')
 const compoundBlock = theory.split(`lemma ${compoundMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
