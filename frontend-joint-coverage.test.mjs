@@ -33,6 +33,8 @@ test('historical joint recovery accepts only exact surveyed run and translator p
     { runId: '123', sourceCommit: currentCommit, translatorCommit: currentCommit })
   assert.throws(() => validateApprovedSurveyRun({ ...currentRun, head_sha: '3'.repeat(40) }, '123', currentCommit),
     /neither same-commit nor an approved historical pair/)
+  assert.throws(() => validateApprovedSurveyRun({ id: 123, path: '.github/workflows/survey.yml', status: 'completed' }, '123'),
+    /does not match its pinned workflow/)
 })
 const historicalManifest = JSON.parse(readFileSync(new URL('./frontend-evidence-manifest.json', import.meta.url), 'utf8'))
 
@@ -84,6 +86,26 @@ test('joint coverage rejects different Bridge, source, or inventory identity', (
   ]) {
     const input = sample(); mutate(input)
     assert.throws(() => buildFrontendJointCoverage(input), /same source, Bridge, and inventory hashes/)
+  }
+})
+
+test('joint coverage accepts exact same-commit provenance and rejects incomplete metadata', () => {
+  const input = sample()
+  const currentCommit = 'c'.repeat(40)
+  input.normal.metadata.sourceCommit = currentCommit
+  input.normal.metadata.workflowRunId = '123'
+  Object.assign(input.frontend.execution, { sourceCommit: currentCommit, workflowCommit: currentCommit,
+    translatorCommit: currentCommit, normalWorkflowRunId: '123' })
+  assert.equal(buildFrontendJointCoverage(input).totals.combinedVerified, 1)
+  for (const mutate of [
+    x => { delete x.frontend.execution.workflowCommit },
+    x => { delete x.frontend.execution.translatorCommit },
+    x => { x.frontend.execution.translatorCommit = 'd'.repeat(40) },
+    x => { x.frontend.execution.normalWorkflowRunId = undefined },
+  ]) {
+    const broken = sample()
+    mutate(broken)
+    assert.throws(() => buildFrontendJointCoverage(broken), /same source, Bridge, and inventory hashes/)
   }
 })
 

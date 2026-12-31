@@ -23,7 +23,7 @@ export function validateApprovedSurveyRun(run, expectedRunId, workflowCommit = n
   const runId = String(expectedRunId)
   const historicalCommit = APPROVED_FRONTEND_RECOVERY_RUNS.get(runId)
   if (!run || String(run.id) !== runId || run.path !== '.github/workflows/survey.yml' ||
-      run.status !== 'completed')
+      run.status !== 'completed' || !/^[0-9a-f]{40}$/.test(run.head_sha || ''))
     throw Error(`normal survey run ${runId} does not match its pinned workflow and source commit`)
   const sameCommit = /^[0-9a-f]{40}$/.test(workflowCommit || '') && run.head_sha === workflowCommit
   if (!sameCommit && run.head_sha !== historicalCommit)
@@ -210,13 +210,21 @@ export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
   const surveyedFiles = validateSurveyCandidateFiles(normal)
   const baseline = validateFrontendEvidenceManifest(manifest)
   const meta = normal.metadata
-  const approvedTranslator = APPROVED_FRONTEND_RECOVERY_RUNS.get(String(meta.workflowRunId))
+  const historicalTranslator = APPROVED_FRONTEND_RECOVERY_RUNS.get(String(meta.workflowRunId))
+  const sameCommit = /^[0-9a-f]{40}$/.test(meta.sourceCommit || '') &&
+    frontend?.execution?.workflowCommit === meta.sourceCommit &&
+    frontend?.execution?.translatorCommit === meta.sourceCommit
+  const approvedTranslator = sameCommit ? meta.sourceCommit : historicalTranslator
   if (meta.upstreamCommit !== PINNED_COMMIT || frontend?.upstreamCommit !== PINNED_COMMIT ||
       frontend.baseline?.inventorySha256 !== normal.inventorySha256 ||
       frontend.baseline?.files !== baseline.fileCount || frontend.baseline?.candidates !== baseline.candidateCount ||
       frontend.bridgeSha256 !== meta.bridgeSha256 || frontend.execution?.sourceCommit !== meta.sourceCommit ||
       frontend.execution?.normalWorkflowRunId !== String(meta.workflowRunId) ||
-      frontend.execution?.translatorCommit !== approvedTranslator)
+      frontend.execution?.translatorCommit !== approvedTranslator ||
+      (!sameCommit && (historicalTranslator !== meta.sourceCommit || frontend.execution?.workflowCommit === meta.sourceCommit)) ||
+      !/^[0-9a-f]{40}$/.test(frontend.execution?.workflowCommit || '') ||
+      !/^[0-9a-f]{40}$/.test(frontend.execution?.translatorCommit || '') ||
+      frontend.execution?.workflowRunId == null)
     throw Error('normal and frontend evidence do not share the same source, Bridge, and inventory hashes')
   if (!Array.isArray(frontend.results) || frontend.results.length !== manifest.files.length)
     throw Error('frontend evidence does not cover the exact manifest')
