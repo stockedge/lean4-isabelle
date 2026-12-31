@@ -7596,14 +7596,14 @@ lemma bridge_intmodule_nsmul_two_three_cancel:
   shows "x + y + z = 0"
 proof -
   have doubled: "bridge_intmodule_nsmul (2::nat) (x + bridge_intmodule_nsmul (3::nat) z) = 0"
-    using sum link by (simp add: bridge_intmodule_nsmul_add; abel)
+    using sum link by (simp add: bridge_intmodule_nsmul_add ac_simps)
   have cancel: "x + bridge_intmodule_nsmul (3::nat) z = 0"
   proof -
     have equal: "bridge_intmodule_nsmul (2::nat) (x + bridge_intmodule_nsmul (3::nat) z) = bridge_intmodule_nsmul (2::nat) 0"
       using doubled by simp
     show ?thesis by (rule bridge_intmodule_nsmul_cancel[OF inj equal]; simp)
   qed
-  show ?thesis using link cancel by (simp add: bridge_intmodule_nsmul_three; abel)
+  show ?thesis using link cancel by (simp add: bridge_intmodule_nsmul_three ac_simps)
 qed
 lemma bridge_intmodule_nsmul_two_three_neg_cancel:
   fixes x y z :: "'a::ab_group_add"
@@ -7614,7 +7614,7 @@ lemma bridge_intmodule_nsmul_two_three_neg_cancel:
   shows False
 proof -
   have sum: "bridge_intmodule_nsmul (2::nat) x + bridge_intmodule_nsmul (3::nat) y = 0"
-    using scalar by (simp add: bridge_intmodule_zsmul_neg_three; abel)
+    using scalar by (simp add: bridge_intmodule_zsmul_neg_three ac_simps)
   have result: "x + y + z = 0"
     by (rule bridge_intmodule_nsmul_two_three_cancel[OF inj sum link])
   with not_zero show False by contradiction
