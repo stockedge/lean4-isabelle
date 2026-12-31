@@ -26,7 +26,7 @@ for (const name of names) {
   const id = row.match(/^(l\d+) /)?.[1]
   const block = theory.split(/(?=^lemma l\d+:)/m).find(text => text.startsWith(`lemma ${id}:`))
   assert.ok(block, `missing generated theorem for ${name}`)
-  assert.match(block, /zmod_int zdiv_int of_nat_diff bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub/,
+  assert.match(block, /zmod_int of_nat_diff bridge_int_nat_div bridge_int_nat_div_sgn bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub/,
     `${name} did not select the Nat/Int conversion route`)
   assert.match(block, /; fail\) \| \(/, `${name} must preserve the existing fallback`)
 }

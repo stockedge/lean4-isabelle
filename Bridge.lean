@@ -4571,6 +4571,18 @@ next
 qed
 definition bridge_signed_nat :: "nat \<Rightarrow> nat \<Rightarrow> int" where
   "bridge_signed_nat x m = (if 2*x < m then int x else int x - int m)"
+lemma bridge_signed_abs_half_pow:
+  "nat (abs (bridge_signed_nat (((2::nat)^(w-1)) mod (2::nat)^w) ((2::nat)^w))) mod (2::nat)^w =
+    ((2::nat)^(w-1)) mod (2::nat)^w" for w :: nat
+proof (cases w)
+  case 0 then show ?thesis by (simp add: bridge_signed_nat_def)
+next
+  case (Suc k)
+  have h: "(2::nat)^k < (2::nat)^(Suc k)" by simp
+  have u: "((2::nat)^(Suc k - 1) mod (2::nat)^(Suc k)) = (2::nat)^k" using h by simp
+  have m: "(2::nat)^(Suc k) = 2 * (2::nat)^k" by (simp add: power_Suc)
+  show ?thesis using Suc h u m by (simp add: bridge_signed_nat_def)
+qed
 lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
   by (simp add: bridge_signed_nat_def)
@@ -4808,6 +4820,25 @@ proof -
   have cast: "int (a + m - b) = (int a - int b) + int m"
     using b_le by (simp add: of_nat_diff algebra_simps)
   show ?thesis by (simp add: zmod_int cast)
+qed
+lemma bridge_int_nat_div:
+  fixes a b :: nat
+  shows "int (a div b) = int a div int b"
+proof (cases b)
+  case 0 then show ?thesis by simp
+next
+  case (Suc k)
+  have pos: "0 < b" using Suc by simp
+  show ?thesis using pos by (simp add: zdiv_int)
+qed
+lemma bridge_int_nat_div_sgn:
+  fixes a b :: nat
+  shows "int (a div b) = sgn (int b) * (int a div abs (int b))"
+proof (cases b)
+  case 0 then show ?thesis by simp
+next
+  case (Suc k)
+  show ?thesis using Suc by (simp add: zdiv_int)
 qed
 "#
 
@@ -6795,7 +6826,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if hasBitVecGetLsbDOfNatConclusion info.type then
             "  by (((rule allI)+; simp only: bridge_bit_at bridge_bit_mod_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
-            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow; fail) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow bridge_signed_abs_nat_mod bridge_signed_abs_half_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (" ++ standard ++ "))"
           else if prop.contains " OR " && hasBitParityRewrite prop then
@@ -6811,7 +6842,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
           else if hasNatModDivCastToInt info.type then
-            "  by (((rule allI | rule impI)+; simp add: zmod_int zdiv_int of_nat_diff bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub; fail) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; simp add: zmod_int of_nat_diff bridge_int_nat_div bridge_int_nat_div_sgn bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
@@ -7048,7 +7079,7 @@ lemma bridge_lexD:
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
   if out.contains "bridge_nat_mod_add_cancel" then
     out := out.replace "lemma l0:" (natModAddLaws ++ "lemma l0:")
-  if out.contains "bridge_int_nat_mod_wrapped_sub" then
+  if out.contains "bridge_int_nat_mod_wrapped_sub" || out.contains "bridge_int_nat_div" then
     out := out.replace "lemma l0:" (natIntModLaws ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
