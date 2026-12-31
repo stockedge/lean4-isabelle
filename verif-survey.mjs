@@ -18,9 +18,10 @@ export function verifBuildFailure(result) {
   return (result.error?.message || log || `lake build exited with status ${result.status}`).slice(-2000)
 }
 
-export function surveyInvocation({ file, root, bridge, input, output, manifest, base, lean = 'lean', lake = 'lake', officialElab = false }) {
+export function surveyInvocation({ file, root, bridge, input, output, manifest, base, lean = 'lean', lake = 'lake', officialElab = false, strictProofTerms = false }) {
+  if (officialElab && strictProofTerms) throw Error('strict proof-term mode is not yet combined with official elab mode')
   if (officialElab && usesVerifLakeProject(file)) throw Error('official elab mode is not available for Verif Lake files')
-  const mode = officialElab ? '--survey-official' : '--survey'
+  const mode = strictProofTerms ? '--survey-strict-proof-terms' : officialElab ? '--survey-official' : '--survey'
   const args = ['--run', bridge, mode, input, output, manifest]
   if (usesVerifLakeProject(file)) {
     return { command: lake, args: ['env', 'lean', ...args], cwd: verifProjectRoot(root) }

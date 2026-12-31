@@ -239,6 +239,12 @@ test('each checked batch is bound to its immutable ROOT snapshot, theory bytes a
     assert.throws(() => verifySessionEvidenceRecords(records, { readArtifact,
       checkedParts: [{ name: 'Survey0', status: 'batch-checked' }, { name: 'Survey1', status: 'batch-checked' }] }),
     /session log hash mismatch/)
+    const incompleteLog = 'Building LeanSurvey ...\nBuild failed before the session finished.\n'
+    writeFileSync(join(root, 'session0.log'), incompleteLog)
+    records[0].logSha256 = createHash('sha256').update(incompleteLog).digest('hex')
+    assert.throws(() => verifySessionEvidenceRecords(records, { readArtifact,
+      checkedParts: [{ name: 'Survey0', status: 'batch-checked' }, { name: 'Survey1', status: 'batch-checked' }] }),
+    /completion marker differs from its build log/)
     const freeConstructor = `theory Survey0 imports Main begin\nlemma l0: "BridgeC0_0 1 = BridgeC0_0 1" by simp\nend\n`
     const freeConstructorHash = createHash('sha256').update(freeConstructor).digest('hex')
     const restoredLog = 'Building LeanSurvey ...\nFinished LeanSurvey (0:00:01 elapsed time)\n'

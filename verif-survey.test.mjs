@@ -33,5 +33,10 @@ test('uses Lake env for Verif while retaining ordinary fixture invocation', () =
     command: 'lean', args: ['--run', '/repo/Bridge.lean', '--survey-official', '/tmp/Input.lean', '/tmp/Replay.thy', '/tmp/lines'],
     cwd: '/tmp/survey'
   })
+  assert.deepEqual(surveyInvocation({ ...args, file: 'tests/elab/X.lean', strictProofTerms: true }), {
+    command: 'lean', args: ['--run', '/repo/Bridge.lean', '--survey-strict-proof-terms', '/tmp/Input.lean', '/tmp/Replay.thy', '/tmp/lines'],
+    cwd: '/tmp/survey'
+  })
+  assert.throws(() => surveyInvocation({ ...args, officialElab: true, strictProofTerms: true }), /not yet combined/)
   assert.throws(() => surveyInvocation({ ...args, officialElab: true }), /not available for Verif/)
 })

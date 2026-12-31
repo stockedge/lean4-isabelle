@@ -1,0 +1,112 @@
+name: Strict official proof-term survey
+on:
+  push:
+    branches: [codex/strict-proof-term-ci]
+  workflow_dispatch:
+    inputs:
+      scope:
+        type: choice
+        options: [focused, all]
+        default: focused
+        required: true
+permissions:
+  contents: read
+jobs:
+  survey:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON((inputs.scope || 'focused') == 'all' && '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]' || '[0]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned Lean and Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 3600 --show-error -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 30 --max-time 3600 --show-error -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            doc/examples
+      - name: Build pinned inventory
+        run: node audit.mjs upstream
+      - name: Run exact proof-term survey
+        env:
+          SCOPE: ${{ inputs.scope || 'focused' }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ (inputs.scope || 'focused') == 'all' && '20' || '1' }}
+          SHARD_LAYOUT: ${{ (inputs.scope || 'focused') == 'all' && 'balanced-v1' || 'modulo' }}
+        run: |
+          if [[ "$SCOPE" == all ]]; then
+            node strict-proof-survey.mjs upstream
+          else
+            unset SHARD
+            node strict-proof-survey.mjs upstream \
+              tests/elab/omega_examples.lean \
+              tests/elab/grind_countP.lean \
+              tests/elab/grind_11745.lean
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-term-survey-${{ matrix.shard }}
+          path: |
+            build/inventory.json
+            build/proof-term-survey/**
+          if-no-files-found: warn
+          retention-days: 30
+  report:
+    if: always()
+    needs: survey
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: leanprover/lean4
+          ref: 6be762c4573d467cf3159beda61a8e74cc269a36
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            doc/examples
+      - name: Rebuild the pinned inventory for independent verification
+        run: node audit.mjs upstream
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: proof-term-survey-*
+          path: build/proof-term-artifacts
+      - name: Validate pinned inventory, strict markers, Isabelle replay and oracle guards
+        env:
+          STRICT_SCOPE: ${{ inputs.scope || 'focused' }}
+        run: node strict-proof-report.mjs build/proof-term-artifacts "$STRICT_SCOPE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-term-coverage-${{ github.run_id }}
+          path: build/proof-term-coverage.json
+          if-no-files-found: warn
+          retention-days: 30

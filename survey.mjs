@@ -19,11 +19,14 @@ import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExt
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
 const root = process.argv[2]
 const officialElabCheckout = inspectOfficialElabCheckout(root)
+const strictProofTerms=process.env.STRICT_PROOF_TERMS==='1'
 const inventoryBytes=readFileSync('build/inventory.json')
 const inventory=JSON.parse(inventoryBytes.toString('utf8'))
 const {rows}=inventory
 const candidates=rows.filter(r=>r.candidates.length)
-const base=resolve('build/survey')
+const strictFiles=(process.env.STRICT_PROOF_FILES||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
+if(new Set(strictFiles).size!==strictFiles.length)throw Error('duplicate strict proof-term file filter')
+const base=resolve(strictProofTerms?'build/proof-term-survey/survey':'build/survey')
 mkdirSync(base,{recursive:true})
 const bridgeBytes=readFileSync('Bridge.lean')
 const shardCount=Number(process.env.SHARD_COUNT ?? 4)
@@ -33,7 +36,8 @@ const runMetadata={schema:1,upstreamCommit:inventory.summary.commit,
   sourceCommit:process.env.GITHUB_SHA??null,workflowRunId:process.env.GITHUB_RUN_ID??null,
   workflowAttempt:process.env.GITHUB_RUN_ATTEMPT??null,
   inventorySha256:createHash('sha256').update(inventoryBytes).digest('hex'),
-  bridgeSha256:createHash('sha256').update(bridgeBytes).digest('hex'),shard,shardCount,shardLayout}
+  bridgeSha256:createHash('sha256').update(bridgeBytes).digest('hex'),shard,shardCount,shardLayout,
+  ...(strictProofTerms?{proofMode:'exact-proof-term-v1',focusedFiles:strictFiles}:{})}
 writeFileSync(base+'/run-metadata.json',JSON.stringify(runMetadata,null,2)+'\n')
 // Keep one frontend process per fixture. Only the translator is shared.
 // A full survey always rebuilds it from this checkout before processing inputs.
@@ -57,7 +61,52 @@ writeFileSync(sessionEvidencePath,'')
 const counts={}
 const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
-  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...(entry.officialElab ? {officialElab:entry.officialElab} : {}),...extra})+'\n')
+  appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...(entry.officialElab ? {officialElab:entry.officialElab} : {}),...(entry.proofTermEvidence?{proofTermEvidence:entry.proofTermEvidence}:{}),...extra})+'\n')
+}
+const strictProofMarkerRows=theory=>({
+  accepted:[...theory.matchAll(/\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"\\])*") (l\d+) line (\d+) \*\)/g)]
+    .map(m=>({name:JSON.parse(m[1]),lemma:m[2],line:Number(m[3])})),
+  rejected:[...theory.matchAll(/\(\* PROOF_TERM_REJECT ("(?:\\.|[^"\\])*") ("(?:\\.|[^"\\])*") line (\d+) \*\)/g)]
+    .map(m=>({name:JSON.parse(m[1]),reason:JSON.parse(m[2]),line:Number(m[3])}))
+})
+function bindStrictProofMarkers({markers,candidates,sourceTheory}){
+  const issues=[]
+  const sourceNames=new Map(candidates.map(([line,name])=>[line,name]))
+  const bodyById=new Map()
+  const blocks=sourceTheory.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
+  blocks.shift()
+  for(const block of blocks){
+    const id=block.match(/^lemma (l\d+):/m)?.[1]
+    if(id)bodyById.set(id,block)
+  }
+  const accepted=[],seenNames=new Set(),seenIds=new Set(),seenLines=new Set()
+  for(const marker of markers.accepted){
+    const body=bodyById.get(marker.lemma)
+    if(sourceNames.get(marker.line)!==marker.name||!body){
+      issues.push(`unbound accept line ${marker.line} ${marker.name} ${marker.lemma}`)
+      continue
+    }
+    const markerText=`(* PROOF_TERM_ACCEPT ${JSON.stringify(marker.name)} ${marker.lemma} line ${marker.line} *)`
+    if(body.split(/\r?\n/)[1]?.trim()!==markerText)
+      issues.push(`accept marker is not adjacent to ${marker.lemma}`)
+    if(seenNames.has(marker.name)||seenIds.has(marker.lemma)||seenLines.has(marker.line))
+      issues.push(`duplicate accept ${marker.name} ${marker.lemma}`)
+    seenNames.add(marker.name);seenIds.add(marker.lemma);seenLines.add(marker.line)
+    accepted.push({line:marker.line,name:marker.name,lemma:marker.lemma,
+      bodySha256:createHash('sha256').update(body).digest('hex')})
+  }
+  const rejected=[],seenRejects=new Set()
+  for(const marker of markers.rejected){
+    if(sourceNames.get(marker.line)!==marker.name||seenNames.has(marker.name)||seenRejects.has(marker.line)||seenLines.has(marker.line)){
+      issues.push(`unbound reject ${marker.name}`)
+      continue
+    }
+    seenRejects.add(marker.line)
+    rejected.push({line:marker.line,name:marker.name,reason:marker.reason})
+  }
+  const markedLines=new Set([...seenLines,...seenRejects])
+  const unmarked=candidates.filter(([line])=>!markedLines.has(line)).map(([line,kind])=>({line,kind}))
+  return {accepted,rejected,unmarked,issues,valid:issues.length===0}
 }
 if(shardLayout!=='modulo' && shardLayout!==balancedSurveyLayout) throw Error('invalid survey layout')
 if(shardLayout===balancedSurveyLayout && (shard===null || shardCount!==balancedSurveyShardCount))
@@ -69,8 +118,9 @@ if(shardLayout===balancedSurveyLayout){
   writeFileSync(base+'/partition.json',JSON.stringify({layout:shardLayout,shardCount,shard})+'\n')
 } else rmSync(base+'/partition.json',{force:true})
 const belongsToShard=(r,i)=>shard===null||shardAssignments.get(r.file)===shard
-const selected=candidates.filter((r,i)=>belongsToShard(r,i) &&
-  (!process.argv[3] || r.file.includes(process.argv[3])))
+const fileSelected=r=>strictProofTerms&&strictFiles.length?strictFiles.includes(r.file):
+  (!process.argv[3] || r.file.includes(process.argv[3]))
+const selected=candidates.filter((r,i)=>belongsToShard(r,i) && fileSelected(r))
 const verifSelected=selected.filter(r=>usesVerifLakeProject(r.file))
 let verifBuildFailure
 if(verifSelected.length){
@@ -84,12 +134,17 @@ if(verifSelected.length){
 }
 const scripts=[]
 for (const [i,r] of candidates.entries()){
-  if(!belongsToShard(r,i)) continue
-  if(process.argv[3] && !r.file.includes(process.argv[3])) continue
+  if(!belongsToShard(r,i) || !fileSelected(r)) continue
   if(i%100===0) console.log(i,candidates.length,counts)
   const raw=readFixture(root,r.file)
+  const officialElabCandidate=isTrustedOfficialElabFile({file:r.file,source:raw,...officialElabCheckout,enabled:true})
+  if(strictProofTerms && officialElabCandidate){
+    r.officialElab='unvalidated-under-strict-proof-term-mode'
+    report(r,'strict-official-elab-uncovered',{reason:'official frontend mode has not been combined with strict proof-term mode'})
+    continue
+  }
   const officialElab=process.env.OFFICIAL_ELAB_PARITY==='1' &&
-    isTrustedOfficialElabFile({file:r.file,source:raw,...officialElabCheckout,enabled:true})
+    officialElabCandidate
   if(officialElab) r.officialElab='pinned-upstream'
   const exit=exitPosition(raw)
   r.diagnosticCases=guardedDiagnosticCases(raw,r.candidates)
@@ -121,14 +176,20 @@ for (const [i,r] of candidates.entries()){
   const useLake=usesVerifLakeProject(r.file)
   const invocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
     input:resolve(input),output:resolve(output),manifest:resolve(manifest),base,
-    lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake',officialElab})
+    lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake',officialElab,strictProofTerms})
   const extendedLiteralLookupTimeout=hasLiteralStringPosGetCandidate(raw,lines)
   const timeout=extendedLiteralLookupTimeout?300000:(process.platform==='win32'?300000:45000)
   const p=spawnSync(invocation.command,invocation.args,{cwd:invocation.cwd,
     env:useLake?process.env:leanEnv,timeout,
     maxBuffer:4000000,encoding:'utf8'})
   const log=(p.stdout||'')+'\n'+(p.stderr||'')
-  if(p.error?.code==='ETIMEDOUT' && lines.length>1 && new Set(lines).size===lines.length){
+  let strictMarkers
+  if(strictProofTerms){
+    r.proofTermEvidence={mode:'exact-proof-term-v1',
+      accepted:[],rejected:[],unmarked:[],issues:[],valid:false,
+      markerAccepts:[],markerRejects:[]}
+  }
+  if(!strictProofTerms && p.error?.code==='ETIMEDOUT' && lines.length>1 && new Set(lines).size===lines.length){
     let serial=0
     const recovered=await recoverTimedOutManifest(lines,async(subset,timeoutMs)=>{
       const suffix=`${i}-${serial++}`
@@ -137,7 +198,7 @@ for (const [i,r] of candidates.entries()){
       writeFileSync(retryManifest,subset.join(','))
       const retryInvocation=surveyInvocation({file:r.file,root,bridge:useLake?resolve('Bridge.lean'):bridge,
         input:resolve(input),output:retryOutput,manifest:retryManifest,base,
-        lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake',officialElab})
+        lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake',officialElab,strictProofTerms})
       const attemptResult=spawnSync(retryInvocation.command,retryInvocation.args,{cwd:retryInvocation.cwd,
         env:useLake?process.env:leanEnv,timeout:timeoutMs,maxBuffer:4000000,encoding:'utf8'})
       const attemptLog=(attemptResult.stdout||'')+'\n'+(attemptResult.stderr||'')
@@ -251,7 +312,9 @@ for (const [i,r] of candidates.entries()){
   r.rejected=rawRejected.filter(line=>!generatedNames.has(declarationName(line)))
   r.programs=rawPrograms.filter(line=>!generatedNames.has(declarationName(line)))
   r.unmapped=log.split(/\r?\n/).filter(s=>s.startsWith('UNMAPPED '))
-  const rawMap=log.split(/\r?\n/).filter(s=>/^l\d+ .* (true|false)$/.test(s))
+  const mapOutput=log.split(/\r?\n/).filter(s=>/^MAP l\d+ .* (true|false)$/.test(s))
+  const legacyMapOutput=log.split(/\r?\n/).filter(s=>/^l\d+ .* (true|false)$/.test(s))
+  const rawMap=(strictProofTerms&&mapOutput.length?mapOutput.map(line=>line.slice(4)):legacyMapOutput)
   const logLines=log.split(/\r?\n/)
   const leakedUnreachable=r.unreachable.filter(row=>row.name).filter(({name})=>{
     const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
@@ -286,6 +349,11 @@ for (const [i,r] of candidates.entries()){
     continue
   }
   const thy=readFileSync(output,'utf8')
+  if(strictProofTerms){
+    strictMarkers=strictProofMarkerRows(thy)
+    r.proofTermEvidence.markerAccepts=strictMarkers.accepted
+    r.proofTermEvidence.markerRejects=strictMarkers.rejected
+  }
   const rawStatements=thy.match(/^lemma l\d+:/gm)||[]
   let separatedTheory
   try { separatedTheory=removeGeneratedSurveyLemmas(thy,rawMap,generatedNames) }
@@ -293,6 +361,14 @@ for (const [i,r] of candidates.entries()){
   const sourceTheory=separatedTheory.theory
   const statements=sourceTheory.match(/^lemma l\d+:/gm)||[]
   const map=separatedTheory.mapLines
+  if(strictProofTerms){
+    const bound=bindStrictProofMarkers({markers:strictMarkers,candidates:reachableCandidates,sourceTheory})
+    r.proofTermEvidence={...r.proofTermEvidence,...bound}
+  }
+  if(strictProofTerms && !r.proofTermEvidence.valid){
+    report(r,'strict-proof-term-marker-mismatch',{detail:r.proofTermEvidence.issues})
+    continue
+  }
   if(r.sources.length+r.unresolvedDiagnostics.length!==lines.length || r.missing.length ||
      rawStatements.length+rawRejected.length+rawPrograms.length!==parsedSources.length || rawStatements.length!==rawMap.length ||
      statements.length+r.rejected.length+r.programs.length!==r.sources.length || statements.length!==map.length ||
@@ -301,7 +377,10 @@ for (const [i,r] of candidates.entries()){
     report(r,'count-mismatch',{emitted:statements.length,generatedRemoved:separatedTheory.removed});continue
   }
   const name='Survey'+i
-  writeFileSync(base+'/'+name+'.thy',sourceTheory.replace(/^theory Replay /,'theory '+name+' '))
+  if(strictProofTerms)r.proofTermEvidence.sourceTheory=name
+  const storedTheory=sourceTheory.replace(/^theory Replay /,'theory '+name+' ')
+  writeFileSync(base+'/'+name+'.thy',storedTheory)
+  if(strictProofTerms)r.proofTermEvidence.theorySha256=createHash('sha256').update(storedTheory).digest('hex')
   // All generated declarations precede the lemmas. Each proof is independent.
   // Retain original lemma IDs across parts so the log maps back to Lean names.
   const blocks=sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
@@ -412,7 +491,7 @@ function check(group,adaptFile=null){
   const rootSha256=createHash('sha256').update(rootText).digest('hex')
   writeFileSync(base+'/'+rootSnapshot,JSON.stringify({sessionId,rootText,rootSha256})+'\n')
   const theories=group.map(s=>({name:s.name,sha256:createHash('sha256').update(readFileSync(base+'/'+s.name+'.thy')).digest('hex')}))
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation || s.largeArithmetic))?'timeout=180':'timeout=35','-D','build/survey'],
+  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation || s.largeArithmetic))?'timeout=180':'timeout=35','-D',base],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   if(process.env.SCOPE==='division')
