@@ -7152,6 +7152,9 @@ lemma bridge_intmodule_nsmul_neg [simp]:
   "bridge_intmodule_nsmul n (-x) = - bridge_intmodule_nsmul n x"
   for n and x :: "'a::ab_group_add"
   by (induction n) (simp_all add: algebra_simps)
+lemma bridge_intmodule_nsmul_zero [simp]:
+  "bridge_intmodule_nsmul n (0::'a::monoid_add) = 0"
+  by (induction n) (simp_all add: bridge_intmodule_nsmul.simps)
 lemma bridge_intmodule_nsmul_cancel:
   fixes x y :: "'a::monoid_add"
   assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::monoid_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
