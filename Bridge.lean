@@ -7613,8 +7613,12 @@ lemma bridge_intmodule_nsmul_two_three_neg_cancel:
     and link: "y = bridge_intmodule_nsmul (2::nat) z"
   shows False
 proof -
+  have scalar_rev: "- bridge_intmodule_nsmul (3::nat) y = bridge_intmodule_nsmul (2::nat) x"
+    using scalar by (simp add: bridge_intmodule_zsmul_neg_three)
+  have scalar': "bridge_intmodule_nsmul (2::nat) x = - bridge_intmodule_nsmul (3::nat) y"
+    by (rule sym[OF scalar_rev])
   have sum: "bridge_intmodule_nsmul (2::nat) x + bridge_intmodule_nsmul (3::nat) y = 0"
-    using scalar by (simp add: bridge_intmodule_zsmul_neg_three ac_simps)
+    using scalar' by (simp add: add_eq_0_iff2)
   have result: "x + y + z = 0"
     by (rule bridge_intmodule_nsmul_two_three_cancel[OF inj sum link])
   with not_zero show False by contradiction
