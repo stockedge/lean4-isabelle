@@ -18,8 +18,9 @@
       "unverified": 11246
     },
     "evidence": {
-      "frontendRecoveryFiles": 177,
-      "verifiedAttemptRecords": 1005,
+      "frontendRecoveryFilesExamined": 177,
+      "filesWithIsabelleAttempts": 16,
+      "filesWithCheckedLemmaIds": 13,
       "fullFileCheckedByFrontendRecovery": false
     },
     "scope": "Same-commit declaration-level join for translator 3d25fbc. Supplemental frontend evidence does not imply full-file verification and is not combined with survey25."
