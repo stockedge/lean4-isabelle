@@ -4592,7 +4592,7 @@ next
   have signed_mod:
     "nat (abs (bridge_signed_nat (((2::nat)^(Suc k - 1)) mod (2::nat)^(Suc k)) ((2::nat)^(Suc k)))) mod (2::nat)^(Suc k) = (2::nat)^k"
     by (simp only: half m signed_abs nat_pow mod_less[OF hbelow])
-  show ?thesis by (subst Suc; rule trans[OF signed_mod half_mod[symmetric]])
+  show ?thesis by (simp only: Suc; rule trans[OF signed_mod half_mod[symmetric]])
 qed
 lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
