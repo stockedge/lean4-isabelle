@@ -49,6 +49,21 @@ const autoParamTheory = readFileSync(`${dir}/AutoParam.thy`, 'utf8')
 assert.match(autoParamTheory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(autoParamTheory, /bridge_category_id0 x2/)
 
+const inheritedSource = readFileSync('CategoryInheritedRegression.lean', 'utf8')
+writeFileSync(`${dir}/inherited-manifest.txt`, String(sourceLine(inheritedSource, 'category_inherited_id_left')))
+const inheritedLog = execFileSync('lean', [
+  '--run', 'Bridge.lean', '--survey', 'CategoryInheritedRegression.lean',
+  `${dir}/Inherited.thy`, `${dir}/inherited-manifest.txt`
+], { encoding: 'utf8' })
+assert.match(inheritedLog, /^l0 category_inherited_id_left /m,
+  'inherited Quiver and CategoryStruct projections must map to the guarded category model')
+assert.doesNotMatch(inheritedLog, /unsupported CategoryTheory\.Category source shape/)
+const inheritedTheory = readFileSync(`${dir}/Inherited.thy`, 'utf8')
+assert.match(inheritedTheory, /bridge_category_comp0 x2 x2 x3/)
+assert.match(inheritedTheory, /bridge_category_id0 x2/)
+assert.doesNotMatch(inheritedTheory, /bridge_category_assoc/,
+  'an inherited class without associativity must not gain an unprovided law')
+
 const malformedSource = readFileSync('CategoryMalformedRegression.lean', 'utf8')
 writeFileSync(`${dir}/malformed-manifest.txt`, String(sourceLine(malformedSource, 'malformed_category')))
 const malformed = spawnSync('lean', [
