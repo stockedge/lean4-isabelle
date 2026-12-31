@@ -664,89 +664,53 @@ def ringKind? (t : Expr) : Option (RingKind × Bool) := do
 
 def intModuleType (t : Expr) : Bool := t == mkFVar ⟨`bridgeIntModule⟩
 
-partial def hasNestedIntModuleBinder (e : Expr) : Bool :=
-  match e with
-  | .forallE _ domain body _ =>
-    (domain.isAppOfArity `Lean.Grind.IntModule 1) ||
-      hasNestedIntModuleBinder domain || hasNestedIntModuleBinder body
-  | .app fn arg => hasNestedIntModuleBinder fn || hasNestedIntModuleBinder arg
-  | .lam _ domain body _ => hasNestedIntModuleBinder domain || hasNestedIntModuleBinder body
-  | .letE _ type value body _ =>
-    hasNestedIntModuleBinder type || hasNestedIntModuleBinder value || hasNestedIntModuleBinder body
-  | .mdata _ body => hasNestedIntModuleBinder body
-  | .proj _ _ value => hasNestedIntModuleBinder value
-  | _ => false
+def hasNestedIntModuleBinder (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``Lean.Grind.IntModule &&
+    (e.find? fun node =>
+      match node with
+      | .forallE _ domain _ _ => domain.isAppOfArity `Lean.Grind.IntModule 1
+      | _ => false).isSome
 
 def intModulePath (t d : Expr) (path : List Name) : Bool :=
   match path with
   | [] => d == mkFVar ⟨`bridgeIntModuleDict⟩
   | n :: ns => d.isAppOfArity n 2 && d.appFn!.appArg! == t && intModulePath t d.appArg! ns
 
-partial def hasIntModuleNsmulEqAssumption (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if let .forallE _ domain body _ := e then
-    let domain := domain.consumeMData
-    if domain.isAppOfArity ``Eq 3 then
+def hasIntModuleNsmulEqAssumption (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``HSMul.hSMul &&
+    (e.find? fun node => Id.run do
+      let .forallE _ domain _ _ := node.consumeMData | return false
+      let domain := domain.consumeMData
+      if !domain.isAppOfArity ``Eq 3 then return false
       let args := domain.getAppArgs
       let left := args[1]!.consumeMData
       let right := args[2]!.consumeMData
-      if left.isAppOfArity ``HSMul.hSMul 6 && right.isAppOfArity ``HSMul.hSMul 6 then
-        let l := left.getAppArgs
-        let r := right.getAppArgs
-        if l[0]!.isConstOf ``Nat && r[0]!.isConstOf ``Nat && l[0]! == r[0]! &&
-            l[1]! == r[1]! && l[2]! == r[2]! && l[4]! == r[4]! then
-          return true
-    return hasIntModuleNsmulEqAssumption body || hasIntModuleNsmulEqAssumption domain
-  if let .app fn arg := e then
-    return hasIntModuleNsmulEqAssumption fn || hasIntModuleNsmulEqAssumption arg
-  if let .lam _ domain body _ := e then
-    return hasIntModuleNsmulEqAssumption domain || hasIntModuleNsmulEqAssumption body
-  if let .letE _ type value body _ := e then
-    return hasIntModuleNsmulEqAssumption type || hasIntModuleNsmulEqAssumption value || hasIntModuleNsmulEqAssumption body
-  if let .proj _ _ value := e then return hasIntModuleNsmulEqAssumption value
-  return false
+      if !left.isAppOfArity ``HSMul.hSMul 6 || !right.isAppOfArity ``HSMul.hSMul 6 then return false
+      let l := left.getAppArgs
+      let r := right.getAppArgs
+      return l[0]!.isConstOf ``Nat && r[0]!.isConstOf ``Nat && l[0]! == r[0]! &&
+        l[1]! == r[1]! && l[2]! == r[2]! && l[4]! == r[4]!).isSome
 
-partial def containsIntModuleNsmul (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if e.isAppOfArity ``HSMul.hSMul 6 then
-    let args := e.getAppArgs
-    if args[0]!.isConstOf ``Nat then return true
-  if let .app fn arg := e then
-    return containsIntModuleNsmul fn || containsIntModuleNsmul arg
-  if let .forallE _ domain body _ := e then
-    return containsIntModuleNsmul domain || containsIntModuleNsmul body
-  if let .lam _ domain body _ := e then
-    return containsIntModuleNsmul domain || containsIntModuleNsmul body
-  if let .letE _ type value body _ := e then
-    return containsIntModuleNsmul type || containsIntModuleNsmul value || containsIntModuleNsmul body
-  if let .proj _ _ value := e then return containsIntModuleNsmul value
-  return false
+def containsIntModuleNsmul (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``HSMul.hSMul &&
+    (e.find? fun node => Id.run do
+      let node := node.consumeMData
+      if !node.isAppOfArity ``HSMul.hSMul 6 then return false
+      return node.getAppArgs[0]!.isConstOf ``Nat).isSome
 
-partial def hasIntModuleNsmulSumAssumption (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if let .forallE _ domain body _ := e then
-    let domain := domain.consumeMData
-    if domain.isAppOfArity ``Eq 3 then
+def hasIntModuleNsmulSumAssumption (e : Expr) : Bool :=
+  e.getUsedConstants.contains ``HAdd.hAdd &&
+    (e.find? fun node => Id.run do
+      let .forallE _ domain _ _ := node.consumeMData | return false
+      let domain := domain.consumeMData
+      if !domain.isAppOfArity ``Eq 3 then return false
       let args := domain.getAppArgs
-      let left := args[1]!.consumeMData
-      let right := args[2]!.consumeMData
-      if left.isAppOfArity ``HAdd.hAdd 6 then
-        let addArgs := left.getAppArgs
-        if containsIntModuleNsmul addArgs[4]! && containsIntModuleNsmul addArgs[5]! then
-          return true
-      if right.isAppOfArity ``HAdd.hAdd 6 then
-        let addArgs := right.getAppArgs
-        if containsIntModuleNsmul addArgs[4]! && containsIntModuleNsmul addArgs[5]! then
-          return true
-    return hasIntModuleNsmulSumAssumption body || hasIntModuleNsmulSumAssumption domain
-  if let .app fn arg := e then
-    return hasIntModuleNsmulSumAssumption fn || hasIntModuleNsmulSumAssumption arg
-  if let .lam _ domain body _ := e then
-    return hasIntModuleNsmulSumAssumption domain || hasIntModuleNsmulSumAssumption body
-  if let .letE _ type value body _ := e then
-    return hasIntModuleNsmulSumAssumption type || hasIntModuleNsmulSumAssumption value || hasIntModuleNsmulSumAssumption body
-  if let .proj _ _ value := e then return hasIntModuleNsmulSumAssumption value
-  return false
+      let isNsmulSum (term : Expr) : Bool := Id.run do
+        let term := term.consumeMData
+        if !term.isAppOfArity ``HAdd.hAdd 6 then return false
+        let addArgs := term.getAppArgs
+        return containsIntModuleNsmul addArgs[4]! && containsIntModuleNsmul addArgs[5]!
+      return isNsmulSum args[1]! || isNsmulSum args[2]!).isSome
 
 def intModuleBodies? (b : Expr) : Option Expr := do
   let t := mkFVar ⟨`bridgeIntModuleParameter⟩
@@ -6815,12 +6779,23 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else if prop.contains "bridge_rtc" then
           if prop.contains "\\<exists>" then "  by (intro allI impI; rule bridge_rtc_diamond[rotated], assumption, assumption, blast)"
           else "  by (intro allI impI; (assumption | rule bridge_rtc.base, assumption | rule bridge_rtc_trans, assumption, assumption | rule bridge_rtc_incl[rotated], assumption, blast))"
+        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
+            prop.contains "bridge_intmodule_zsmul (- (3::int))" &&
+            prop.contains "bridge_intmodule_nsmul (2::nat)" then
+          "  by (((intro allI impI; (rule bridge_intmodule_nsmul_two_three_neg_cancel, assumption, assumption, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
+        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
+            prop.contains "bridge_intmodule_nsmul (3::nat)" &&
+            prop.contains "bridge_intmodule_nsmul (2::nat)" then
+          "  by (((intro allI impI; (rule bridge_intmodule_nsmul_two_three_cancel, assumption, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
         else if hasIntModuleNsmulEqAssumption info.type &&
             (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
           "  by (((rule impI | rule allI)+; (rule bridge_intmodule_nsmul_cancel, assumption, assumption, simp); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if hasIntModuleNsmulSumAssumption info.type &&
             (info.type.find? fun e => e.isAppOf ``Lean.Grind.NoNatZeroDivisors).isSome then
           "  by (((rule impI | rule allI)+; (rule bridge_intmodule_nsmul_sum_cancel, assumption, assumption, simp); fail) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?))"
+        else if (info.type.find? fun e => e.isAppOfArity `Lean.Grind.NoNatZeroDivisors 2).isSome &&
+            prop.contains " + " && prop.contains "= (0::'a::ab_group_add)" then
+          "  by (((intro allI impI; (rule bridge_intmodule_double_zero_cancel, assumption, assumption; fail)) | (auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger)?)))"
         else if let some script := treeIdentity? ds prop then script
         else if let some script := treeInduction? ds prop then script
         else if prop.contains "(bridge_tree_op" then "  by auto"
@@ -6860,7 +6835,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         else if prop.contains "::field" && prop.contains " ^ " then
           "  by (auto simp: field_simps algebra_simps divide_simps; (algebra | simp add: power_Suc[symmetric]))"
         else if prop.contains "::field" then
-          "  by (auto simp: field_simps algebra_simps divide_simps)"
+          "  by (auto simp: field_simps algebra_simps divide_simps; (algebra | simp_all add: field_simps algebra_simps divide_simps))"
         else if prop.contains "bridge_lex" then
           "  by (intro allI impI; hypsubst; (erule bridge_lexD)+; auto simp: bridge_nat_cmp_def lists_eq_set split: if_splits; blast)"
         else if prop.contains "(rec_nat " && prop.contains " - Suc j" then
@@ -7642,6 +7617,51 @@ proof -
   have "x + y = 0" by (rule bridge_intmodule_nsmul_cancel[OF inj equal nonzero])
   then show ?thesis by (simp add: add_eq_0_iff2)
 qed
+lemma bridge_intmodule_double_zero_cancel:
+  fixes x :: "'a::ab_group_add"
+  assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::ab_group_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
+    and sum: "x + x = 0"
+  shows "x = 0"
+proof -
+  have equal: "bridge_intmodule_nsmul (2::nat) x = bridge_intmodule_nsmul (2::nat) 0"
+    using sum by simp
+  show ?thesis by (rule bridge_intmodule_nsmul_cancel[OF inj equal]; simp)
+qed
+lemma bridge_intmodule_nsmul_two_three_cancel:
+  fixes x y z :: "'a::ab_group_add"
+  assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::ab_group_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
+    and sum: "bridge_intmodule_nsmul (2::nat) x + bridge_intmodule_nsmul (3::nat) y = 0"
+    and link: "y = bridge_intmodule_nsmul (2::nat) z"
+  shows "x + y + z = 0"
+proof -
+  have doubled: "bridge_intmodule_nsmul (2::nat) (x + bridge_intmodule_nsmul (3::nat) z) = 0"
+    using sum link by (simp add: bridge_intmodule_nsmul_add ac_simps)
+  have cancel: "x + bridge_intmodule_nsmul (3::nat) z = 0"
+  proof -
+    have equal: "bridge_intmodule_nsmul (2::nat) (x + bridge_intmodule_nsmul (3::nat) z) = bridge_intmodule_nsmul (2::nat) 0"
+      using doubled by simp
+    show ?thesis by (rule bridge_intmodule_nsmul_cancel[OF inj equal]; simp)
+  qed
+  show ?thesis using link cancel by (simp add: bridge_intmodule_nsmul_three ac_simps)
+qed
+lemma bridge_intmodule_nsmul_two_three_neg_cancel:
+  fixes x y z :: "'a::ab_group_add"
+  assumes inj: "(\<forall>k::nat. (\<forall>x y::'a::ab_group_add. k \<noteq> 0 \<longrightarrow> bridge_intmodule_nsmul k x = bridge_intmodule_nsmul k y \<longrightarrow> x = y))"
+    and not_zero: "x + y + z \<noteq> 0"
+    and scalar: "bridge_intmodule_zsmul (- (3::int)) y = bridge_intmodule_nsmul (2::nat) x"
+    and link: "y = bridge_intmodule_nsmul (2::nat) z"
+  shows False
+proof -
+  have scalar_rev: "- bridge_intmodule_nsmul (3::nat) y = bridge_intmodule_nsmul (2::nat) x"
+    using scalar by (simp add: bridge_intmodule_zsmul_neg_three)
+  have scalar': "bridge_intmodule_nsmul (2::nat) x = - bridge_intmodule_nsmul (3::nat) y"
+    by (rule sym[OF scalar_rev])
+  have sum: "bridge_intmodule_nsmul (2::nat) x + bridge_intmodule_nsmul (3::nat) y = 0"
+    using scalar' by (simp add: add_eq_0_iff2)
+  have result: "x + y + z = 0"
+    by (rule bridge_intmodule_nsmul_two_three_cancel[OF inj sum link])
+  with not_zero show False by contradiction
+qed
 "#
     out := out.replace "lemma l0:" (equations ++ "lemma l0:")
   if out.contains "simp add: bridge_folds" then
@@ -7756,6 +7776,33 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
   by (cases n) simp_all
 "#
     out := out.replace "lemma l0:" (tails ++ "lemma l0:")
+  let hasAppendConsGoal := (out.splitOn "lemma l").any fun chunk =>
+    let statement := (chunk.splitOn "\n").headD ""
+    statement.contains " @ " && statement.contains " # " &&
+      statement.contains " = " && statement.contains "longleftrightarrow"
+  if hasAppendConsGoal then
+    let appendCons := r#"lemma bridge_append_cons [simp]:
+  "xs @ ys = a # zs \<longleftrightarrow> (xs = [] \<and> ys = a # zs) \<or> (\<exists>ws. xs = a # ws \<and> zs = ws @ ys)"
+  by (cases xs) auto
+"#
+    out := out.replace "lemma l0:" (appendCons ++ "lemma l0:")
+  let hasAppendReplicateGoal := (out.splitOn "lemma l").any fun chunk =>
+    let statement := (chunk.splitOn "\n").headD ""
+    statement.contains " @ " && statement.contains "replicate " &&
+      statement.contains " = " && statement.contains "longleftrightarrow"
+  if hasAppendReplicateGoal then
+    let appendReplicate := r#"lemma bridge_append_replicate [simp]:
+  "xs @ ys = replicate n a \<longleftrightarrow>
+    xs = replicate (length xs) a \<and> ys = replicate (length ys) a \<and> length xs + length ys = n"
+proof (induction xs arbitrary: n)
+  case Nil
+  then show ?case by (auto simp: length_replicate)
+next
+  case (Cons x xs)
+  then show ?case by (cases n) (simp_all add: Cons.IH)
+qed
+"#
+    out := out.replace "lemma l0:" (appendReplicate ++ "lemma l0:")
   if out.contains "rule bridge_filter_le" then
     out := out.replace "lemma l0:" (filterLemmas ++ "lemma l0:")
   if out.contains "bridge_log " || out.contains "bridge_tz " then
