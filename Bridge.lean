@@ -7113,6 +7113,7 @@ private structure StrictProofBinder where
   fvarId : FVarId
   valueName : String
   proofName : Option String
+  deriving Inhabited
 
 private def strictProofEmit (expression : Expr) (context : Array StrictProofBinder) : Except String String :=
   if context.any fun binder => binder.proofName.isSome &&
@@ -7704,6 +7705,171 @@ private def strictProofTermTranslation? (env : Environment) (ds : DataEnv)
       | .error error => return .error error
       | .ok proofText => return .ok (goalText, proofText)
 
+/-! A deliberately small source-term certificate fragment.  It accepts only
+   proposition parameters, implication premises, and exact references to
+   those premises.  The Isabelle side checks this term and derives the
+   emitted theorem from the checker soundness theorem. -/
+private inductive StrictCertFormula where
+  | atom (index : Nat)
+  | imp (left right : StrictCertFormula)
+  deriving Inhabited, Repr
+
+private inductive StrictCertProof where
+  | hyp (index : Nat)
+  | lam (body : StrictCertProof)
+  deriving Inhabited, Repr
+
+private structure StrictCertData where
+  formula : StrictCertFormula
+  proof : StrictCertProof
+  dataNames : Array String
+  deriving Inhabited, Repr
+
+private partial def strictCertFormula? (context : Array StrictProofBinder)
+    (expression : Expr) : MetaM (Except String StrictCertFormula) := do
+  match expression.consumeMData with
+  | .fvar id =>
+      match context.findIdx? (fun binder => binder.fvarId == id) with
+      | some index =>
+          let some binder := context[index]? | return .error "missing proposition binder"
+          if binder.proofName.isSome then
+            return .error "proof assumption used as a proposition atom"
+          let priorBinders := context.extract 0 (index + 1)
+          let atomCount := priorBinders.foldl (fun count (b : StrictProofBinder) =>
+            if b.proofName.isNone then count + 1 else count) 0
+          let atomIndex := atomCount - 1
+          return .ok (.atom atomIndex)
+      | none => return .error "proposition atom is outside its exact binder context"
+  | .forallE name domain codomain binderInfo => do
+      let left ← strictCertFormula? context domain
+      match left with
+      | .error error => return .error error
+      | .ok leftFormula =>
+          let domainSort ← Meta.inferType domain
+          unless ← Meta.isDefEq domainSort (mkSort .zero) do
+            return .error "only implication binders are supported inside proposition formulas"
+          Meta.withLocalDecl name binderInfo domain fun fvar => do
+            let proofName := s!"H{(context.filter (·.proofName.isSome)).size}"
+            let binder : StrictProofBinder := {
+              fvarId := fvar.fvarId!, valueName := "()", proofName := some proofName }
+            match ← strictCertFormula? (context.push binder) (codomain.instantiate1 fvar) with
+            | .error error => return .error error
+            | .ok rightFormula => return .ok (.imp leftFormula rightFormula)
+  | .mdata _ body => strictCertFormula? context body
+  | _ => return .error "proposition is outside the atom/implication fragment"
+
+private partial def strictCertSource? (type proof : Expr)
+    (context : Array StrictProofBinder) (dataNames : Array String)
+    (assumptions : Array StrictCertFormula) : MetaM (Except String StrictCertData) := do
+  match type.consumeMData, proof.consumeMData with
+  | .forallE name domain codomain binderInfo, .lam proofName proofDomain proofBody _ => do
+      unless domain.consumeMData == proofDomain.consumeMData do
+        return .error "source lambda domain differs from its declaration binder"
+      let isData := domain.consumeMData == mkSort .zero
+      let domainSort ← Meta.inferType domain
+      let isProof ← Meta.isDefEq domainSort (mkSort .zero)
+      unless isData || isProof do
+        return .error "only proposition parameters and implication premises are supported"
+      Meta.withLocalDecl name binderInfo domain fun fvar => do
+        if isData then
+          let binder : StrictProofBinder := {
+            fvarId := fvar.fvarId!, valueName := s!"x{dataNames.size}", proofName := none }
+          strictCertSource? (codomain.instantiate1 fvar) (proofBody.instantiate1 fvar)
+            (context.push binder) (dataNames.push binder.valueName) assumptions
+        else
+          let premise ← strictCertFormula? context domain
+          match premise with
+          | .error error => return .error s!"unsupported implication premise: {error}"
+          | .ok premiseFormula =>
+              let binder : StrictProofBinder := {
+                fvarId := fvar.fvarId!, valueName := "()",
+                proofName := some s!"H{assumptions.size}" }
+              strictCertSource? (codomain.instantiate1 fvar) (proofBody.instantiate1 fvar)
+                (context.push binder) dataNames (assumptions.push premiseFormula)
+  | .forallE .., _ => return .error "source proof does not preserve declaration binder structure"
+  | _, .lam .. => return .error "source proof has an extra lambda"
+  | target, source => do
+      let conclusion ← strictCertFormula? context target
+      match conclusion with
+      | .error error => return .error s!"unsupported conclusion: {error}"
+      | .ok conclusionFormula =>
+          let mut formula := conclusionFormula
+          for premise in assumptions.reverse do formula := .imp premise formula
+          let rec findProofIndex (i : Nat) : Except String Nat := do
+            if i >= context.size then throw "proof refers outside its exact binder context"
+            let binder : StrictProofBinder := context[context.size - 1 - i]!
+            match source with
+            | .fvar id =>
+                if binder.fvarId == id then
+                  if binder.proofName.isSome then
+                    let position := context.size - 1 - i
+                    let newer := context.extract (position + 1) context.size
+                    let slot := newer.foldl (fun count (b : StrictProofBinder) =>
+                      if b.proofName.isSome then count + 1 else count) 0
+                    return slot
+                  else throw "a proposition parameter was used as a proof"
+                else findProofIndex (i + 1)
+            | _ => throw "source proof is not a direct assumption reference"
+          match findProofIndex 0 with
+          | .error error => return .error error
+          | .ok index =>
+              let mut term : StrictCertProof := .hyp index
+              for _ in assumptions do term := .lam term
+              return .ok { formula, proof := term, dataNames }
+
+private partial def strictCertFormulaText : StrictCertFormula → String
+  | .atom index => s!"SCAtom {index}"
+  | .imp left right => s!"SCImp ({strictCertFormulaText left}) ({strictCertFormulaText right})"
+
+private partial def strictCertProofText : StrictCertProof → String
+  | .hyp index => s!"SCHyp {index}"
+  | .lam body => s!"SCLam ({strictCertProofText body})"
+
+private partial def strictCertGoalBodyText (dataNames : Array String) :
+    StrictCertFormula → Except String String
+  | .atom index =>
+      match dataNames[index]? with
+      | some name => .ok name
+      | none => .error "certificate atom has no source proposition binder"
+  | .imp left right => do
+      let leftText ← strictCertGoalBodyText dataNames left
+      let rightText ← strictCertGoalBodyText dataNames right
+      return s!"({leftText} \\<longrightarrow> {rightText})"
+
+private def strictCertIsabellePreamble : String :=
+  "datatype strict_cert_formula = SCAtom nat | SCImp strict_cert_formula strict_cert_formula\n" ++
+  "datatype strict_cert_proof = SCHyp nat | SCLam strict_cert_proof\n" ++
+  "fun strict_cert_check :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
+  "  \"strict_cert_check G (SCHyp n) A = (n < length G \\<and> nth G n = A)\"\n" ++
+  "| \"strict_cert_check G (SCLam p) (SCImp A B) = strict_cert_check (A # G) p B\"\n" ++
+  "| \"strict_cert_check G (SCLam p) A = False\"\n" ++
+  "inductive strict_cert_typing :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
+  "  strict_cert_hyp: \"n < length G \\<Longrightarrow> nth G n = A \\<Longrightarrow> strict_cert_typing G (SCHyp n) A\"\n" ++
+  "| strict_cert_lam: \"strict_cert_typing (A # G) p B \\<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)\"\n" ++
+  "lemma strict_cert_check_sound: \"strict_cert_check G p A \\<Longrightarrow> strict_cert_typing G p A\"\n" ++
+  "proof (induction p arbitrary: G A)\n" ++
+  "  case (SCHyp n)\n" ++
+  "  then show ?case by (auto intro: strict_cert_typing.strict_cert_hyp)\n" ++
+  "next\n" ++
+  "  case (SCLam p)\n" ++
+  "  then show ?case\n" ++
+  "  proof (cases A)\n" ++
+  "    case (SCAtom n)\n" ++
+  "    then show ?thesis using SCLam.prems by simp\n" ++
+  "  next\n" ++
+  "    case (SCImp B C)\n" ++
+  "    have body: \"strict_cert_typing (B # G) p C\"\n" ++
+  "      using SCLam.IH[of \"B # G\" C] SCLam.prems SCImp by simp\n" ++
+  "    show ?thesis using strict_cert_typing.strict_cert_lam[OF body] SCImp by simp\n" ++
+  "  qed\n" ++
+  "qed\n" ++
+  "fun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
+  "  \"strict_cert_holds r (SCAtom n) = r n\"\n| \"strict_cert_holds r (SCImp A B) = (strict_cert_holds r A \\<longrightarrow> strict_cert_holds r B)\"\n" ++
+  "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\<in> set G. strict_cert_holds r B) \\<Longrightarrow> strict_cert_holds r A\"\n" ++
+  "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem)\n" ++
+  "lemma strict_cert_sound: \"strict_cert_check [] p A \\<Longrightarrow> strict_cert_holds r A\"\n" ++
+  "  using strict_cert_typing_sound[OF strict_cert_check_sound] by simp\n"
+
 private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM Bool := do
   let topMismatch ← strictProofTermScript? env ds (mkConst ``False) (mkConst ``True.intro)
   let malformedAnd ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
@@ -7770,6 +7936,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       throwError "strict proof mutation rejection self-check failed"
     out := out ++ "(* PROOF_TERM_SELFTEST_REJECT \"invalid-mutation\" \"source proof type mismatch\" *)\n"
   let mut stringPosGetDefined := false
+  let mut strictCertificateDefined := false
   let mut count := 0
   let names := env.constants.map₂.toList.map Prod.fst
   let mut ds : DataEnv := DataEnv.extendAll {} env names.toArray
@@ -7850,6 +8017,46 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
         continue
+      let certificate? ← attemptMetaBounded 5000 do
+        strictCertSource? info.type value #[] #[] #[]
+      if let some (.ok certificate) := certificate? then
+        if !strictCertificateDefined then
+          out := out ++ strictCertIsabellePreamble
+          strictCertificateDefined := true
+        let goalText? ← attemptMetaBounded 5000 (strictProofGoalText info.type #[])
+        if let some (.ok goalText) := goalText? then
+          let lemmaName := s!"l{count}"
+          let formulaText := strictCertFormulaText certificate.formula
+          let proofTermText := strictCertProofText certificate.proof
+          let checkerName := s!"strict_cert_checked_{lemmaName}"
+          let bodyGoalText ← match strictCertGoalBodyText certificate.dataNames certificate.formula with
+            | .ok text => pure text
+            | .error _ => continue
+          let valuation := "(\\<lambda>i. nth [" ++
+            String.intercalate ", " certificate.dataNames.toList ++ "] i)"
+          let fixed := String.intercalate "\n" <| certificate.dataNames.toList.map fun name =>
+            s!"  fix {name} :: bool"
+          let checker := s!"lemma {checkerName}: \"strict_cert_check [] ({proofTermText}) ({formulaText})\"\n" ++
+            "  by (simp add: strict_cert_check.simps)\n"
+          let proof := "proof (rule allI)+\n" ++ fixed ++ "\n" ++
+            s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} ({formulaText})\"\n" ++
+            s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
+            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps nth_Cons_0 nth_Cons_Suc]\n" ++
+            s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
+          let typeExpr := strictJsonString (reprStr info.type)
+          let valueExpr := strictJsonString (reprStr value)
+          let formulaJson := strictJsonString formulaText
+          let proofJson := strictJsonString proofTermText
+          let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} type-expr {typeExpr} value-expr {valueExpr} formula {formulaJson} proof {proofJson} *)"
+          let proofComment := s!"(* PROOF_TERM_ACCEPT {nameText} {lemmaName} line {sourceLine} *)"
+          out := out ++ checker ++ s!"lemma {lemmaName}: \"{goalText}\"\n{proofComment}\n{comment}\n{proof}\n"
+          out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++ lemmaName ++
+            " " ++ checkerName ++ "}) then () else error \"oracle dependency: " ++ lemmaName ++ "\"\\<close>\n"
+          IO.println s!"MAP {lemmaName} {n} {axs} true"
+          IO.println s!"PROOF_TERM_ACCEPT {n} {lemmaName}"
+          IO.println s!"SOURCE_TERM_CERTIFICATE_ACCEPT {n} {lemmaName}"
+          count := count + 1
+          continue
       let translated? ← attemptMetaBounded 5000
         (strictProofTermTranslation? env ds info.type value)
       match translated? with
