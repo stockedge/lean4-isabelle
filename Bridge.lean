@@ -3878,6 +3878,7 @@ structure DataEnv where
   relations : Nat := 0
   relInfo : Array (String × Nat × String) := #[]
   declarations : String := ""
+  datatypeDeclarations : Array String := #[]
   count : Nat := 0
 
 private def datatypeMarker? (e : Expr) : Option (Nat × Bool) := do
@@ -4045,16 +4046,48 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
       return s!"\"bridge_data_valid{i} {pattern} = {body}\""
     declarations := declarations ++ s!"fun bridge_data_valid{i} :: \"bridge_data{i} \\<Rightarrow> bool\" where\n" ++
       String.intercalate " |\n" clauses.toList ++ "\n"
-  return {ds with symbols, declarations, count := i+1}
+  let datatypeDeclaration := (declarations.drop ds.declarations.length).toString
+  let next := {ds with symbols, declarations, count := i+1}
+  return {next with datatypeDeclarations := (next.datatypeDeclarations.push datatypeDeclaration)}
 
 def DataEnv.extendAll (ds : DataEnv) (env : Environment) (names : Array Name) : DataEnv := Id.run do
+  let candidates := names.filter fun n =>
+    match env.constants.map₂.find? n with
+    | some (.inductInfo _) => true
+    | _ => false
+  let ordered := candidates.mergeSort Name.lt
   let mut out := ds
-  for _ in [:names.size + 1] do
+  for _ in [:ordered.size + 1] do
     let previousCount := out.count
-    for n in names.mergeSort Name.lt do
+    for n in ordered do
       if let some next := out.extend env n then out := next
     if out.count == previousCount then break
   return out
+
+private def hasBridgeDataReference (text : String) (index : Nat) : Bool := Id.run do
+  let marker := s!"bridge_data{index}"
+  for suffix in (text.splitOn marker).drop 1 do
+    if !(suffix.toList.head?.map Char.isDigit).getD false then return true
+  return false
+
+def DataEnv.pruneUnusedDatatypeDeclarations (ds : DataEnv) (output : String) : String := Id.run do
+  let allData := String.join ds.datatypeDeclarations.toList
+  if allData.isEmpty then return output
+  let withoutData := output.replace allData ""
+  let mut keep := Array.replicate ds.datatypeDeclarations.size false
+  for i in [:keep.size] do
+    if hasBridgeDataReference withoutData i then keep := keep.set! i true
+  for _ in [:keep.size] do
+    let previous := keep
+    for i in [:keep.size] do
+      if previous[i]! then
+        for j in [:keep.size] do
+          if hasBridgeDataReference ds.datatypeDeclarations[i]! j then keep := keep.set! j true
+    if keep == previous then break
+  let mut retained := #[]
+  for i in [:keep.size] do
+    if keep[i]! then retained := retained.push ds.datatypeDeclarations[i]!
+  return output.replace allData (String.join retained.toList)
 
 -- Erase a single type parameter only when every constructor field is
 -- either Nat or a direct recursive occurrence at that same parameter.
@@ -4448,9 +4481,6 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
   let mut term := input
   for _ in [:12] do
     if let .ok result := attempt term then return result
-    let aliasesExpanded := unfoldAbbrevTypes env term
-    if aliasesExpanded != term then
-      if let .ok result := attempt aliasesExpanded then return result
     let next := term.replace fun e => do
       -- Kernel projection reduction. Constructor parameters precede the
       -- fields. Preserve applications when the field itself is a function.
@@ -4499,6 +4529,11 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
     if next == term then break
     if next.approxDepth > 512 then throw "local definition expansion too deep"
     term := next
+  -- The ordinary expansion loop handles aliases as they become visible. Keep
+  -- one bounded final alias pass for chains longer than the loop budget.
+  let aliasesExpanded := unfoldAbbrevTypes env term
+  if aliasesExpanded != term then
+    if let .ok result := attempt aliasesExpanded then return result
   attempt term
 
 -- Expand local aliases and predicate combinators but keep previously
@@ -7934,6 +7969,7 @@ lemma bridge_eq_false: "\<not> P \<Longrightarrow> P = False" for P
   by blast
 "#
     out := out.replace "lemma l0:" (reflected ++ "lemma l0:")
+  out := ds.pruneUnusedDatatypeDeclarations out
   return out ++ "end\n"
 end Bridge
 

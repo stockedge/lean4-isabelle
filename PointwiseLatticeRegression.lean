@@ -746,6 +746,16 @@ elab "#assert_abbrev_datatype_fields_lower" : command => do
   let allData := Bridge.DataEnv.extendAll {} env #[``regressionEnvironment, ``regressionCommand]
   unless allData.symbols.contains ``regressionEnvironment do
     throwError "datatype dependencies were not discovered across passes"
+  let unusedOutput := environmentData.pruneUnusedDatatypeDeclarations
+      (environmentData.declarations ++ "lemma l0: True\n")
+  unless !unusedOutput.contains "datatype bridge_data0" &&
+      !unusedOutput.contains "datatype bridge_data1" do
+    throwError "unused discovered datatypes were retained in output"
+  let usedOutput := environmentData.pruneUnusedDatatypeDeclarations
+      (environmentData.declarations ++ "lemma l0: bridge_data1 x\n")
+  unless usedOutput.contains "datatype bridge_data0" &&
+      usedOutput.contains "datatype bridge_data1" do
+    throwError "used datatype dependencies were not retained transitively"
   let some (.defnInfo existsDef) := env.find? ``regressionCommandExists |
     throwError "existential datatype regression definition is missing"
   let some (.defnInfo negatedExistsDef) := env.find? ``regressionCommandNegatedExists |
