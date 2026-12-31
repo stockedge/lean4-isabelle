@@ -682,15 +682,38 @@ def regressionCustomPredicateOrder : Lean.Order.PartialOrder (Nat → Prop) wher
   rel_antisymm := fun {p q} hpq _ => hpq
 
 abbrev regressionFieldName := String
+abbrev regressionAddress := Nat
+
+theorem regressionAddressAliasEquality (address : regressionAddress) : address = address := rfl
 
 inductive regressionCommand where
   | skip
   | call (name : regressionFieldName)
   | seq (left right : regressionCommand)
 
+abbrev regressionCommandAlias := regressionCommand
+
+inductive regressionCommandListBox where
+  | box (commands : List regressionCommandAlias)
+
 inductive regressionEnvironment where
   | nil
   | snoc (rest : regressionEnvironment) (name : regressionFieldName) (body : regressionCommand)
+
+inductive regressionCharBox where
+  | box (value : Char)
+
+inductive regressionStringProduct where
+  | box (value : String × Nat)
+
+inductive regressionNestedCommandProduct where
+  | box (value : regressionCommand × Nat)
+
+def regressionCommandExists : Prop :=
+  ∃ command : regressionCommand, command = regressionCommand.skip
+
+def regressionCommandNegatedExists : Prop :=
+  ¬ (∃ command : regressionCommand, command = regressionCommand.skip)
 
 def regressionHeapPredicate : Type := (Nat → Option Nat) → Prop
 
@@ -704,9 +727,50 @@ elab "#assert_abbrev_datatype_fields_lower" : command => do
     | throwError "recursive datatype with an aliased String field was not accepted"
   let some environmentData := Bridge.DataEnv.extend commandData env ``regressionEnvironment
     | throwError "recursive datatype referring to the lowered command type was not accepted"
+  let some commandListData := Bridge.DataEnv.extend commandData env ``regressionCommandListBox
+    | throwError "container field with an alias to a validated datatype was not accepted"
   unless (environmentData.symbols.contains ``regressionCommand) &&
       (environmentData.symbols.contains ``regressionEnvironment) do
     throwError "recursive aliases were not mapped to the same datatype environment"
+  unless commandData.declarations.contains "fun bridge_data_valid0" &&
+      environmentData.declarations.contains "bridge_data_valid0 field2" &&
+      environmentData.declarations.contains "lists {c::nat. c < 55296" &&
+      commandListData.declarations.contains "lists {x::bridge_data0. bridge_data_valid0 x}" do
+    throwError "String fields lost their scalar-validity predicate"
+  let some commandMarker := commandData.symbols.find? ``regressionCommand |
+    throwError "translated command marker is missing"
+  let some (commandDomain, _) := Bridge.carrier? commandMarker |
+    throwError "validated command carrier was not emitted"
+  unless commandDomain.contains "bridge_data_valid0" do
+    throwError "recursive command carrier was not restricted to valid String fields"
+  let allData := Bridge.DataEnv.extendAll {} env #[``regressionEnvironment, ``regressionCommand]
+  unless allData.symbols.contains ``regressionEnvironment do
+    throwError "datatype dependencies were not discovered across passes"
+  let some (.defnInfo existsDef) := env.find? ``regressionCommandExists |
+    throwError "existential datatype regression definition is missing"
+  let some (.defnInfo negatedExistsDef) := env.find? ``regressionCommandNegatedExists |
+    throwError "negated existential datatype regression definition is missing"
+  let some existsText := (Bridge.emit (environmentData.lower existsDef.value)).toOption |
+    throwError "validated datatype existential failed to emit"
+  let some negatedExistsText := (Bridge.emit (environmentData.lower negatedExistsDef.value)).toOption |
+    throwError "negated validated datatype existential failed to emit"
+  unless existsText.contains "bridge_data_valid0" && negatedExistsText.contains "bridge_data_valid0" do
+    throwError "existential or negated existential lost the valid datatype guard"
+  let some charData := Bridge.DataEnv.extend {} env ``regressionCharBox |
+    throwError "Char field datatype was not accepted"
+  unless charData.declarations.contains "c < 55296" &&
+      charData.declarations.contains "57344 \\<le> c" do
+    throwError "Char field datatype lost the Unicode scalar-value bounds"
+  if (Bridge.DataEnv.extend {} env ``regressionStringProduct).isSome then
+    throwError "unsupported composite String field was accepted without a scalar guard"
+  if (Bridge.DataEnv.extend commandData env ``regressionNestedCommandProduct).isSome then
+    throwError "unsupported composite validated-datatype field was accepted without a guard"
+  let some (.thmInfo aliasInfo) := env.find? ``regressionAddressAliasEquality |
+    throwError "address alias regression theorem is missing"
+  let some (aliasText, _) := (Bridge.translateType env {} aliasInfo.type).toOption |
+    throwError "transparent scalar type alias was not expanded after initial translation failure"
+  unless aliasText.contains "nat" && !aliasText.contains "regressionAddress" do
+    throwError "scalar type alias did not preserve its Nat representation"
 
 #assert_abbrev_datatype_fields_lower
 
