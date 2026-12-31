@@ -104,9 +104,27 @@ assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof ma
 assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 1,
   'only the exact assumption-reference proof is certified in this fixture')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) type-expr ("(?:\\.|[^"\\])*") value-expr ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
+const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
 assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,
   'same-type premise fixture must include independent source-term certificate evidence')
+const rawType = JSON.parse(JSON.parse(sourceCert[3]))
+const rawValue = JSON.parse(JSON.parse(sourceCert[4]))
+assert.equal(rawType.kind, 'forallE')
+assert.equal(rawType.binderInfo, 'default')
+assert.equal(rawType.domain.kind, 'sort')
+assert.equal(rawType.body.kind, 'forallE')
+assert.equal(rawType.body.domain.kind, 'bvar')
+assert.equal(rawType.body.domain.index, '0')
+assert.equal(rawType.body.body.kind, 'forallE')
+assert.equal(rawType.body.body.domain.index, '1')
+assert.equal(rawType.body.body.body.index, '2')
+assert.equal(rawValue.kind, 'lam')
+assert.equal(rawValue.body.kind, 'lam')
+assert.equal(rawValue.body.body.kind, 'lam')
+assert.equal(rawValue.body.body.domain.index, '1')
+assert.equal(rawValue.body.body.body.index, '0')
+assert.doesNotMatch(sourceCert[0], /Lean\.Expr\.(?:forallE|lam)/,
+  'raw expression payloads must be structural JSON rather than formatted Expr repr')
 const checkerBlock = theory.split(`lemma ${sourceCert?.[2]}:`)[1]?.split(/\nlemma |\nML /)[0]
 assert.match(checkerBlock ?? '', /strict_cert_check \[\] \(SCLam \(SCLam \(SCHyp 0\)\)\)/,
   'certificate must encode the second same-typed source premise as de Bruijn slot zero')

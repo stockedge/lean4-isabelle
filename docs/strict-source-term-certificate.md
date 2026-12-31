@@ -16,8 +16,10 @@ source lemma and its checker theorem.
 
 The `SOURCE_TERM_CERTIFICATE_ACCEPT` comment is separate from the existing
 `PROOF_TERM_ACCEPT` comment. It records the source name and line, source lemma
-name, checker lemma name, Lean type and value representations, and certificate
-formula and proof terms. A comment alone is not verification evidence: the
+name, checker lemma name, canonical recursive JSON for the untouched Lean type
+and value expressions, and certificate formula and proof terms. The raw JSON
+preserves expression constructors, binder names and kinds, universe levels,
+application nodes, literals, and de Bruijn indices. A comment alone is not verification evidence: the
 report must bind it to the pinned source file and generated lemma, and require
 a completed Isabelle session with the oracle guard. Certificate counts are a
 subset of strict proof-term acceptances; ordinary strict proof-term replays
