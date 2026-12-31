@@ -41,23 +41,24 @@ for (const name of ['bv_shift_right_signed', 'int_shift_right_floor']) assert.ma
 for (const name of ['bv_shift_left_signed', 'bv_shift_left_nested', 'bv_shift_left_one', 'int_shift_left']) assert.match(blocks.get(name), /\*.*2 \^/)
 assert.match(blocks.get('bv_natcast'), /mod \(2 \^/)
 assert.match(blocks.get('bv_mask_subtract'), /bridge_int_nat_mod_wrapped_sub/)
-const sessionDir = relative(process.cwd(), build).replaceAll(sep, '/')
+assert.match(blocks.get('bv_msb_eq_toInt'), /bridge_signed_nat_negative/)
 const prelude = theory.slice(0, theory.indexOf('lemma l0:'))
-const sessionLines = []
+const cases = []
 for (const [name, block] of blocks) {
   const id = renderLog.split(/\r?\n/).find(line => new RegExp(`^l\\d+ ${name} `).test(line))?.match(/^(l\d+) /)?.[1]
   const index = Number(id.slice(1))
   const caseName = `ShiftComplementCase${index}`
+  const caseDir = resolve(build, 'cases', caseName)
+  mkdirSync(caseDir, {recursive: true})
   const header = prelude.replace(/^theory ShiftComplementShort/m, `theory ${caseName}`)
   const caseBody = block.replace(/\nend\s*$/, '')
-  writeFileSync(resolve(build, `${caseName}.thy`), `${header}${caseBody}\nend\n`)
-  sessionLines.push(`session ${caseName} = HOL + theories ${caseName}`)
+  writeFileSync(resolve(caseDir, `${caseName}.thy`), `${header}${caseBody}\nend\n`)
+  writeFileSync(resolve(caseDir, 'ROOT'), `session ${caseName} = HOL + theories ${caseName}\n`)
+  cases.push({session: caseName, sessionDir: relative(process.cwd(), caseDir).replaceAll(sep, '/')})
 }
-writeFileSync(resolve(build, 'ROOT'), `${sessionLines.join('\n')}\n`)
 const logs = []
 const failures = []
-for (const line of sessionLines) {
-  const session = line.match(/^session (\S+)/)?.[1]
+for (const {session, sessionDir} of cases) {
   const args = ['build', '-c', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-d', sessionDir, session]
   const checked = process.platform === 'win32'
     ? spawnSync('cmd.exe', ['/d', '/s', '/c', `isabelle.cmd ${args.join(' ')}`], {encoding: 'utf8', maxBuffer: 4_000_000, timeout: 120_000})
