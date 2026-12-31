@@ -990,6 +990,8 @@ partial def ty (e : Expr) : Except String String := do
   if e.isConstOf ``Rat then return "rat"
   if e.isConstOf ``Ordering then return "bridge_order"
   if e.isConstOf ``Bool then return "bool"
+  if e.isConstOf ``Char then return "nat"
+  if e.isConstOf ``String then return "(nat list)"
   if e.isAppOfArity ``List 1 || e.isAppOfArity ``Array 1 then return s!"({← ty e.appArg!} list)"
   if e.isAppOfArity ``Option 1 then return s!"({← ty e.appArg!} option)"
   throw s!"unsupported type {e}"
