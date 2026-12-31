@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { APPROVED_FRONTEND_RECOVERY_RUNS, validateApprovedSurveyRun } from './frontend-joint-coverage.mjs'
 import { PINNED_COMMIT } from './parser-inventory.mjs'
 import { buildFrontendJointCoverage, selectCurrentFrontendFailures, validateSurveyShardIdentity,
   verifySessionEvidenceRecords, ordinaryReportArgs, assignSurveyShard } from './frontend-joint-coverage.mjs'
@@ -11,7 +12,23 @@ import { buildFrontendJointCoverage, selectCurrentFrontendFailures, validateSurv
 const file = 'tests/elab/sample.lean'
 const inventorySha256 = '1'.repeat(64)
 const bridgeSha256 = '2'.repeat(64)
-const sourceCommit = '3'.repeat(40)
+const sourceCommit = APPROVED_FRONTEND_RECOVERY_RUNS.get('52849232608')
+
+test('historical joint recovery accepts only exact surveyed run and translator pairs', () => {
+  assert.deepEqual([...APPROVED_FRONTEND_RECOVERY_RUNS], [
+    ['52849232608', 'df7304cc8647b517b83ef0e5d78dda78f436d0b5'],
+    ['52871565445', '3d25fbc8f0f7093053cc0de65a498bd22b56c6fa'],
+  ])
+  for (const [runId, sourceCommit] of APPROVED_FRONTEND_RECOVERY_RUNS) {
+    const run = { id: Number(runId), path: '.github/workflows/survey.yml', status: 'completed', head_sha: sourceCommit }
+    assert.deepEqual(validateApprovedSurveyRun(run, runId), { runId, sourceCommit, translatorCommit: sourceCommit })
+    assert.throws(() => validateApprovedSurveyRun({ ...run, head_sha: 'f'.repeat(40) }, runId), /does not match/)
+    assert.throws(() => validateApprovedSurveyRun({ ...run, path: '.github/workflows/focused.yml' }, runId), /does not match/)
+    assert.throws(() => validateApprovedSurveyRun({ ...run, status: 'in_progress' }, runId), /does not match/)
+  }
+  assert.throws(() => validateApprovedSurveyRun({ id: 123, path: '.github/workflows/survey.yml',
+    status: 'completed', head_sha: '3'.repeat(40) }, '123'), /not an approved historical run/)
+})
 const historicalManifest = JSON.parse(readFileSync(new URL('./frontend-evidence-manifest.json', import.meta.url), 'utf8'))
 
 function sample() {
@@ -22,14 +39,15 @@ function sample() {
     files: [{ file, status: 'frontend-or-driver-error', previouslyMappedSources: 0,
       possibleDeclarations: 1, candidates: [candidate] }] }
   const normal = { inventorySha256,
-    metadata: { upstreamCommit: PINNED_COMMIT, sourceCommit, workflowRunId: '10', workflowAttempt: '1', bridgeSha256 },
+    metadata: { upstreamCommit: PINNED_COMMIT, sourceCommit, workflowRunId: '52849232608', workflowAttempt: '1', bridgeSha256 },
     inventory: { rows: [{ file, candidates: [normalCandidate] }] },
     coverage: { commit: PINNED_COMMIT, guided: 0, reproved: 0, counts: { 'frontend-or-driver-error': 1 },
       files: [{ file, status: 'frontend-or-driver-error', proofGuided: 0, reproved: 0 }] },
     results: new Map([[file, { file, status: 'frontend-or-driver-error', mapping: [], sources: [],
       rejected: ['REJECT unsupported Hidden.sample sorryAx'], programs: [], missing: [4] }]]) }
   const frontend = { upstreamCommit: PINNED_COMMIT, bridgeSha256,
-    execution: { sourceCommit, workflowRunId: '11', workflowAttempt: '1' },
+    execution: { sourceCommit, workflowCommit: '4'.repeat(40), translatorCommit: sourceCommit,
+      normalWorkflowRunId: '52849232608', workflowRunId: '11', workflowAttempt: '1' },
     baseline: { inventorySha256, files: 1, candidates: 1 },
     results: [{ file, baselineCandidateCount: 1, previouslyMappedSources: 0, fullFileChecked: false,
       verifiedDeclarations: 1, candidates: [{ line: 4, count: 1, eligible: true }],
@@ -73,7 +91,7 @@ test('joint coverage refuses any ordinary source mapping before supplemental cre
 test('recovery selection uses only same-run frontend errors with zero mappings', () => {
   const input = sample()
   const selected = selectCurrentFrontendFailures(input.normal, input.manifest)
-  assert.equal(selected.baseline.runId, 10)
+  assert.equal(selected.baseline.runId, 52849232608)
   assert.equal(selected.baseline.attempt, 1)
   assert.equal(selected.baseline.inventorySha256, inventorySha256)
   assert.deepEqual(selected.files.map(row => row.file), [file])
@@ -124,7 +142,8 @@ test('empty current failure set yields a valid zero-supplement report', () => {
   input.normal.coverage.files[0].status = 'batch-checked'
   const manifest = selectCurrentFrontendFailures(input.normal, input.manifest)
   const frontend = { upstreamCommit: PINNED_COMMIT, bridgeSha256,
-    execution: { sourceCommit, workflowRunId: '12', workflowAttempt: '1', shardAttempts: [] },
+    execution: { sourceCommit, workflowCommit: '4'.repeat(40), translatorCommit: sourceCommit,
+      normalWorkflowRunId: '52849232608', workflowRunId: '12', workflowAttempt: '1', shardAttempts: [] },
     baseline: manifest.baseline, results: [] }
   const result = buildFrontendJointCoverage({ normal: input.normal, frontend, manifest })
   assert.deepEqual(result.totals, { officialCandidates: 1, ordinaryVerified: 0,

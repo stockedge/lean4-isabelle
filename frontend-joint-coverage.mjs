@@ -2,7 +2,7 @@
 // Join the ordinary 20-shard survey with validated recovery evidence for files
 // whose ordinary run actually failed in the frontend and mapped no sources.
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -13,6 +13,21 @@ import { PINNED_COMMIT } from './parser-inventory.mjs'
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const here = fileURLToPath(new URL('.', import.meta.url))
+
+export const APPROVED_FRONTEND_RECOVERY_RUNS = new Map([
+  ['52849232608', 'df7304cc8647b517b83ef0e5d78dda78f436d0b5'],
+  ['52871565445', '3d25fbc8f0f7093053cc0de65a498bd22b56c6fa'],
+])
+
+export function validateApprovedSurveyRun(run, expectedRunId) {
+  const runId = String(expectedRunId)
+  const sourceCommit = APPROVED_FRONTEND_RECOVERY_RUNS.get(runId)
+  if (!sourceCommit) throw Error(`normal survey run ${runId} is not an approved historical run`)
+  if (!run || String(run.id) !== runId || run.path !== '.github/workflows/survey.yml' ||
+      run.status !== 'completed' || run.head_sha !== sourceCommit)
+    throw Error(`normal survey run ${runId} does not match its pinned workflow and source commit`)
+  return { runId, sourceCommit, translatorCommit: sourceCommit }
+}
 
 function requiredSha(value, label) {
   if (!/^[0-9a-f]{64}$/.test(value || '')) throw Error(`invalid ${label} SHA-256`)
@@ -193,10 +208,13 @@ export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
   const surveyedFiles = validateSurveyCandidateFiles(normal)
   const baseline = validateFrontendEvidenceManifest(manifest)
   const meta = normal.metadata
+  const approvedTranslator = APPROVED_FRONTEND_RECOVERY_RUNS.get(String(meta.workflowRunId))
   if (meta.upstreamCommit !== PINNED_COMMIT || frontend?.upstreamCommit !== PINNED_COMMIT ||
       frontend.baseline?.inventorySha256 !== normal.inventorySha256 ||
       frontend.baseline?.files !== baseline.fileCount || frontend.baseline?.candidates !== baseline.candidateCount ||
-      frontend.bridgeSha256 !== meta.bridgeSha256 || frontend.execution?.sourceCommit !== meta.sourceCommit)
+      frontend.bridgeSha256 !== meta.bridgeSha256 || frontend.execution?.sourceCommit !== meta.sourceCommit ||
+      frontend.execution?.normalWorkflowRunId !== String(meta.workflowRunId) ||
+      frontend.execution?.translatorCommit !== approvedTranslator)
     throw Error('normal and frontend evidence do not share the same source, Bridge, and inventory hashes')
   if (!Array.isArray(frontend.results) || frontend.results.length !== manifest.files.length)
     throw Error('frontend evidence does not cover the exact manifest')
@@ -246,6 +264,8 @@ export function buildFrontendJointCoverage({ normal, frontend, manifest }) {
   return { schema: 1, source: 'same-commit-joint-survey-and-frontend-evidence',
     upstreamCommit: PINNED_COMMIT,
     execution: { sourceCommit: meta.sourceCommit, normalWorkflowRunId: meta.workflowRunId,
+      translatorCommit: frontend.execution.translatorCommit,
+      frontendWorkflowCommit: frontend.execution.workflowCommit,
       normalShardAttempts: meta.shardAttempts, frontendWorkflowRunId: frontend.execution.workflowRunId,
       frontendShardAttempts: frontend.execution.shardAttempts ??
         [{ shard: null, attempt: frontend.execution.workflowAttempt }] },

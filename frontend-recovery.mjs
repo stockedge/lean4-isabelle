@@ -215,7 +215,7 @@ function pinnedBlobBytes(root, commit, file) {
   return pinnedBlobBytes(root, commit, resolved)
 }
 
-export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
+export function runFrontendRecovery({ upstreamRoot, translatorRoot = here, parserReport, outDir, files,
   lean = 'lean', lake = 'lake', isabelle = 'isabelle', timeoutMs = 600_000 }) {
   const commit = execFileSync('git', ['-C', upstreamRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   if (commit !== PINNED_COMMIT) throw Error(`expected pinned upstream ${PINNED_COMMIT}, got ${commit}`)
@@ -229,10 +229,11 @@ export function runFrontendRecovery({ upstreamRoot, parserReport, outDir, files,
   const driverDir = resolve(out, 'driver')
   mkdirSync(driverDir, { recursive: true })
   const bridgeObject = resolve(driverDir, 'Bridge.olean')
-  const bridgeHash = sha256(readFileSync(resolve(here, 'Bridge.lean')))
+  const bridgePath = resolve(translatorRoot, 'Bridge.lean')
+  const bridgeHash = sha256(readFileSync(bridgePath))
   const hashPath = resolve(driverDir, 'Bridge.source.sha256')
   if (!existsSync(bridgeObject) || !existsSync(hashPath) || readFileSync(hashPath, 'utf8').trim() !== bridgeHash) {
-    const compile = run(lean, ['-o', bridgeObject, resolve(here, 'Bridge.lean')], { cwd: here, timeout: 600_000 })
+    const compile = run(lean, ['-o', bridgeObject, bridgePath], { cwd: translatorRoot, timeout: 600_000 })
     writeFileSync(resolve(out, 'bridge-build.log'), `${compile.stdout || ''}\n${compile.stderr || ''}`)
     if (compile.status !== 0) throw Error(`Bridge compile failed: ${compile.error?.message || (compile.stderr || compile.stdout).slice(-3000)}`)
     writeFileSync(hashPath, bridgeHash + '\n')

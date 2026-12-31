@@ -15,6 +15,8 @@ jobs:
     outputs:
       shard_count: ${{ steps.select.outputs.shard_count }}
       shard_indices: ${{ steps.select.outputs.shard_indices }}
+      normal_source_commit: ${{ steps.approve.outputs.normal_source_commit }}
+      translator_commit: ${{ steps.approve.outputs.translator_commit }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,21 +33,28 @@ jobs:
           mkdir -p build/normal build/frontend-evidence/shards
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${NORMAL_RUN_ID}" > build/normal-run.json
           node --input-type=module -e '
-            import assert from "node:assert/strict";
             import {readFileSync} from "node:fs";
-            const run=JSON.parse(readFileSync("build/normal-run.json","utf8"));
-            assert.equal(String(run.id),process.env.NORMAL_RUN_ID,"selected normal run ID");
-            assert.equal(run.path,".github/workflows/survey.yml","selected workflow path");
-            assert.equal(run.status,"completed","normal survey must be complete (failure conclusion is allowed)");
-            assert.equal(run.head_sha,process.env.GITHUB_SHA,"normal survey source commit");'
+            import {validateApprovedSurveyRun} from "./frontend-joint-coverage.mjs";
+            validateApprovedSurveyRun(JSON.parse(readFileSync("build/normal-run.json","utf8")),process.env.NORMAL_RUN_ID);'
           gh run download "$NORMAL_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir build/normal --pattern 'survey-*'
+      - name: Approve the exact historical source and translator
+        id: approve
+        env:
+          NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
+        run: |
+          node --input-type=module -e '
+            import {readFileSync,appendFileSync} from "node:fs";
+            import {validateApprovedSurveyRun} from "./frontend-joint-coverage.mjs";
+            const approved=validateApprovedSurveyRun(JSON.parse(readFileSync("build/normal-run.json","utf8")),process.env.NORMAL_RUN_ID);
+            appendFileSync(process.env.GITHUB_OUTPUT,`normal_source_commit=${approved.sourceCommit}\ntranslator_commit=${approved.translatorCommit}\n`);'
       - name: Select only current zero-mapping frontend failures
         id: select
         env:
           NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
+          NORMAL_SOURCE_COMMIT: ${{ steps.approve.outputs.normal_source_commit }}
         run: |
           node frontend-joint-coverage.mjs --select build/normal frontend-evidence-manifest.json build/frontend-active-manifest.json \
-            --expect-run-id "$NORMAL_RUN_ID" --expect-source-commit "$GITHUB_SHA"
+            --expect-run-id "$NORMAL_RUN_ID" --expect-source-commit "$NORMAL_SOURCE_COMMIT"
           node --input-type=module -e '
             import {readFileSync,appendFileSync} from "node:fs";
             const m=JSON.parse(readFileSync("build/frontend-active-manifest.json","utf8"));
@@ -81,6 +90,11 @@ jobs:
           path: build
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.prepare.outputs.translator_commit }}
+          path: translator
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           repository: leanprover/lean4
           ref: 6be762c4573d467cf3159beda61a8e74cc269a36
           path: upstream
@@ -100,10 +114,16 @@ jobs:
           tar -xzf isabelle.tar.gz
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
       - name: Recover selected files with pinned oracles
+        env:
+          FRONTEND_NORMAL_SOURCE_COMMIT: ${{ needs.prepare.outputs.normal_source_commit }}
+          FRONTEND_TRANSLATOR_COMMIT: ${{ needs.prepare.outputs.translator_commit }}
+          FRONTEND_NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
         run: |
+          TRANSLATOR_ACTUAL="$(git -C translator rev-parse HEAD)"
+          test "$TRANSLATOR_ACTUAL" = "$FRONTEND_TRANSLATOR_COMMIT"
           node --test frontend-evidence.test.mjs frontend-joint-coverage.test.mjs
           node frontend-evidence.mjs upstream build/frontend-active-manifest.json build/frontend-evidence/shard-${{ matrix.shard }} \
-            --shard ${{ matrix.shard }} --shards ${{ needs.prepare.outputs.shard_count }}
+            --shard ${{ matrix.shard }} --shards ${{ needs.prepare.outputs.shard_count }} --translator-root translator
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -141,13 +161,10 @@ jobs:
           mkdir -p build/normal build/frontend-evidence/shards
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${NORMAL_RUN_ID}" > build/normal-run.json
           node --input-type=module -e '
-            import assert from "node:assert/strict";
             import {readFileSync} from "node:fs";
+            import {validateApprovedSurveyRun} from "./frontend-joint-coverage.mjs";
             const run=JSON.parse(readFileSync("build/normal-run.json","utf8"));
-            assert.equal(String(run.id),process.env.NORMAL_RUN_ID,"selected normal run ID");
-            assert.equal(run.path,".github/workflows/survey.yml","selected workflow path");
-            assert.equal(run.status,"completed","normal survey must be complete (failure conclusion is allowed)");
-            assert.equal(run.head_sha,process.env.GITHUB_SHA,"normal survey source commit");'
+            validateApprovedSurveyRun(run,process.env.NORMAL_RUN_ID);'
           gh run download "$NORMAL_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir build/normal --pattern 'survey-*'
       - name: Aggregate recovery evidence
         if: needs.prepare.outputs.shard_count != '0'
@@ -155,9 +172,10 @@ jobs:
       - name: Join full survey and recovery evidence
         env:
           NORMAL_RUN_ID: ${{ inputs.normal_run_id }}
+          NORMAL_SOURCE_COMMIT: ${{ needs.prepare.outputs.normal_source_commit }}
         run: |
           node frontend-joint-coverage.mjs build/normal build/frontend-evidence/shards build/frontend-active-manifest.json build/frontend-joint-coverage.json \
-            --expect-run-id "$NORMAL_RUN_ID" --expect-source-commit "$GITHUB_SHA"
+            --expect-run-id "$NORMAL_RUN_ID" --expect-source-commit "$NORMAL_SOURCE_COMMIT"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
