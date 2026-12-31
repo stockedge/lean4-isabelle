@@ -4586,6 +4586,10 @@ qed
 lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
   by (simp add: bridge_signed_nat_def)
+lemma bridge_signed_nat_abs_mod:
+  "nat (abs (bridge_signed_nat x m)) mod m = (if 2*x < m then x else m-x)"
+    if "x < m" for x m :: nat
+  using that unfolding bridge_signed_nat_def by (rule bridge_signed_abs_nat_mod)
 lemma bridge_signed_nat_all_ones:
   "(if 2 * ((2::nat)^w - 1) < (2::nat)^w then int ((2::nat)^w - 1) else int ((2::nat)^w - 1) - int ((2::nat)^w)) = (if 0 < w then -1 else 0)"
 proof (cases w)
@@ -6826,7 +6830,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if hasBitVecGetLsbDOfNatConclusion info.type then
             "  by (((rule allI)+; simp only: bridge_bit_at bridge_bit_mod_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
-            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow bridge_signed_abs_nat_mod bridge_signed_abs_half_pow; fail) | (" ++ standard ++ "))"
+            "  by (((rule allI | rule impI)+; simp add: Let_def bridge_signed_nat_inline bridge_signed_abs_pow bridge_signed_nat_abs_mod bridge_signed_abs_nat_mod bridge_signed_abs_half_pow; fail) | (" ++ standard ++ "))"
           else if prop.contains " AND " && hasBitParityRewrite prop then
             "  by (((rule allI | rule impI)+; simp only: bridge_bit_and_at; blast; fail) | (" ++ standard ++ "))"
           else if prop.contains " OR " && hasBitParityRewrite prop then
