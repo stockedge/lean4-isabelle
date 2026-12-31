@@ -5115,31 +5115,20 @@ private def intTwoTermEquation? (e : Expr) : Option (Int × Int × Int) := do
   | some equation => return equation
   | none => inspect args[2]! args[1]!
 
-private partial def findIntGcdEquation? (e : Expr) : Option (Int × Int × Int × Nat) := Id.run do
-  if let some (a,b,c) := intTwoTermEquation? (e.consumeMData) then
-    let divisor := Nat.gcd a.natAbs b.natAbs
-    if divisor > 1 then return some (a,b,c,divisor)
+private partial def findIntGcdAssumption? (e : Expr) : Option (Int × Int × Int × Nat) := Id.run do
   match e.consumeMData with
-  | .app f a =>
-      match findIntGcdEquation? f with
-      | some result => return some result
-      | none => return findIntGcdEquation? a
-  | .forallE _ t b _ | .lam _ t b _ =>
-      match findIntGcdEquation? t with
-      | some result => return some result
-      | none => return findIntGcdEquation? b
-  | .letE _ t v b _ =>
-      match findIntGcdEquation? t with
-      | some result => return some result
-      | none =>
-        match findIntGcdEquation? v with
-        | some result => return some result
-        | none => return findIntGcdEquation? b
-  | .proj _ _ b | .mdata _ b => return findIntGcdEquation? b
+  | .forallE _ domain body _ =>
+      if let some (a,b,c) := intTwoTermEquation? domain then
+        let divisor := Nat.gcd a.natAbs b.natAbs
+        if divisor > 1 then
+          if c.natAbs % divisor != 0 then return some (a,b,c,divisor)
+      return findIntGcdAssumption? body
+  | .letE _ _ _ body _ => return findIntGcdAssumption? body
+  | .mdata _ body => return findIntGcdAssumption? body
   | _ => return none
 
 def intGcdContradiction? (e : Expr) : Option (Int × Int × Int × Nat) :=
-  if conclusionIsFalse e then findIntGcdEquation? e else none
+  if conclusionIsFalse e then findIntGcdAssumption? e else none
 
 def isCooperLinearContradiction (e : Expr) : Bool :=
   let (bounds, divisors) := intLinearAtomCounts e
@@ -6966,7 +6955,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           "  by (fastforce | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else
           let extra := if prop.contains "(int " then " | (subst of_nat_le_iff[symmetric, where 'a=int], simp)" else ""
-          let standard := "auto simp: ac_simps algebra_simps add_eq_0_iff2 power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
+          let standard := "auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger" ++ extra ++ ")?"
           let divisorCount := if prop.contains "::int" && containsDvd info.type then (intLinearAtomCounts info.type).2 else 0
           if hasBitVecAllOnesToIntConclusion info.type then
             "  by (((rule allI)+; simp only: Let_def bridge_signed_nat_all_ones; fail) | (" ++ standard ++ "))"
