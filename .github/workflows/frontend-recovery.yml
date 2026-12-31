@@ -51,6 +51,7 @@ jobs:
           node --test frontend-recovery.test.mjs
           node --check frontend-recovery.mjs
       - name: Run unchanged-source frontend recovery cases
+        if: github.event_name != 'workflow_dispatch' || !inputs.recover_list_fixture
         run: |
           mkdir -p build/frontend-recovery
           lean --run DeclarationAudit.lean FrontendRecoveryFixture.lean > build/frontend-recovery/fixture-parser-row.json
