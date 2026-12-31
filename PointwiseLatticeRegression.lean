@@ -681,6 +681,99 @@ def regressionCustomPredicateOrder : Lean.Order.PartialOrder (Nat → Prop) wher
   rel_trans := fun {p q r} hpq hqr => Eq.trans hpq hqr
   rel_antisymm := fun {p q} hpq _ => hpq
 
+abbrev regressionFieldName := String
+abbrev regressionAddress := Nat
+
+theorem regressionAddressAliasEquality (address : regressionAddress) : address = address := rfl
+
+inductive regressionCommand where
+  | skip
+  | call (name : regressionFieldName)
+  | seq (left right : regressionCommand)
+
+abbrev regressionCommandAlias := regressionCommand
+
+inductive regressionCommandListBox where
+  | box (commands : List regressionCommandAlias)
+
+inductive regressionEnvironment where
+  | nil
+  | snoc (rest : regressionEnvironment) (name : regressionFieldName) (body : regressionCommand)
+
+inductive regressionCharBox where
+  | box (value : Char)
+
+inductive regressionStringProduct where
+  | box (value : String × Nat)
+
+inductive regressionNestedCommandProduct where
+  | box (value : regressionCommand × Nat)
+
+def regressionCommandExists : Prop :=
+  ∃ command : regressionCommand, command = regressionCommand.skip
+
+def regressionCommandNegatedExists : Prop :=
+  ¬ (∃ command : regressionCommand, command = regressionCommand.skip)
+
+def regressionHeapPredicate : Type := (Nat → Option Nat) → Prop
+
+instance : CompleteLattice regressionHeapPredicate :=
+  inferInstanceAs (CompleteLattice ((Nat → Option Nat) → Prop))
+
+open Lean Elab Command in
+elab "#assert_abbrev_datatype_fields_lower" : command => do
+  let env ← getEnv
+  let some commandData := Bridge.DataEnv.extend {} env ``regressionCommand
+    | throwError "recursive datatype with an aliased String field was not accepted"
+  let some environmentData := Bridge.DataEnv.extend commandData env ``regressionEnvironment
+    | throwError "recursive datatype referring to the lowered command type was not accepted"
+  let some commandListData := Bridge.DataEnv.extend commandData env ``regressionCommandListBox
+    | throwError "container field with an alias to a validated datatype was not accepted"
+  unless (environmentData.symbols.contains ``regressionCommand) &&
+      (environmentData.symbols.contains ``regressionEnvironment) do
+    throwError "recursive aliases were not mapped to the same datatype environment"
+  unless commandData.declarations.contains "fun bridge_data_valid0" &&
+      environmentData.declarations.contains "bridge_data_valid0 field2" &&
+      environmentData.declarations.contains "lists {c::nat. c < 55296" &&
+      commandListData.declarations.contains "lists {x::bridge_data0. bridge_data_valid0 x}" do
+    throwError "String fields lost their scalar-validity predicate"
+  let some commandMarker := commandData.symbols.find? ``regressionCommand |
+    throwError "translated command marker is missing"
+  let some (commandDomain, _) := Bridge.carrier? commandMarker |
+    throwError "validated command carrier was not emitted"
+  unless commandDomain.contains "bridge_data_valid0" do
+    throwError "recursive command carrier was not restricted to valid String fields"
+  let allData := Bridge.DataEnv.extendAll {} env #[``regressionEnvironment, ``regressionCommand]
+  unless allData.symbols.contains ``regressionEnvironment do
+    throwError "datatype dependencies were not discovered across passes"
+  let some (.defnInfo existsDef) := env.find? ``regressionCommandExists |
+    throwError "existential datatype regression definition is missing"
+  let some (.defnInfo negatedExistsDef) := env.find? ``regressionCommandNegatedExists |
+    throwError "negated existential datatype regression definition is missing"
+  let some existsText := (Bridge.emit (environmentData.lower existsDef.value)).toOption |
+    throwError "validated datatype existential failed to emit"
+  let some negatedExistsText := (Bridge.emit (environmentData.lower negatedExistsDef.value)).toOption |
+    throwError "negated validated datatype existential failed to emit"
+  unless existsText.contains "bridge_data_valid0" && negatedExistsText.contains "bridge_data_valid0" do
+    throwError "existential or negated existential lost the valid datatype guard"
+  let some charData := Bridge.DataEnv.extend {} env ``regressionCharBox |
+    throwError "Char field datatype was not accepted"
+  unless charData.declarations.contains "c < 55296" &&
+      charData.declarations.contains "57344 \\<le> c" do
+    throwError "Char field datatype lost the Unicode scalar-value bounds"
+  if (Bridge.DataEnv.extend {} env ``regressionStringProduct).isSome then
+    throwError "unsupported composite String field was accepted without a scalar guard"
+  if (Bridge.DataEnv.extend commandData env ``regressionNestedCommandProduct).isSome then
+    throwError "unsupported composite validated-datatype field was accepted without a guard"
+  let some (.thmInfo aliasInfo) := env.find? ``regressionAddressAliasEquality |
+    throwError "address alias regression theorem is missing"
+  let some (aliasText, _) := (Bridge.translateType env {} aliasInfo.type).toOption |
+    throwError "transparent scalar type alias was not expanded after initial translation failure"
+  unless aliasText.contains "nat" && !aliasText.contains "regressionAddress" do
+    throwError "scalar type alias did not preserve its Nat representation"
+
+#assert_abbrev_datatype_fields_lower
+
 open Lean Elab Command in
 elab "#assert_nat_gcd_red_dispatch" : command => do
   let info ← getConstInfo ``regressionNatGcdStep
@@ -703,7 +796,8 @@ elab "#assert_nat_gcd_red_dispatch" : command => do
 
 open Lean Elab Command Meta in
 elab "#assert_canonical_predicate_relation_lowering" : command => do
-  let (predicateText, listPredicateText, propositionText, rejectedCustom) ← liftTermElabM do
+  let (predicateText, listPredicateText, functionDomainText, nestedPredicateText, aliasPredicateText,
+      propositionText, rejectedCustom) ← liftTermElabM do
     let emitRelation (carrier dictionary : Expr) : MetaM String := do
       withLocalDeclD `P carrier fun p => withLocalDeclD `Q carrier fun q => do
         let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
@@ -742,6 +836,54 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
     let listPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
       #[some listPredicateType, some listAssertionComplete]
     let listPredicateText ← emitRelation listPredicateType listPredicateOrder
+    let optionDomain ← Meta.mkAppM ``Option #[domain]
+    let functionDomain := mkForall `x .default domain optionDomain
+    let functionPredicateType := mkForall `f .default functionDomain (mkSort .zero)
+    let functionFamily := mkLambda `f .default functionDomain (mkSort .zero)
+    let functionInstances := mkLambda `f .default functionDomain propComplete
+    let functionComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some functionDomain, some functionFamily, some functionInstances]
+    let functionAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some functionPredicateType, some functionComplete]
+    let functionAssertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some functionPredicateType, some functionAssertion]
+    let functionPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some functionPredicateType, some functionAssertionComplete]
+    let functionDomainText ← emitRelation functionPredicateType functionPredicateOrder
+    let innerPredicateType := mkForall `x .default domain (mkSort .zero)
+    let innerFamily := mkLambda `x .default domain (mkSort .zero)
+    let innerInstances := mkLambda `x .default domain propComplete
+    let innerComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some domain, some innerFamily, some innerInstances]
+    let nestedPredicateType := mkForall `x .default domain innerPredicateType
+    let nestedFamily := mkLambda `x .default domain innerPredicateType
+    let nestedInstances := mkLambda `x .default domain innerComplete
+    let nestedComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some domain, some nestedFamily, some nestedInstances]
+    let nestedAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some nestedPredicateType, some nestedComplete]
+    let nestedAssertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some nestedPredicateType, some nestedAssertion]
+    let nestedPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some nestedPredicateType, some nestedAssertionComplete]
+    let nestedPredicateText ← emitRelation nestedPredicateType nestedPredicateOrder
+    let aliasCarrier ← Meta.mkConstWithFreshMVarLevels ``regressionHeapPredicate
+    let completeLatticeType ← Meta.mkAppOptM ``Lean.Order.CompleteLattice #[some aliasCarrier]
+    let aliasComplete ← Meta.synthInstance completeLatticeType
+    let aliasOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some aliasCarrier, some aliasComplete]
+    let expandedAliasCarrier ← Meta.whnf aliasCarrier
+    let aliasPredicateText ← withLocalDeclD `P expandedAliasCarrier fun p =>
+        withLocalDeclD `Q expandedAliasCarrier fun q => do
+          let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
+            #[some aliasCarrier, some aliasOrder, some p, some q]
+          let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations relation
+          unless (← Meta.isDefEq relation normalized) do
+            throwError "abbrev predicate relation normalization changed its meaning"
+          let closed ← Meta.mkForallFVars #[p, q] normalized
+          match Bridge.emit closed with
+          | .ok text => pure text
+          | .error error => throwError "abbrev predicate relation failed to emit: {error}"
     let propositionType := mkSort .zero
     let propositionAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
       #[some propositionType, some propComplete]
@@ -755,12 +897,20 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
       withLocalDeclD `Q predicateType fun q => do
         let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
           #[some predicateType, some customOrder, some p, some q]
-        pure (Bridge.PointwiseLattice.lowerRelationApp? relation).isNone
-    pure (predicateText, listPredicateText, propositionText, rejectedCustom)
+        let normalized ← Bridge.PointwiseLattice.normalizePointwiseRelations relation
+        pure ((Bridge.PointwiseLattice.lowerRelationApp? relation).isNone && normalized == relation)
+    pure (predicateText, listPredicateText, functionDomainText, nestedPredicateText,
+      aliasPredicateText, propositionText, rejectedCustom)
   unless predicateText.contains "\\<longrightarrow>" && predicateText.contains "x2" do
     throwError "pointwise Prop relation was not emitted as a quantified implication: {predicateText}"
   unless listPredicateText.contains "\\<longrightarrow>" do
     throwError "List Nat predicate relation was not emitted pointwise: {listPredicateText}"
+  unless functionDomainText.contains "\\<longrightarrow>" do
+    throwError "function-domain predicate relation was not emitted pointwise: {functionDomainText}"
+  unless nestedPredicateText.contains "\\<longrightarrow>" && nestedPredicateText.contains "x2" do
+    throwError "nested predicate relation was not emitted with both pointwise binders: {nestedPredicateText}"
+  unless aliasPredicateText.contains "\\<longrightarrow>" && aliasPredicateText.contains "x2" do
+    throwError "abbrev predicate relation was not emitted pointwise after a defeq check: {aliasPredicateText}"
   unless propositionText.contains "x0 \\<longrightarrow> x1" do
     throwError "Prop assertion relation was not emitted as implication: {propositionText}"
   unless rejectedCustom do
