@@ -1,0 +1,5 @@
+session TermCertificate = HOL +
+  options [document = false]
+  theories
+    MinimalTermCertificate
+    TermCertificateReplay

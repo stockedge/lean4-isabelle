@@ -1,0 +1,46 @@
+{
+  "schema": "lean-implication-assumption-manifest-v1",
+  "sourceCommit": "cfd5921dd295dabb8b53f2dd10b602c353d2219f",
+  "certificates": [
+    {
+      "sourceName": "source_identity",
+      "binding": {
+        "sourceCommit": "cfd5921dd295dabb8b53f2dd10b602c353d2219f",
+        "sourcePath": "TermCertificateFixture.lean",
+        "sourceLine": 151,
+        "sourceFileSha256": "6f9306284f346e77eb242af433ecb8d67155573b2f2166f419e5e1a2a9527c95",
+        "typeExprSha256": "be54f5365c14183e1c1a18374df60d842b1bf34109900238c0eb70abb8e6db2c",
+        "valueExprSha256": "cd99fe8707d24d27c53046a4a902aa575186d1ace8cdf1fae46370986e8bf30c",
+        "payloadSha256": "787ae02aab4ccb0f04953662b4a0fce7b85e170c5c51bf20a2e57c746fa057fa",
+        "inventoryRecord": {
+          "file": "TermCertificateFixture.lean",
+          "line": 151,
+          "kind": "theorem",
+          "sourceName": "source_identity"
+        },
+        "inventoryRecordSha256": "771bfa695315eafe61137ddecee1e9900fa584ef68c0911c294648563ff921ff",
+        "bindingSha256": "5150ef8cb3bfc7dda1c5bdf91559937ab9c92c91a59aa3ba4896d092a1da63b1"
+      }
+    },
+    {
+      "sourceName": "source_second",
+      "binding": {
+        "sourceCommit": "cfd5921dd295dabb8b53f2dd10b602c353d2219f",
+        "sourcePath": "TermCertificateFixture.lean",
+        "sourceLine": 154,
+        "sourceFileSha256": "6f9306284f346e77eb242af433ecb8d67155573b2f2166f419e5e1a2a9527c95",
+        "typeExprSha256": "81cf506a6955329225d30b6eeb00372d4dc0ff5a6a98814cc8adfa508681ae3d",
+        "valueExprSha256": "5b678a2d85f5258b45fba3b3ab98f610869cb4a9bdeebfb217f4739e3025436e",
+        "payloadSha256": "099f11797b3a0a260348e88cd0c2c0dc24321e2afdb70b0fd29535ba62230766",
+        "inventoryRecord": {
+          "file": "TermCertificateFixture.lean",
+          "line": 154,
+          "kind": "theorem",
+          "sourceName": "source_second"
+        },
+        "inventoryRecordSha256": "673725aef451c31ceacc066c5079d24889ac66c2297591b9b9ee4d7d8affe763",
+        "bindingSha256": "1e4702211876d00df2b89abb2eda93adfd424947186bee7d101fcd976a027d63"
+      }
+    }
+  ]
+}
