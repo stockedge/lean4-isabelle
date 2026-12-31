@@ -703,7 +703,8 @@ elab "#assert_nat_gcd_red_dispatch" : command => do
 
 open Lean Elab Command Meta in
 elab "#assert_canonical_predicate_relation_lowering" : command => do
-  let (predicateText, listPredicateText, propositionText, rejectedCustom) ← liftTermElabM do
+  let (predicateText, listPredicateText, functionDomainText, nestedPredicateText,
+      propositionText, rejectedCustom) ← liftTermElabM do
     let emitRelation (carrier dictionary : Expr) : MetaM String := do
       withLocalDeclD `P carrier fun p => withLocalDeclD `Q carrier fun q => do
         let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
@@ -742,6 +743,37 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
     let listPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
       #[some listPredicateType, some listAssertionComplete]
     let listPredicateText ← emitRelation listPredicateType listPredicateOrder
+    let optionDomain ← Meta.mkAppM ``Option #[domain]
+    let functionDomain := mkForall `x .default domain optionDomain
+    let functionPredicateType := mkForall `f .default functionDomain (mkSort .zero)
+    let functionFamily := mkLambda `f .default functionDomain (mkSort .zero)
+    let functionInstances := mkLambda `f .default functionDomain propComplete
+    let functionComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some functionDomain, some functionFamily, some functionInstances]
+    let functionAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some functionPredicateType, some functionComplete]
+    let functionAssertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some functionPredicateType, some functionAssertion]
+    let functionPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some functionPredicateType, some functionAssertionComplete]
+    let functionDomainText ← emitRelation functionPredicateType functionPredicateOrder
+    let innerPredicateType := mkForall `x .default domain (mkSort .zero)
+    let innerFamily := mkLambda `x .default domain (mkSort .zero)
+    let innerInstances := mkLambda `x .default domain propComplete
+    let innerComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some domain, some innerFamily, some innerInstances]
+    let nestedPredicateType := mkForall `x .default domain innerPredicateType
+    let nestedFamily := mkLambda `x .default domain innerPredicateType
+    let nestedInstances := mkLambda `x .default domain innerComplete
+    let nestedComplete ← Meta.mkAppOptM ``Lean.Order.instCompleteLatticePi
+      #[some domain, some nestedFamily, some nestedInstances]
+    let nestedAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
+      #[some nestedPredicateType, some nestedComplete]
+    let nestedAssertionComplete ← Meta.mkAppOptM ``Std.WP.Assertion.toCompleteLattice
+      #[some nestedPredicateType, some nestedAssertion]
+    let nestedPredicateOrder ← Meta.mkAppOptM ``Lean.Order.CompleteLattice.toPartialOrder
+      #[some nestedPredicateType, some nestedAssertionComplete]
+    let nestedPredicateText ← emitRelation nestedPredicateType nestedPredicateOrder
     let propositionType := mkSort .zero
     let propositionAssertion ← Meta.mkAppOptM ``Std.WP.Assertion.mk
       #[some propositionType, some propComplete]
@@ -756,11 +788,16 @@ elab "#assert_canonical_predicate_relation_lowering" : command => do
         let relation ← Meta.mkAppOptM ``Lean.Order.PartialOrder.rel
           #[some predicateType, some customOrder, some p, some q]
         pure (Bridge.PointwiseLattice.lowerRelationApp? relation).isNone
-    pure (predicateText, listPredicateText, propositionText, rejectedCustom)
+    pure (predicateText, listPredicateText, functionDomainText, nestedPredicateText,
+      propositionText, rejectedCustom)
   unless predicateText.contains "\\<longrightarrow>" && predicateText.contains "x2" do
     throwError "pointwise Prop relation was not emitted as a quantified implication: {predicateText}"
   unless listPredicateText.contains "\\<longrightarrow>" do
     throwError "List Nat predicate relation was not emitted pointwise: {listPredicateText}"
+  unless functionDomainText.contains "\\<longrightarrow>" do
+    throwError "function-domain predicate relation was not emitted pointwise: {functionDomainText}"
+  unless nestedPredicateText.contains "\\<longrightarrow>" && nestedPredicateText.contains "x2" do
+    throwError "nested predicate relation was not emitted with both pointwise binders: {nestedPredicateText}"
   unless propositionText.contains "x0 \\<longrightarrow> x1" do
     throwError "Prop assertion relation was not emitted as implication: {propositionText}"
   unless rejectedCustom do
