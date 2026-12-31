@@ -295,6 +295,7 @@ export function buildPinnedNegativeNonproofAudit({
     if (!keys.has(key)) throw Error('evidence does not match an exact official candidate key')
 
   const sourceCache = new Map()
+  const sorryLineCache = new Map()
   const records = candidates.map(candidate => {
     const key = candidateKey(candidate.file, candidate.line, candidate.kind)
     const evidence = []
@@ -327,7 +328,12 @@ export function buildPinnedNegativeNonproofAudit({
       })
     } else if (source !== null && fixtures.length > 1) invalidReasons.push('multiple fixture records match this candidate')
 
-    const sourceSorryOnLine = source !== null && explicitSorryTokenLines(source).has(candidate.line)
+    let sorryLines = sorryLineCache.get(candidate.file)
+    if (sorryLines === undefined) {
+      sorryLines = source === null ? new Set() : explicitSorryTokenLines(source)
+      sorryLineCache.set(candidate.file, sorryLines)
+    }
+    const sourceSorryOnLine = sorryLines.has(candidate.line)
     if (sourceSorryOnLine)
       evidence.push({ kind: 'source-sorry-token', sourceLine: candidate.line, token: 'sorry',
         candidateSourceSha256: sha256(source) })

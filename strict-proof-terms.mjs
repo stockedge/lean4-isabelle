@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
+import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 
 const outDir = 'build/strict-proof-terms/'
 mkdirSync(outDir, { recursive: true })
@@ -18,10 +19,9 @@ const log = execFileSync('lean', [
 writeFileSync(`${outDir}bridge.log`, log)
 
 const generated = readFileSync(theory, 'utf8')
-const accepted = Array.from(generated.matchAll(/\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"])*") (l\d+) line (\d+) \*\)/g),
-  m => [JSON.parse(m[1]), m[2], Number(m[3])])
-const rejected = Array.from(generated.matchAll(/\(\* PROOF_TERM_REJECT ("(?:\\.|[^"])*") "(?:\\.|[^"])*" line (\d+) \*\)/g),
-  m => [JSON.parse(m[1]), Number(m[2])])
+const parsedMarkers=parseStrictProofMarkers(generated)
+const accepted=parsedMarkers.accepted.map(({name,lemma,line})=>[name,lemma,line])
+const rejected=parsedMarkers.rejected.map(({name,line})=>[name,line])
 const selftestRejected = Array.from(generated.matchAll(/\(\* PROOF_TERM_SELFTEST_REJECT ("(?:\\.|[^"])*") "(?:\\.|[^"])*" \*\)/g),
   m => JSON.parse(m[1]))
 assert.match(log, /PROOF_TERM_ACCEPT strict_stdout_spoof l999/)

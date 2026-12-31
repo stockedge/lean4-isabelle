@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
+import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 
 const outDir = 'build/strict-proof-rejected-only/'
 mkdirSync(outDir, { recursive: true })
@@ -21,7 +22,9 @@ writeFileSync(`${outDir}bridge.log`, log)
 assert.ok(existsSync(theory), 'strict mode must write the rejection-only theory')
 const generated = readFileSync(theory, 'utf8')
 assert.match(generated, /^theory Replay imports Main(?: "HOL\.Rat")? begin/m)
-assert.match(generated, /\(\* PROOF_TERM_REJECT "strict_rejected_only" "axiom-dependency" line 3 \*\)/)
+assert.deepEqual(parseStrictProofMarkers(generated).rejected,
+  [{name:'strict_rejected_only',reason:'axiom-dependency',line:3,
+    deps:['strict_rejected_only_axiom'],head:'strict_rejected_only_axiom'}])
 assert.match(generated, /\(\* PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
 assert.doesNotMatch(generated, /\(\* PROOF_TERM_ACCEPT /)
 assert.doesNotMatch(generated, /^lemma l\d+:/m, 'rejected source candidates must not receive fake lemmas')

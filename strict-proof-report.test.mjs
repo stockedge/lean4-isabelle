@@ -22,6 +22,17 @@ test('same-line inventory candidates are ambiguous and receive no marker credit'
   assert.equal(sourceMarkerMatches({marker:accepted,candidates:[[7,'theorem']],sourceText}),true)
 })
 
+test('example markers must use the exact inventory ordinal and private theorem prefixes are accepted',()=>{
+  const examples=[[4,'example'],[9,'example']]
+  assert.equal(sourceMarkerMatches({marker:{name:'SurveyExample1',line:4},candidates:examples,sourceText}),true)
+  assert.equal(sourceMarkerMatches({marker:{name:'SurveyExample2',line:9},candidates:examples,sourceText}),true)
+  assert.equal(sourceMarkerMatches({marker:{name:'SurveyExample1',line:9},candidates:examples,sourceText}),false)
+  assert.equal(sourceMarkerMatches({marker:{name:'notAnExample',line:4},candidates:examples,sourceText}),false)
+  const privateSource='\n\n\n\n\n\nprivate theorem identity : P := h\n'
+  assert.equal(sourceMarkerMatches({marker:{name:'_private.Local.0.identity',line:7},
+    candidates:[[7,'theorem']],sourceText:privateSource}),true)
+})
+
 test('sorryAx classification requires the exact proof-hole rejection marker',()=>{
   const evidence={declarationName:'identity'}
   assert.equal(proofHoleMarkerMatches({marker:{name:'identity',reason:'proof-hole'},evidence}),true)
@@ -94,7 +105,7 @@ test('strict report rejects a mismatched pinned inventory hash',()=>{
 
 test('full-scope gate separates complete measurement from complete coverage',()=>{
   const full={scope:'all',inventoryCandidates:2,selectedCandidates:2,exactProofTermsAccepted:1,
-    exactProofTermsRejected:1,verifiedNonProofRejections:1,unclassifiedRejections:0,
+    exactProofTermsRejected:1,unmatchedStrictMarkers:0,verifiedNonProofRejections:1,unclassifiedRejections:0,
     unclassifiedInventoryCandidates:0,unmarkedSourceDeclarations:0,
     exactProofTermsIsabelleChecked:1,acceptedProofTermsNotIsabelleChecked:0}
   assert.doesNotThrow(()=>assertCompleteCoverage(full))
@@ -104,6 +115,7 @@ test('full-scope gate separates complete measurement from complete coverage',()=
     verifiedNonProofRejections:2,exactProofTermsIsabelleChecked:0}),/at least one Isabelle-checked/)
   assert.throws(()=>assertCompleteCoverage({...full,verifiedNonProofRejections:0,unclassifiedRejections:1,
     unclassifiedInventoryCandidates:1}),/rejected proof terms lack an independently verified/)
+  assert.throws(()=>assertCompleteCoverage({...full,unmatchedStrictMarkers:1}),/do not map one-to-one/)
   assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsRejected:undefined}),/missing or invalid coverage count/)
   assert.throws(()=>assertCompleteCoverage({...full,scope:'focused'}),/requires all scope/)
 })

@@ -8,6 +8,7 @@ import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
 import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches} from './strict-proof-evidence.mjs'
 import {readFixture} from './fixture.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
+import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 
 const root=resolve(process.argv[2]||'')
 const scope=process.argv[3]
@@ -18,14 +19,7 @@ const dirs=readdirSync(root).filter(name=>/^proof-term-survey-[0-9]+$/.test(name
 assert.equal(dirs.length,scope==='all'?balancedSurveyShardCount:1,`expected ${scope==='all'?balancedSurveyShardCount:1} artifacts`)
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const readJson=path=>JSON.parse(readFileSync(path,'utf8'))
-const parseTheoryMarkers=theory=>{
-  const accepted=[],rejected=[]
-  const accept=/\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"\\])*") (l\d+) line (\d+) \*\)/g
-  const reject=/\(\* PROOF_TERM_REJECT ("(?:\\.|[^"\\])*") ("(?:\\.|[^"\\])*") line (\d+) \*\)/g
-  for(const m of theory.matchAll(accept))accepted.push({name:JSON.parse(m[1]),lemma:m[2],line:Number(m[3])})
-  for(const m of theory.matchAll(reject))rejected.push({name:JSON.parse(m[1]),reason:JSON.parse(m[2]),line:Number(m[3])})
-  return {accepted,rejected}
-}
+const parseTheoryMarkers=parseStrictProofMarkers
 const lemmaBlocks=theory=>{
   const blocks=theory.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
   blocks.shift()
@@ -113,6 +107,9 @@ assert.deepEqual([...rowByFile.keys()].sort(),[...selected].sort(),'missing focu
 const checkedSessionByBase=new Map()
 let checked=0
 const checkedProofKeys=new Set()
+const diagnosticDeps=new Map(),diagnosticHeads=new Map()
+let diagnosticMarkerCount=0,legacyMarkerCount=0,nullHeadCount=0
+const countDiagnostic=(counts,name)=>counts.set(name,(counts.get(name)||0)+1)
 for(const artifact of artifacts){
   const base=artifact.base
   const records=readFileSync(join(base,'session-evidence.jsonl'),'utf8')
@@ -145,6 +142,13 @@ for(const row of rows){
   const theory=readTheory(row,theoryName)
   assert.equal(sha(theory),evidence.theorySha256,row.file+' source theory changed')
   const markers=parseTheoryMarkers(theory)
+  for(const marker of markers.rejected){
+    if(!Object.hasOwn(marker,'deps')){legacyMarkerCount++;continue}
+    diagnosticMarkerCount++
+    for(const dependency of marker.deps)countDiagnostic(diagnosticDeps,dependency)
+    if(marker.head===null)nullHeadCount++
+    else countDiagnostic(diagnosticHeads,marker.head)
+  }
   assert.deepEqual(evidence.markerAccepts,markers.accepted,row.file+' proof-term accept markers')
   assert.deepEqual(evidence.markerRejects,markers.rejected,row.file+' proof-term reject markers')
   assert.ok(evidence.valid,row.file+' invalid proof-term marker binding')
@@ -184,36 +188,49 @@ for(const row of rows){
 }
 
 const statusCounts={}
-let accepted=0,rejected=0
+let rawAcceptedMarkers=0,rawRejectedMarkers=0,accepted=0,rejected=0
 for(const row of rows){
   statusCounts[row.status]=(statusCounts[row.status]||0)+1
   const evidence=row.proofTermEvidence
   if(!evidence)continue
-  accepted+=evidence.accepted.length
-  rejected+=evidence.rejected.length
+  rawAcceptedMarkers+=evidence.accepted.length
+  rawRejectedMarkers+=evidence.rejected.length
 }
 const selectedCandidates=selectedFiles.reduce((n,file)=>n+candidates.find(row=>row.file===file).candidates.length,0)
 let verifiedNonProofRejections=0,unclassifiedRejections=0,unverifiedAcceptances=0,unmarkedCandidates=0,unselectedCandidates=0
+const selectedSourceByFile=new Map()
+for(const file of selectedFiles)selectedSourceByFile.set(file,readFixture(resolve('upstream'),file))
+const matchedMarkersByFile=new Map()
+for(const row of rows){
+  const markers=row.proofTermEvidence
+  const sourceRow=candidates.find(item=>item.file===row.file)
+  const sourceText=selectedSourceByFile.get(row.file)
+  const accepted=(markers?.accepted||[]).filter(marker=>sourceMarkerMatches({marker,
+    candidates:sourceRow.candidates,sourceText}))
+  const rejected=(markers?.rejected||[]).filter(marker=>sourceMarkerMatches({marker,
+    candidates:sourceRow.candidates,sourceText}))
+  matchedMarkersByFile.set(row.file,{accepted,rejected})
+}
 for(const candidate of classification.records){
   const row=rowByFile.get(candidate.file)
   if(!row){unselectedCandidates++;continue}
-  const evidence=row?.proofTermEvidence
-  const candidateRow=candidates.find(item=>item.file===candidate.file)
-  const sourceText=readFixture(resolve('upstream'),candidate.file)
-  const candidateMarkers=allMarkers=>allMarkers.filter(marker=>sourceMarkerMatches({marker,
-    candidates:candidateRow.candidates,sourceText}))
-  const acceptedMarkers=candidateMarkers(evidence?.accepted||[])
-  const rejectedMarkers=candidateMarkers(evidence?.rejected||[])
+  const matched=matchedMarkersByFile.get(candidate.file)||{accepted:[],rejected:[]}
+  const acceptedMarkers=matched.accepted.filter(marker=>marker.line===candidate.line)
+  const rejectedMarkers=matched.rejected.filter(marker=>marker.line===candidate.line)
   assert.ok(acceptedMarkers.length<=1&&rejectedMarkers.length<=1,
     `${candidate.file}:${candidate.line}:${candidate.kind} has duplicate strict markers`)
+  assert.ok(!(acceptedMarkers.length&&rejectedMarkers.length),
+    `${candidate.file}:${candidate.line}:${candidate.kind} has both accept and reject markers`)
   const acceptedMarker=acceptedMarkers[0]
   let rejectedMarker=rejectedMarkers[0]
   const proofHoleEvidence=candidate.evidence.find(item=>item.kind==='kernel-proof-hole-dependency')
   if(acceptedMarker){
+    accepted++
     assert.equal(candidate.classification,'unclassified',
       `${candidate.file}:${candidate.line}:${candidate.kind} accepted a candidate independently classified as non-proof`)
     if(!checkedProofKeys.has(`${candidate.file}\0${candidate.line}\0${candidate.kind}`))unverifiedAcceptances++
   }else if(rejectedMarker){
+    rejected++
     if(candidate.classification==='kernel-proof-hole-dependency'&&
        !proofHoleMarkerMatches({marker:rejectedMarker,evidence:proofHoleEvidence}))
       rejectedMarker=null
@@ -222,12 +239,18 @@ for(const candidate of classification.records){
     else unclassifiedRejections++
   }else unmarkedCandidates++
 }
+const matchedMarkerCount=[...matchedMarkersByFile.values()].reduce((total,markers)=>
+  total+markers.accepted.length+markers.rejected.length,0)
+const unmatchedStrictMarkers=rawAcceptedMarkers+rawRejectedMarkers-matchedMarkerCount
 const unclassifiedInventoryCandidates=unverifiedAcceptances+unclassifiedRejections+unmarkedCandidates+unselectedCandidates
 const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   sourceCommit:metadata[0].sourceCommit,workflowRunId:metadata[0].workflowRunId,
   workflowAttempt:metadata[0].workflowAttempt,bridgeSha256:metadata[0].bridgeSha256,scope,
   inventoryCandidates:denominator,selectedFiles:selectedFiles.length,selectedCandidates,
-  exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,
+  exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmatchedStrictMarkers,
+  strictRejectionDiagnostics:{markersWithStructuredTail:diagnosticMarkerCount,legacyMarkers:legacyMarkerCount,
+    nullHeadCount,dependencies:Object.fromEntries([...diagnosticDeps].sort(([left],[right])=>left<right?-1:left>right?1:0)),
+    heads:Object.fromEntries([...diagnosticHeads].sort(([left],[right])=>left<right?-1:left>right?1:0))},
   verifiedNonProofRejections,unclassifiedRejections,unmarkedSourceDeclarations:unmarkedCandidates,
   exactProofTermsIsabelleChecked:checked,acceptedProofTermsNotIsabelleChecked:unverifiedAcceptances,
   unclassifiedInventoryCandidates,unverifiedInventoryCandidates:denominator-checked,

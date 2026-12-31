@@ -15,6 +15,7 @@ import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {isLargeArithmeticSingleton} from './survey-large-arithmetic.mjs'
 import {sourceMarkerMatches} from './strict-proof-evidence.mjs'
+import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 import {inspectOfficialElabCheckout,isTrustedOfficialElabFile} from './official-elab.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
@@ -64,12 +65,7 @@ const report=(entry,status,extra={})=>{
   counts[status]=(counts[status]||0)+1
   appendFileSync(resultPath,JSON.stringify({file:entry.file,status,possibleDeclarations:entry.candidates.length,rejected:entry.rejected,programs:entry.programs,sources:entry.sources,generated:entry.generated||[],guardedDiagnostics:entry.diagnosticCases||[],unresolvedDiagnostics:entry.unresolvedDiagnostics||[],unreachable:entry.unreachable||[],unmapped:entry.unmapped,missing:entry.missing,...(entry.officialElab ? {officialElab:entry.officialElab} : {}),...(entry.proofTermEvidence?{proofTermEvidence:entry.proofTermEvidence}:{}),...extra})+'\n')
 }
-const strictProofMarkerRows=theory=>({
-  accepted:[...theory.matchAll(/\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"\\])*") (l\d+) line (\d+) \*\)/g)]
-    .map(m=>({name:JSON.parse(m[1]),lemma:m[2],line:Number(m[3])})),
-  rejected:[...theory.matchAll(/\(\* PROOF_TERM_REJECT ("(?:\\.|[^"\\])*") ("(?:\\.|[^"\\])*") line (\d+) \*\)/g)]
-    .map(m=>({name:JSON.parse(m[1]),reason:JSON.parse(m[2]),line:Number(m[3])}))
-})
+const strictProofMarkerRows=parseStrictProofMarkers
 function bindStrictProofMarkers({markers,candidates,sourceText,sourceTheory}){
   const issues=[]
   const bodyById=new Map()

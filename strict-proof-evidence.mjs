@@ -9,7 +9,13 @@ export function sourceMarkerMatches({marker,candidates,sourceText}){
   if(matching.length!==1)return false
   const [line,kind]=matching[0]
   if(line!==marker.line||!kind)return false
-  if(kind==='example')return true
+  if(kind==='example'){
+    const ordinal=candidates.filter(([candidateLine,candidateKind])=>
+      candidateKind==='example'&&candidateLine<=line).length
+    if(ordinal<=0)return false
+    const expected=`SurveyExample${ordinal}`
+    return marker.name===expected||marker.name.endsWith(`.${expected}`)
+  }
   const sourceLine=sourceText.split(/\r?\n/)[marker.line-1]||''
   const declared=sourceLine.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+([^\s({:]+)/)?.[1]
   return !!declared&&(marker.name===declared||marker.name.endsWith(`.${declared}`))
@@ -78,7 +84,7 @@ export function findCheckedReplay({accepted,parts,readTheory,sessions}){
 export function assertCompleteCoverage(report){
   assert.equal(report.scope,'all','full-coverage gate requires all scope')
   const counts=['inventoryCandidates','selectedCandidates','exactProofTermsAccepted','exactProofTermsRejected',
-    'verifiedNonProofRejections','unclassifiedRejections','unmarkedSourceDeclarations',
+    'unmatchedStrictMarkers','verifiedNonProofRejections','unclassifiedRejections','unmarkedSourceDeclarations',
     'exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates','acceptedProofTermsNotIsabelleChecked']
   for(const key of counts)assert.ok(Number.isSafeInteger(report[key])&&report[key]>=0,`missing or invalid coverage count: ${key}`)
   assert.equal(report.selectedCandidates,report.inventoryCandidates,'survey did not measure every inventory candidate')
@@ -89,6 +95,7 @@ export function assertCompleteCoverage(report){
   assert.equal(report.exactProofTermsRejected,report.verifiedNonProofRejections,
     'rejected proof terms lack an independently verified non-proof classification')
   assert.equal(report.unclassifiedRejections,0,'unsupported rejections remain unclassified')
+  assert.equal(report.unmatchedStrictMarkers,0,'strict markers do not map one-to-one to inventory candidates')
   assert.equal(report.unclassifiedInventoryCandidates,0,'some candidates have no strict result')
   assert.equal(report.unmarkedSourceDeclarations,0,'some declarations have no accept or reject marker')
   assert.equal(report.acceptedProofTermsNotIsabelleChecked,0,'accepted proof terms lack Isabelle replay')
