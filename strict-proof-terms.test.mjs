@@ -17,6 +17,7 @@ const selected = [
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
   'strict_let_true_intro',
+  'strict_gt_lt_swapped',
   'strict_reject_beta_application',
   'strict_reject_beta_congr',
   'strict_reject_refl_nested_data',
@@ -38,7 +39,8 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
-  'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders'
+  'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
+  'strict_let_true_intro', 'strict_gt_lt_swapped'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
@@ -74,6 +76,11 @@ assert.match(theory,
   'let-reduced proposition must use an explicit strict conversion')
 assert.match(theory, /unfolding Let_def/,
   'let reduction must be justified by the explicit HOL Let_def theorem')
+const gtLtMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_gt_lt_swapped" (l\d+) line/)
+assert.ok(gtLtMarker, 'canonical greater/less abbreviation conversion must be credited')
+const gtLtBlock = theory.split(`lemma ${gtLtMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
+assert.match(gtLtBlock ?? '', /by \(rule H0\)/,
+  'greater-to-less conversion must reference the exact local premise')
 const compoundMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_quoted_compound_binders" (l\d+) line/)
 assert.ok(compoundMarker, 'compound binder fixture must have a strict proof mapping')
 const compoundBlock = theory.split(`lemma ${compoundMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
