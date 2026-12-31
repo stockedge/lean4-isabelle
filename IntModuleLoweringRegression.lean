@@ -24,3 +24,7 @@ theorem intmodule_torsion_hypothesis [IntModule α] (x : α)
 theorem intmodule_no_nat_zero_divisors [IntModule α] [NoNatZeroDivisors α] (x y : α)
     (h : (2 : Nat) • x = (2 : Nat) • y) : x = y := by
   grind
+
+theorem intmodule_no_nat_sum_cancel [IntModule α] [NoNatZeroDivisors α] (x y : α) :
+    (2 : Nat) • x + (2 : Nat) • y = 0 → x = -y := by
+  grind

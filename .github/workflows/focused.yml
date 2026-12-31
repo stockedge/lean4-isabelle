@@ -66,11 +66,13 @@ jobs:
       - name: Check generic IntModule lowering and dictionary rejection
         run: |
           mkdir -p build/intmodule-lowering
-          printf '5,8,12,16,20,24' > build/intmodule-lowering/manifest.txt
+          printf '5,8,12,16,20,24,28' > build/intmodule-lowering/manifest.txt
           lean --run Bridge.lean --survey IntModuleLoweringRegression.lean build/intmodule-lowering/Replay.thy build/intmodule-lowering/manifest.txt > build/intmodule-lowering/bridge.log
-          test "$(grep -c '^l[0-9]' build/intmodule-lowering/bridge.log)" -eq 6
+          test "$(grep -c '^l[0-9]' build/intmodule-lowering/bridge.log)" -eq 7
+          grep -F 'intmodule_no_nat_sum_cancel' build/intmodule-lowering/bridge.log
           grep -F 'bridge_intmodule_nsmul' build/intmodule-lowering/Replay.thy
           grep -F 'bridge_intmodule_zsmul' build/intmodule-lowering/Replay.thy
+          grep -F 'bridge_intmodule_nsmul_sum_cancel' build/intmodule-lowering/Replay.thy
           grep -F 'k \<noteq> 0 \<longrightarrow>' build/intmodule-lowering/Replay.thy
           printf 'session IntModuleLowering = HOL +\n  theories\n    Replay\n' > build/intmodule-lowering/ROOT
           isabelle build -o threads=1 -o quick_and_dirty=false -D build/intmodule-lowering
