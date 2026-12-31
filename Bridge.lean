@@ -5046,6 +5046,23 @@ def stripSingletonRingProofBinders (input proof : Expr) : Expr := Id.run do
     return body
   return proof
 
+-- `inferInstance` can remain as an explicit wrapper around the canonical Nat
+-- addition dictionary in elaborated applications. Remove only this exact
+-- wrapper shape; another Add Nat dictionary must keep its own semantics.
+private def normalizeExplicitNatAddInferInstances (input : Expr) : Expr :=
+  input.replace fun e => do
+    guard (e.isAppOfArity ``HAdd.hAdd 6)
+    let args := e.getAppArgs
+    guard (args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat && args[2]!.isConstOf ``Nat)
+    guard (args[3]!.isAppOfArity ``instHAdd 2)
+    let addWrapper := args[3]!.getAppArgs
+    guard (addWrapper[0]!.isConstOf ``Nat && addWrapper[1]!.isAppOfArity ``inferInstance 2)
+    let inferArgs := addWrapper[1]!.getAppArgs
+    guard (inferArgs[0]!.isAppOfArity ``Add 1 && inferArgs[0]!.appArg!.isConstOf ``Nat &&
+      inferArgs[1]!.isConstOf ``instAddNat)
+    let canonical := mkAppN args[3]!.getAppFn #[addWrapper[0]!, inferArgs[1]!]
+    return mkAppN e.getAppFn ((args.set! 3 canonical))
+
 def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize := false) : Except String (String × Array (List String × String)) := do
   let input := stripAutoParams input
   if let some prop := typeEquation? env input then return (prop, #[])
@@ -5053,6 +5070,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
   -- Abstract after each unfolding step. A local alias can hide a second
   -- occurrence of the same constant, so never unfold an abstracted term.
   let attempt := fun (e : Expr) => do
+    let e := normalizeExplicitNatAddInferInstances e
     let t := if generalize then abstractOpaqueValues env e else e
     let t := ds.lower (lowerEnums env t)
     let t ← if (collectStringPosGets t).isEmpty then pure t else lowerLiteralStringPosGets t

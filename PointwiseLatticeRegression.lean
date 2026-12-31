@@ -675,6 +675,34 @@ theorem regressionNatGcdStepExtra (ignored left right : Nat) :
     Nat.gcd right (left % right) = Nat.gcd left right := by
   rw [Nat.gcd_comm right (left % right), ← Nat.gcd_rec, Nat.gcd_comm]
 
+@[implicit_reducible]
+def regressionWrappedAddNat : Add Nat := inferInstance
+
+theorem regressionNatAddInferInstance (a b : Nat) :
+    @HAdd.hAdd Nat Nat Nat (@instHAdd Nat regressionWrappedAddNat) a b = a + b := by
+  rfl
+
+opaque regressionAlternativeAddNat : Add Nat := ⟨fun _ _ => 0⟩
+
+def regressionAlternativeNatAddProp : Prop :=
+  @HAdd.hAdd Nat Nat Nat (@instHAdd Nat regressionAlternativeAddNat) 2 3 = 0
+
+open Lean Elab Command in
+elab "#assert_nat_add_infer_instance_lowering" : command => do
+  let env ← getEnv
+  let .thmInfo wrapped ← getConstInfo `regressionNatAddInferInstance |
+    throwError "wrapped Nat addition regression theorem is missing"
+  let .defnInfo alternative ← getConstInfo `regressionAlternativeNatAddProp |
+    throwError "alternative Nat addition regression proposition is missing"
+  let some (wrappedText, _) := (Bridge.translateType env {} wrapped.type).toOption |
+    throwError "explicit inferInstance wrapper around canonical Nat addition was not lowered"
+  unless wrappedText.contains "+" do
+    throwError "canonical Nat addition did not use the ordinary HOL addition operator"
+  if (Bridge.translateType env {} alternative.value).isOk then
+    throwError "alternative Nat addition dictionary was treated as the canonical dictionary"
+
+#assert_nat_add_infer_instance_lowering
+
 def regressionCustomPredicateOrder : Lean.Order.PartialOrder (Nat → Prop) where
   rel := fun p q => p = q
   rel_refl := fun {p} => Eq.refl p
