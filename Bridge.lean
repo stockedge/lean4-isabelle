@@ -4797,7 +4797,7 @@ lemma bridge_signed_nat_inline:
 lemma bridge_signed_nat_negative:
   fixes x m :: nat
   assumes "x < m"
-  shows "(2*x \\<ge> m) = (bridge_signed_nat x m < 0)"
+  shows "(m <= 2*x) = (bridge_signed_nat x m < 0)"
   using assms by (auto simp: bridge_signed_nat_def; linarith)
 lemma bridge_signed_nat_all_ones:
   "(if 2 * ((2::nat)^w - 1) < (2::nat)^w then int ((2::nat)^w - 1) else int ((2::nat)^w - 1) - int ((2::nat)^w)) = (if 0 < w then -1 else 0)"
