@@ -20,6 +20,8 @@ const accepted = Array.from(generated.matchAll(/\(\* PROOF_TERM_ACCEPT ("(?:\\.|
   m => [JSON.parse(m[1]), m[2]])
 const rejected = Array.from(generated.matchAll(/\(\* PROOF_TERM_REJECT ("(?:\\.|[^"])*") "(?:\\.|[^"])*" \*\)/g),
   m => JSON.parse(m[1]))
+const selftestRejected = Array.from(generated.matchAll(/\(\* PROOF_TERM_SELFTEST_REJECT ("(?:\\.|[^"])*") "(?:\\.|[^"])*" \*\)/g),
+  m => JSON.parse(m[1]))
 assert.match(log, /PROOF_TERM_ACCEPT strict_stdout_spoof l999/)
 assert.ok(!accepted.some(([name]) => name === 'strict_stdout_spoof'), 'stdout cannot forge theory evidence')
 assert.deepEqual(accepted.map(([name]) => name).sort(), [
@@ -28,8 +30,9 @@ assert.deepEqual(accepted.map(([name]) => name).sort(), [
 assert.ok(accepted.every(([, id]) => /^l\d+$/.test(id)))
 assert.deepEqual(rejected.sort(), [
   'strict_axiom_dependency', 'strict_classical_choice', 'strict_generic_fallback',
-  'strict_unused_fake_application', 'strict_proof_hole', 'invalid-mutation'
+  'strict_unused_fake_application', 'strict_proof_hole'
 ].sort())
+assert.deepEqual(selftestRejected, ['invalid-mutation'])
 
 assert.match(generated, /lemma l\d+:/)
 assert.ok(readFileSync(lines, 'utf8').length > 0, 'strict survey line map should be written')
