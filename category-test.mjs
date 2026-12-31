@@ -38,9 +38,14 @@ for (const name of ['category_pair', 'category_interleaved', 'category_swapped']
 
 const theory = readFileSync(`${dir}/Replay.thy`, 'utf8')
 assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, 5)
-const reflProof = theory.match(/lemma l1:.*?\n(.*?\n  done)/s)?.[1]
-assert.ok(reflProof, 'theorem with one retained object binder must be emitted')
-assert.match(reflProof, /^  apply \(rule impI\)\+\n  apply \(rule allI\)\n  apply \(rule impI\)\n  apply \(rule refl \| simp\)$/,
+const reflId = bridgeLog.match(/^l(\d+) category_object_refl /m)?.[1]
+assert.ok(reflId, 'theorem with one retained object binder must be emitted')
+const reflStart = theory.indexOf(`lemma l${reflId}:`)
+assert.notEqual(reflStart, -1, 'mapped object reflexivity lemma must exist in the theory')
+const reflTail = theory.slice(reflStart)
+const reflBoundary = reflTail.search(/\r?\n(?=ML <|lemma l\d+:|end$)/m)
+const reflBlock = reflBoundary < 0 ? reflTail : reflTail.slice(0, reflBoundary)
+assert.match(reflBlock, /^lemma l\d+:[^\r\n]*\r?\n  apply \(rule impI\)\+\r?\n  apply \(rule allI\)\r?\n  apply \(rule impI\)\r?\n  apply \(rule refl \| simp\)\r?\n  done$/,
   'category and carrier binders must be removed while the object binder remains')
 assert.match(theory, /bridge_category_hom0 x2 x3/,
   'typed morphisms must retain an explicit Hom X Y set')
