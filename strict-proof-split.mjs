@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto'
 import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mjs'
+import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
 const CERTIFICATE_PREAMBLE_SHA256='a0da24658bfd6c86df2ca55008ee2e06e9cd65fdd456195e92e8ce4783f08e8d'
@@ -7,7 +8,7 @@ const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^
 
 function stripTrailingRejectMarkers(block){
   const lines=block.replace(/\r\n/g,'\n').trimEnd().split('\n')
-  while(/^\(\* PROOF_TERM_REJECT .* \*\)$/.test(lines.at(-1)||''))lines.pop()
+  while(parseStrictProofRejectLine(lines.at(-1)))lines.pop()
   return lines.join('\n')
 }
 

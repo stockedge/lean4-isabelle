@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {renderStrictProofPart,splitStrictProofTheory} from './strict-proof-split.mjs'
+import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 
 const preamble=String.raw`datatype strict_cert_formula = SCAtom nat | SCImp strict_cert_formula strict_cert_formula
 datatype strict_cert_proof = SCHyp nat | SCLam strict_cert_proof
@@ -116,6 +117,26 @@ test('source certificate cannot leave its checked fact unused or replace the tra
     'lemma l1: "True"')
   assert.notEqual(changedGoal,theory)
   assert.throws(()=>splitStrictProofTheory(changedGoal),/source theorem block differs/)
+})
+
+test('only canonical standalone rejection marker lines are stripped from certificate blocks',()=>{
+  const marker='(* PROOF_TERM_REJECT "unused" "axiom" line 27 deps ["sorryAx"] head "sorryAx" *)'
+  assert.deepEqual(parseStrictProofRejectLine(marker),{
+    name:'unused',reason:'axiom',line:27,deps:['sorryAx'],head:'sorryAx'})
+  for(const forged of [
+    `${marker} ML \\<open>skip_proof\\<close>`,
+    '(* PROOF_TERM_REJECT "unused" "axiom" line 27 *) (* trailing *)',
+    '(* PROOF_TERM_REJECT "unused" "axiom" line 27 deps ["x"] head "y" *) (* nested *)',
+    '(* PROOF_TERM_REJECT "unused" "axiom" line 27 deps ["x"], head "y" *)',
+    '(* PROOF_TERM_REJECT "unused" "axiom" line 27 deps ["x"] head "y" *) extra',
+    '(* PROOF_TERM_REJECT "bad (* nested *)" "axiom" line 27 *)',
+  ]){
+    assert.equal(parseStrictProofRejectLine(forged),null,forged)
+    const modified=theory.replace('lemma l2: "True"',`${forged}\nlemma l2: "True"`)
+    assert.throws(()=>splitStrictProofTheory(modified),/source certificate|strict proof-term marker/,forged)
+  }
+  const ordinary=theory.replace('lemma l2: "True"','(* ordinary trailing comment *)\nlemma l2: "True"')
+  assert.throws(()=>splitStrictProofTheory(ordinary),/source certificate/)
 })
 
 test('multiple certificates stay paired with their lemmas while ordinary blocks remain isolated',()=>{

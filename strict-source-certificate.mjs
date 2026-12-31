@@ -1,3 +1,5 @@
+import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
+
 function stripMetadata(expr){
   if(expr?.kind==='mdata')return stripMetadata(expr.body)
   return expr
@@ -130,7 +132,7 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const expected=`lemma ${lemma}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n${oracleGuard}`
   const normalized=block.replace(/\r\n/g,'\n').trimEnd()
   const rows=normalized.split('\n')
-  while(rows.at(-1)?.startsWith('(* PROOF_TERM_REJECT '))rows.pop()
+  while(parseStrictProofRejectLine(rows.at(-1)))rows.pop()
   const expectedRows=expected.split('\n')
   const mismatch=rows.findIndex((row,index)=>row!==expectedRows[index])
   if(mismatch>=0||rows.length!==expectedRows.length)
