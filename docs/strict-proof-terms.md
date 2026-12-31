@@ -32,3 +32,20 @@ hole. It also exercises a deliberately invalid Lean expression through the
 helper. Unsupported terms must be rejected rather than routed through the
 legacy generic proof fallback. These checks are regression coverage for this
 finite fixture, not a completeness claim for Lean proofs.
+
+## Official full-scope measurement
+
+The official all-scope strict survey is separate from the ordinary statement
+survey. The pinned inventory contains 23,039 candidates across 2,530 files.
+Run [53021079489](https://github.com/stockedge/lean4-isabelle/actions/runs/53021079489),
+at translator commit `d65968aea1c0f9baae20608ab323d799c481c05f`, recorded 234
+accepted proof terms, 20,147 rejected terms, and 654 declarations without a
+strict marker. Isabelle replay completed for 221 accepted terms; 13 accepted
+terms remained unverified. The report records 2,004 unclassified inventory
+candidates. Rejection and unsupported status do not establish that a source
+declaration is a non-proof, so this is a measurement with incomplete coverage,
+not a full-coverage result.
+
+The durable report is
+[`proof-term-coverage-53021079489.json`](../reports/proof-term-coverage-53021079489.json),
+SHA-256 `507d9aadcc6d88c6da5f50b2ed6ef1707d48bed7be3fc2d85091c83d2ad67b0a`.
