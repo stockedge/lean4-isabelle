@@ -87,6 +87,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Test strict evidence and coverage gates
+        run: node --test strict-proof-report.test.mjs
       - uses: actions/checkout@v4
         with:
           repository: leanprover/lean4
