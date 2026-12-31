@@ -4842,6 +4842,95 @@ next
     using bridge_signed_nat_complement[of x "(2::nat)^Suc k" "(2::nat)^k"]
       m_eq hpos xlt Suc by simp
 qed
+lemma bridge_signed_nat_range:
+  fixes x m :: nat
+  assumes "x < m"
+  shows "- int m <= 2 * bridge_signed_nat x m"
+    "2 * bridge_signed_nat x m < int m"
+proof (cases "2*x < m")
+  case True
+  show "- int m <= 2 * bridge_signed_nat x m"
+    "2 * bridge_signed_nat x m < int m"
+    using assms True by (simp_all add: bridge_signed_nat_def; linarith)
+next
+  case False
+  show "- int m <= 2 * bridge_signed_nat x m"
+    "2 * bridge_signed_nat x m < int m"
+    using assms False by (simp_all add: bridge_signed_nat_def; linarith)
+qed
+lemma bridge_signed_nat_int_mod_repr:
+  fixes v :: int and m :: nat
+  assumes "0 < m" "- int m <= 2*v" "2*v < int m"
+  shows "bridge_signed_nat (nat (v mod int m)) m = v"
+proof (cases "0 <= v")
+  case True
+  have vlt: "v < int m" using assms(3) True by linarith
+  have residue: "v mod int m = v" using True vlt by simp
+  have cast: "int (nat (v mod int m)) = v" using residue True by simp
+  have cut: "2 * nat (v mod int m) < m"
+    using assms(3) True residue by (simp only: residue; simp)
+  show ?thesis using cast cut by (simp add: bridge_signed_nat_def)
+next
+  case False
+  have vneg: "v < 0" using False by linarith
+  have vgt: "- int m < v" using assms(2) vneg by linarith
+  have lower: "0 <= v + int m" using vgt by linarith
+  have upper: "v + int m < int m" using vneg by linarith
+  have decomp: "v = int m * (-1) + (v + int m)" by simp
+  have residue: "v mod int m = v + int m"
+    using decomp lower upper by (rule int_mod_pos_eq)
+  have cast: "int (nat (v mod int m)) = v + int m"
+    using residue lower by simp
+  have cut: "m <= 2 * nat (v mod int m)"
+    using assms(2) cast by (metis of_nat_le_iff)
+  show ?thesis using cast cut by (simp add: bridge_signed_nat_def)
+qed
+lemma bridge_int_div_signed_range:
+  fixes v d m :: int
+  assumes "0 < d" "0 < m" "-m <= 2*v" "2*v < m"
+  shows "-m <= 2*(v div d)" "2*(v div d) < m"
+proof (cases "0 <= v")
+  case True
+  have qnonneg: "0 <= v div d"
+    using True assms(1) by (simp add: pos_imp_zdiv_nonneg_iff)
+  have qle: "v div d <= v"
+    using True by (cases "v = 0") (simp, rule int_div_le_self; linarith)
+  show "-m <= 2*(v div d)" "2*(v div d) < m"
+    using assms(2,4) qnonneg qle by linarith+
+next
+  case False
+  have vneg: "v < 0" using False by linarith
+  have qneg: "v div d < 0"
+    using vneg assms(1) by (rule div_neg_pos_less0)
+  have d1: "1 <= d" using assms(1) by linarith
+  have rnonneg: "0 <= v mod d" using assms(1) by (simp add: mod_int_pos_iff)
+  have rabs: "abs (v mod d) < abs d"
+    using assms(1) by (rule abs_mod_less; linarith)
+  have rlt: "v mod d < d" using rabs rnonneg d1 by linarith
+  have qplus: "v div d + 1 <= 0" using qneg by linarith
+  have dminus: "0 <= d - 1" using d1 by linarith
+  have cross: "(v div d + 1) * (d - 1) <= 0"
+    using qplus dminus by (rule mult_nonpos_nonneg)
+  have decomp: "v = (v div d) * d + v mod d"
+    by (simp add: algebra_simps div_mult_mod_eq)
+  have qge: "v <= v div d" using decomp rlt cross by nlinarith
+  show "-m <= 2*(v div d)" "2*(v div d) < m"
+    using assms(2,3) qneg qge by linarith+
+qed
+lemma bridge_signed_nat_div_pow:
+  fixes x w n :: nat
+  assumes "x < 2^w"
+  shows "bridge_signed_nat
+      (nat ((bridge_signed_nat x (2^w) div (2::int)^n) mod int (2^w))) (2^w) =
+    bridge_signed_nat x (2^w) div (2::int)^n"
+proof -
+  have dpos: "0 < (2::int)^n" by simp
+  have mpos: "0 < int (2^w)" by simp
+  have range := bridge_signed_nat_range[OF assms]
+  have qrange := bridge_int_div_signed_range[OF dpos mpos range(1) range(2)]
+  show ?thesis
+    by (rule bridge_signed_nat_int_mod_repr[OF mpos qrange(1) qrange(2)])
+qed
 lemma bridge_signed_nat_half_cut:
   fixes r m :: nat
   shows "2*r < m \<longleftrightarrow> int r < (int m + 1) div 2"
@@ -6667,10 +6756,9 @@ def hasBitVecToIntModAddition (e : Expr) (prop : String) : Bool :=
   containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
     prop.contains " mod " && prop.contains " + " && prop.contains ") = (" && prop.contains "int "
 
-def hasBitVecToIntComplement (e : Expr) : Bool :=
-  let constants := e.getUsedConstants
-  constants.contains ``BitVec.toInt && constants.contains ``Complement.complement &&
-    !constants.contains ``HAdd.hAdd
+def hasBitVecToIntComplement (e : Expr) (prop : String) : Bool :=
+  containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
+    prop.contains " - 1 -" && prop.contains " mod "
 
 def hasBitVecToIntPow (e : Expr) : Bool :=
   let constants := e.getUsedConstants
@@ -6679,6 +6767,10 @@ def hasBitVecToIntPow (e : Expr) : Bool :=
 def hasBitVecToIntShiftLeft (e : Expr) : Bool :=
   let constants := e.getUsedConstants
   constants.contains ``BitVec.toInt && constants.contains ``BitVec.shiftLeft
+
+def hasBitVecToIntShiftRight (e : Expr) : Bool :=
+  let constants := e.getUsedConstants
+  constants.contains ``BitVec.toInt && constants.contains ``BitVec.sshiftRight
 
 def hasBitVecToIntOfNatMod (e : Expr) : Bool :=
   let constants := e.getUsedConstants
@@ -7311,12 +7403,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           else if info.type.getUsedConstants.contains ``BitVec.msb &&
               info.type.getUsedConstants.contains ``BitVec.toInt then
             "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_negative; assumption; fail)) | (" ++ standard ++ "))"
-          else if hasBitVecToIntComplement info.type then
-            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_complement_pow; simp; fail)) | (" ++ standard ++ "))"
+          else if hasBitVecToIntComplement info.type prop then
+            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; (simp add: bridge_signed_nat_complement_pow bridge_signed_nat_add; presburger; fail))) | (" ++ standard ++ "))"
           else if hasBitVecToIntPow info.type then
             "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_pow; assumption; fail)) | (" ++ standard ++ "))"
           else if hasBitVecToIntShiftLeft info.type then
             "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_mul; assumption; simp; fail)) | (" ++ standard ++ "))"
+          else if hasBitVecToIntShiftRight info.type then
+            "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_div_pow; assumption; fail)) | (" ++ standard ++ "))"
           else if hasBitVecToIntModAddition info.type prop then
             "  by (((rule allI | rule impI)+; (simp only: Let_def bridge_signed_nat_inline; rule bridge_signed_nat_add; assumption; fail)) | (" ++ standard ++ "))"
           else if prop.contains "nat (abs (let u" && prop.contains " mod (2 ^" then
