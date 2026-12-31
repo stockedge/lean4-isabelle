@@ -22,12 +22,17 @@ test('historical joint recovery accepts only exact surveyed run and translator p
   for (const [runId, sourceCommit] of APPROVED_FRONTEND_RECOVERY_RUNS) {
     const run = { id: Number(runId), path: '.github/workflows/survey.yml', status: 'completed', head_sha: sourceCommit }
     assert.deepEqual(validateApprovedSurveyRun(run, runId), { runId, sourceCommit, translatorCommit: sourceCommit })
-    assert.throws(() => validateApprovedSurveyRun({ ...run, head_sha: 'f'.repeat(40) }, runId), /does not match/)
+    assert.throws(() => validateApprovedSurveyRun({ ...run, head_sha: 'f'.repeat(40) }, runId),
+      /neither same-commit nor an approved historical pair/)
     assert.throws(() => validateApprovedSurveyRun({ ...run, path: '.github/workflows/focused.yml' }, runId), /does not match/)
     assert.throws(() => validateApprovedSurveyRun({ ...run, status: 'in_progress' }, runId), /does not match/)
   }
-  assert.throws(() => validateApprovedSurveyRun({ id: 123, path: '.github/workflows/survey.yml',
-    status: 'completed', head_sha: '3'.repeat(40) }, '123'), /not an approved historical run/)
+  const currentCommit = 'a'.repeat(40)
+  const currentRun = { id: 123, path: '.github/workflows/survey.yml', status: 'completed', head_sha: currentCommit }
+  assert.deepEqual(validateApprovedSurveyRun(currentRun, '123', currentCommit),
+    { runId: '123', sourceCommit: currentCommit, translatorCommit: currentCommit })
+  assert.throws(() => validateApprovedSurveyRun({ ...currentRun, head_sha: '3'.repeat(40) }, '123', currentCommit),
+    /neither same-commit nor an approved historical pair/)
 })
 const historicalManifest = JSON.parse(readFileSync(new URL('./frontend-evidence-manifest.json', import.meta.url), 'utf8'))
 

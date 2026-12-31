@@ -19,14 +19,16 @@ export const APPROVED_FRONTEND_RECOVERY_RUNS = new Map([
   ['52871565445', '3d25fbc8f0f7093053cc0de65a498bd22b56c6fa'],
 ])
 
-export function validateApprovedSurveyRun(run, expectedRunId) {
+export function validateApprovedSurveyRun(run, expectedRunId, workflowCommit = null) {
   const runId = String(expectedRunId)
-  const sourceCommit = APPROVED_FRONTEND_RECOVERY_RUNS.get(runId)
-  if (!sourceCommit) throw Error(`normal survey run ${runId} is not an approved historical run`)
+  const historicalCommit = APPROVED_FRONTEND_RECOVERY_RUNS.get(runId)
   if (!run || String(run.id) !== runId || run.path !== '.github/workflows/survey.yml' ||
-      run.status !== 'completed' || run.head_sha !== sourceCommit)
+      run.status !== 'completed')
     throw Error(`normal survey run ${runId} does not match its pinned workflow and source commit`)
-  return { runId, sourceCommit, translatorCommit: sourceCommit }
+  const sameCommit = /^[0-9a-f]{40}$/.test(workflowCommit || '') && run.head_sha === workflowCommit
+  if (!sameCommit && run.head_sha !== historicalCommit)
+    throw Error(`normal survey run ${runId} is neither same-commit nor an approved historical pair`)
+  return { runId, sourceCommit: run.head_sha, translatorCommit: run.head_sha }
 }
 
 function requiredSha(value, label) {
