@@ -26,3 +26,17 @@ theorem category_pair {C D : Type u} [CategoryTheory.Category C] [CategoryTheory
     CategoryTheory.Category.id X = CategoryTheory.Category.id X ∧
       CategoryTheory.Category.id Y = CategoryTheory.Category.id Y := by
   exact ⟨rfl, rfl⟩
+
+theorem category_interleaved {C D : Type u} [CategoryTheory.Category C] [CategoryTheory.Category D]
+    {X : C} {Y : D} (f : CategoryTheory.Category.Hom X X)
+    (g : CategoryTheory.Category.Hom Y Y) :
+    CategoryTheory.Category.id X = CategoryTheory.Category.id X ∧
+      CategoryTheory.Category.id Y = CategoryTheory.Category.id Y := by
+  exact ⟨rfl, rfl⟩
+
+theorem category_swapped {C D : Type u} [CategoryTheory.Category D] [CategoryTheory.Category C]
+    {X : C} {Y : D} (f : CategoryTheory.Category.Hom X X)
+    (g : CategoryTheory.Category.Hom Y Y) :
+    CategoryTheory.Category.id X = CategoryTheory.Category.id X ∧
+      CategoryTheory.Category.id Y = CategoryTheory.Category.id Y := by
+  exact ⟨rfl, rfl⟩

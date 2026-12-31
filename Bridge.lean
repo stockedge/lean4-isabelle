@@ -1414,29 +1414,10 @@ private def categoryClassAssumption (i : Nat) (includeAssoc : Bool) : String := 
     return s!"({base} \\<and> {assoc})"
   return base
 private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat × Expr × Nat) := do
-  -- Preserve the exact single-object path used by the original category
-  -- lowering before trying the more general interleaved binder scan below.
-  let objectTag := categoryFVar (.str (.num .anonymous startIndex) "bridgeCategoryObject")
-  let dictionaryTag := categoryFVar (.str (.num .anonymous startIndex) "bridgeCategoryDictionary")
-  let .forallE _ classType rest _ := body.instantiate1 objectTag | none
-  if classType.isAppOfArity `CategoryTheory.Category 1 && categorySame classType.appArg! objectTag then
-    let tail := (rest.instantiate1 dictionaryTag).consumeMData
-    let hasSecondCategory := match tail with
-      | .forallE _ nextDomain nextBody _ =>
-        if categoryTypeSort nextDomain then
-          let nextObject := categoryFVar (.str (.num .anonymous (startIndex + 2)) "bridgeCategoryObject")
-          match (nextBody.instantiate1 nextObject).consumeMData with
-          | .forallE _ nextClass _ _ =>
-            nextClass.isAppOfArity `CategoryTheory.Category 1 && categorySame nextClass.appArg! nextObject
-          | _ => false
-        else false
-      | _ => false
-    if !hasSecondCategory then
-      return (#[startIndex], rest.instantiate1 dictionaryTag, 2)
-
   let mut current := body
   let mut objects : Array (Nat × Expr) := #[]
   let mut categories : Array Nat := #[]
+  let mut binders : Array (Option Nat) := #[]
   let mut consumed := 0
   repeat
     let .forallE _ domain rest _ := current.consumeMData | break
@@ -1444,6 +1425,7 @@ private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat
       let index := startIndex + consumed
       let objectTag := categoryFVar (.str (.num .anonymous index) "bridgeCategoryObject")
       objects := objects.push (index, objectTag)
+      binders := binders.push (some index)
       current := rest.instantiate1 objectTag
       consumed := consumed + 1
       continue
@@ -1451,10 +1433,21 @@ private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat
       let .forallE _ classType rest _ := current.consumeMData | break
       if classType.isAppOfArity `CategoryTheory.Category 1 then
         let object := classType.appArg!
-        let some (index, _) := objects.find? fun (_, tag) => categorySame tag object | break
+        let index? := match categoryObjectIndex? object with
+          | some index => some index
+          | none => match object with
+            | .bvar depth =>
+              if depth < consumed then
+                match binders[consumed - depth - 1]? with
+                | some (some index) => some index
+                | _ => none
+              else none
+            | _ => (objects.find? fun (_, tag) => categorySame tag object).map (·.1)
+        let some index := index? | break
         if categories.contains index then break
         let dictionaryTag := categoryFVar (.str (.num .anonymous index) "bridgeCategoryDictionary")
         categories := categories.push index
+        binders := binders.push none
         current := rest.instantiate1 dictionaryTag
         consumed := consumed + 1
         continue
@@ -2738,7 +2731,7 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a && ctx.isEmpty then
       let categoryIndex := ctx.length
-      if let some (categoryIndices, categoryBody, consumed) := categoryBodies? b categoryIndex then
+      if let some (categoryIndices, categoryBody, consumed) := categoryBodies? e categoryIndex then
         let inner ← emit categoryBody (List.replicate consumed none)
         let assumptions := categoryIndices.map fun i =>
           categoryClassAssumption i (categoryUsesDirectOperation categoryBody i)

@@ -11,7 +11,9 @@ const sourceLine = (text, name) => {
   assert.notEqual(index, -1, `missing fixture theorem ${name}`)
   return index + 1
 }
-const manifest = `${sourceLine(source, 'category_id_left')},${sourceLine(source, 'category_pair')}`
+const manifest = [
+  'category_id_left', 'category_pair', 'category_interleaved', 'category_swapped'
+].map(name => sourceLine(source, name)).join(',')
 writeFileSync(`${dir}/manifest.txt`, manifest)
 
 const bridgeLog = execFileSync('lean', [
@@ -21,10 +23,13 @@ const bridgeLog = execFileSync('lean', [
 assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine(source, 'category_id_left')} category_id_left$`, 'm'))
 assert.match(bridgeLog, new RegExp(`^l0 category_id_left `, 'm'))
 assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine(source, 'category_pair')} category_pair$`, 'm'))
-assert.match(bridgeLog, /^l1 category_pair /m, 'distinct category dictionaries must retain separate law premises')
+for (const name of ['category_pair', 'category_interleaved', 'category_swapped']) {
+  assert.match(bridgeLog, new RegExp(`^l\\d+ ${name} `, 'm'),
+    `${name} must retain its distinct category law premises`)
+}
 
 const theory = readFileSync(`${dir}/Replay.thy`, 'utf8')
-assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, 2)
+assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, 4)
 assert.match(theory, /bridge_category_hom0 x2 x3/,
   'typed morphisms must retain an explicit Hom X Y set')
 assert.match(theory, /fst x\d+\) = x2.*fst \(snd x\d+\)\) = x3/s,
@@ -35,8 +40,14 @@ assert.match(theory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(theory, /bridge_category_id0 x2/)
 assert.match(theory, /bridge_category_comp0 w y z \(bridge_category_comp0 w x y f g\) h = bridge_category_comp0 w x z f \(bridge_category_comp0 x y z g h\)/,
   'direct Category classes must retain their verified associativity law')
-assert.match(theory, /bridge_category_comp2 w y z \(bridge_category_comp2 w x y f g\) h = bridge_category_comp2 w x z f \(bridge_category_comp2 x y z g h\)/,
-  'each distinct direct Category dictionary must retain its own associativity law')
+assert.match(theory, /bridge_category_comp1 w y z \(bridge_category_comp1 w x y f g\) h = bridge_category_comp1 w x z f \(bridge_category_comp1 x y z g h\)/,
+  'second direct Category dictionary must retain its own associativity law')
+for (const id of [0, 1]) {
+  assert.match(theory, new RegExp(`bridge_category_hom${id} `),
+    `category dictionaries must preserve Hom tag ${id}`)
+  assert.match(theory, new RegExp(`bridge_category_id${id} `),
+    `category dictionaries must preserve identity tag ${id}`)
+}
 assert.match(theory, /by \(rule impI;/,
   'the generated category-law premise must be discharged before source-guided introductions')
 
