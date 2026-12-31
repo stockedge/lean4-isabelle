@@ -1,6 +1,12 @@
 name: Frontend error recovery experiment
 on:
   workflow_dispatch:
+    inputs:
+      recover_list_fixture:
+        description: Run the pinned list experiment as an isolated recovery artifact
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [verify-frontend-recovery]
 permissions:
@@ -69,6 +75,28 @@ jobs:
               throw Error(JSON.stringify(r));'
           node frontend-recovery.mjs upstream build/frontend-recovery/upstream-parser-report.json build/frontend-recovery/upstream \
             tests/lean/grind/experiments/bitvec.lean tests/elab/idSuggestShort.lean tests/elab/idSuggestEvery.lean tests/elab/idSuggestPostHoc.lean
+      - name: Run isolated pinned list fixture recovery
+        if: github.event_name == 'workflow_dispatch' && inputs.recover_list_fixture
+        run: |
+          mkdir -p build/frontend-recovery/list
+          parser_status=0
+          node declaration-audit.mjs upstream tests/lean/grind/experiments/list.lean \
+            > build/frontend-recovery/list/parser-report.json || parser_status=$?
+          test "$parser_status" -le 1
+          node frontend-recovery.mjs upstream build/frontend-recovery/list/parser-report.json \
+            build/frontend-recovery/list/run tests/lean/grind/experiments/list.lean
+          node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            const report=JSON.parse(readFileSync("build/frontend-recovery/list/run/recovery-report.json","utf8"));
+            const r=report.results?.[0];
+            if(report.upstreamCommit!=="6be762c4573d467cf3159beda61a8e74cc269a36" ||
+              r?.file!=="tests/lean/grind/experiments/list.lean" || r.sourceOrigin!=="pinned-upstream" ||
+              !/^[0-9a-f]{64}$/.test(r.sourceHash || "") || r.fullFileChecked!==false ||
+              !Number.isSafeInteger(r.verifiedDeclarations) || r.accountingOk!==true ||
+              r.oracle?.ok!==true || !Array.isArray(r.sources) || !Array.isArray(r.mapRows) ||
+              !Array.isArray(r.isabelle?.checkedLemmaIds) || !Array.isArray(r.isabelle?.failedLemmaIds) ||
+              !Array.isArray(r.isabelle?.unconfirmedLemmaIds))
+              throw Error(JSON.stringify({commit:report.upstreamCommit,result:r}));'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

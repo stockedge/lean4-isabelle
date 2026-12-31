@@ -7768,7 +7768,7 @@ lemma bridge_tl_replicate [simp]: "tl (replicate n a) = replicate (n - 1) a"
     xs = replicate (length xs) a \<and> ys = replicate (length ys) a \<and> length xs + length ys = n"
 proof (induction xs arbitrary: n)
   case Nil
-  then show ?case by simp
+  then show ?case by (auto simp: length_replicate)
 next
   case (Cons x xs)
   then show ?case by (cases n) (simp_all add: Cons.IH)
