@@ -1944,16 +1944,27 @@ private def literalStringPosGet? (e : Expr) : Option (String × Nat × Nat) := d
   let some code := literalStringCharAtByteOffset? value byteOffset | none
   pure (value, byteOffset, code)
 
-private partial def collectStringPosGets (e : Expr) (found : Array Expr := #[]) : Array Expr :=
-  if e.isAppOfArity ``String.Pos.get 3 then
-    found.push e
-  else
-    match e with
-    | .app f x => collectStringPosGets x (collectStringPosGets f found)
-    | .forallE _ t b _ | .lam _ t b _ => collectStringPosGets b (collectStringPosGets t found)
-    | .letE _ t v b _ => collectStringPosGets b (collectStringPosGets v (collectStringPosGets t found))
-    | .mdata _ x | .proj _ _ x => collectStringPosGets x found
-    | _ => found
+private partial def collectStringPosGetsCore (e : Expr) (found : Array Expr)
+    (seen : Std.HashSet Expr) : Array Expr × Std.HashSet Expr := Id.run do
+  if seen.contains e then return (found, seen)
+  let seen := seen.insert e
+  if e.isAppOfArity ``String.Pos.get 3 then return (found.push e, seen)
+  match e with
+  | .app f x =>
+      let (found, seen) := collectStringPosGetsCore f found seen
+      return collectStringPosGetsCore x found seen
+  | .forallE _ t b _ | .lam _ t b _ =>
+      let (found, seen) := collectStringPosGetsCore t found seen
+      return collectStringPosGetsCore b found seen
+  | .letE _ t v b _ =>
+      let (found, seen) := collectStringPosGetsCore t found seen
+      let (found, seen) := collectStringPosGetsCore v found seen
+      return collectStringPosGetsCore b found seen
+  | .mdata _ x | .proj _ _ x => return collectStringPosGetsCore x found seen
+  | _ => return (found, seen)
+
+private def collectStringPosGets (e : Expr) : Array Expr :=
+  (collectStringPosGetsCore e #[] {}).1
 
 private partial def lowerLiteralStringPosGets (e : Expr) : Except String Expr := do
   if e.isAppOfArity ``String.Pos.get 3 then
@@ -4329,7 +4340,7 @@ def translateType (env : Environment) (ds : DataEnv) (input : Expr) (generalize 
   let attempt := fun (e : Expr) => do
     let t := if generalize then abstractOpaqueValues env e else e
     let t := ds.lower (lowerEnums env t)
-    let t ← if t.getUsedConstants.contains ``String.Pos.get then lowerLiteralStringPosGets t else pure t
+    let t ← if (collectStringPosGets t).isEmpty then pure t else lowerLiteralStringPosGets t
     renderTerm t
   let mut term := input
   for _ in [:12] do
@@ -6430,6 +6441,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
   for n in names.mergeSort Name.lt do
     if recoverySupport.contains n then continue
     let some info := env.find? n | continue
+    let stringPosGets := collectStringPosGets info.type
+    let hasStringPosGet := !stringPosGets.isEmpty
     let recoveredExampleLine? := (recoveredExamples.find? (·.1 == n)).map (·.2)
     let namedExample := wanted.isSome && info.isDefinition &&
       (match n with | .str _ s => s.startsWith "SurveyExample" | _ => false)
@@ -6709,18 +6722,15 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           match tagObligation? env tagInput with
           | some obligation => translateType env ds obligation true
           | none => ordinary
-    let stringPosGetChecks :=
-      if info.type.getUsedConstants.contains ``String.Pos.get then
-        (collectStringPosGets info.type).all fun get =>
-          match literalStringPosGet? get with
-          | none => false
-          | some (_, _, code) =>
-            let expected := mkApp (mkConst ``Char.ofNat) (mkNatLit code)
-            (Kernel.isDefEq env {} get expected).toOption == some true
-      else true
+    let stringPosGetChecks := stringPosGets.all fun get =>
+      match literalStringPosGet? get with
+      | none => false
+      | some (_, _, code) =>
+        let expected := mkApp (mkConst ``Char.ofNat) (mkNatLit code)
+        (Kernel.isDefEq env {} get expected).toOption == some true
     if !stringPosGetChecks then
-      unless survey do throwError "{n}: String.Pos.get literal mapping failed the Lean kernel check"
-      IO.println s!"REJECT unsupported {n} String.Pos.get literal mapping failed the Lean kernel check"
+      unless survey do throwError "{n}: unsupported String.Pos.get expression shape"
+      IO.println s!"REJECT unsupported {n} unsupported String.Pos.get expression shape"
       continue
     let .ok (prop,bounds) := translated | do
       unless survey do throwError "{n}: {repr translated}"
@@ -6742,7 +6752,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     let translatedWithUnitCase := singletonRingSplit info.type
     let sourceProof := if translatedWithUnitCase then stripSingletonRingProofBinders info.type sourceProof else sourceProof
     let rules? := if statementOnly || !original.isOk || tripleMappingVerified || counts || portable || native?.isSome || prop.contains "bridge_rtc" || prop.contains "bridge_rel" || prop.contains "(bridge_tree_op" then none else steps sourceProof
-    let proof := if statementOnly then
+    -- String.Pos.get has already passed the kernel correspondence check above.
+    -- Keep source proof expansion and step extraction for auditability, but the
+    -- literal lookup's translated HOL statement is a direct computation and
+    -- should not enter the later source-shape proof heuristics.
+    let proof := if !statementOnly && hasStringPosGet && prop.contains "bridge_string_pos_get" && rules?.isNone && deriv.isNone then
+        "  by simp"
+      else if statementOnly then
         match minMaxCommutativityOperator? info.type with
         | some "min" => "  by (simp add: min.commute)"
         | some "max" => "  by (simp add: max.commute)"
@@ -7066,7 +7082,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "; simp_all add: rev_map rev_filter map_butlast split: if_splits; fail) | (" ++
               (proof.drop 5).toString ++ "))"
       return proof
-    let proof := if rules? == some ["rule refl | simp"] then
+    let proof := if !hasStringPosGet && rules? == some ["rule refl | simp"] then
         match natZeroReflexivityRule? info.type with
         | some rule => s!"  by (rule {rule})"
         | none => proof
