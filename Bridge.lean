@@ -972,7 +972,7 @@ private def categoryFamilyType (family object : Expr) : Bool := Id.run do
   return categorySame xDomain object && categorySame yDomain object && categoryTypeSort result
 
 private def categoryProjectionTail? (env : Environment) (name : Name) : Option (Expr × Expr × Expr) := do
-  let some (.defnInfo projection) := env.find? name | none
+  let some projection := env.find? name | none
   let some (objectType, afterObject) := categoryOpenPi? projection.type `bridgeCategoryProjectionObject | none
   guard (categoryTypeSort objectType)
   let object := categoryFVar `bridgeCategoryProjectionObject
@@ -7054,12 +7054,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             if fallbackMappingVerified then
               verifiedCandidates := verifiedCandidates.push fallback
     let usesCategoryClass := (info.type.find? fun e => e.isAppOf `CategoryTheory.Category).isSome
-    let categoryClassOK ← categoryClassShape? env
-    let categoryProjectionsOK ← categoryProjectionTypeShape env
-    if usesCategoryClass && !(categoryClassOK && categoryProjectionsOK) then
-      if !survey then throwError "{n}: unsupported CategoryTheory.Category source shape"
-      IO.println s!"REJECT unsupported {n} unsupported CategoryTheory.Category source shape"
-      continue
+    if usesCategoryClass then
+      let categoryClassOK ← categoryClassShape? env
+      let categoryProjectionsOK ← categoryProjectionTypeShape env
+      if !(categoryClassOK && categoryProjectionsOK) then
+        if !survey then throwError "{n}: unsupported CategoryTheory.Category source shape"
+        IO.println s!"REJECT unsupported {n} unsupported CategoryTheory.Category source shape"
+        continue
     let translated := match ordinary with
       | .ok _ => ordinary
       | .error _ =>
