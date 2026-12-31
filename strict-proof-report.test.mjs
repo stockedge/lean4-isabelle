@@ -43,6 +43,24 @@ test('oracle guard remains tied to an accepted lemma when later rejects follow',
   assert.throws(()=>assertOracleGuard('l0',block),/missing or duplicate oracle guard/)
 })
 
+test('strict grammar accepts named implication and equality facts, then rejects nested fallback',()=>{
+  const samples=[
+    `proof -\n  have strict_mp_premise: "P"\n    by (rule H1)\n  show "Q" by (rule mp[OF H0 strict_mp_premise])\nqed`,
+    `proof -\n  have strict_eq_premise: "a = b"\n    by (rule H0)\n  show "b = a" by (rule HOL.sym[OF strict_eq_premise])\nqed`,
+    `proof -\n  have strict_eq_first: "a = b"\n    by (rule H0)\n  have strict_eq_second: "b = c"\n    by (rule H1)\n  show "a = c" by (rule HOL.trans[OF strict_eq_first strict_eq_second])\nqed`,
+    `proof -\n  have strict_eq_premise: "a = b"\n    by (rule H0)\n  show "f a = f b" by (rule arg_cong[OF strict_eq_premise])\nqed`
+  ]
+  for(const proof of samples){
+    const sampleBlock=`lemma l0: "P"\n${marker}\n  ${proof.replace(/\n/g,'\n  ')}\n`
+    assert.doesNotThrow(()=>assertAcceptedEvidence({accepted:{...bound,bodySha256:sha(sampleBlock)},
+      sourceCandidates:[[7,'theorem']],sourceText,block:sampleBlock}))
+  }
+  const nested=`proof -\n  have strict_eq_premise: "a = b"\n    by (rule H0)\n  show "b = a" by (rule HOL.sym[OF strict_eq_premise] | simp)\nqed`
+  const forged=`lemma l0: "P"\n${marker}\n  ${nested.replace(/\n/g,'\n  ')}\n`
+  assert.throws(()=>assertAcceptedEvidence({accepted:{...bound,bodySha256:sha(forged)},
+    sourceCandidates:[[7,'theorem']],sourceText,block:forged}),/unrecognized strict emitted proof command/)
+})
+
 test('strict report binds acceptance to a checked part and completed session',()=>{
   const part={name:'Part',status:'batch-checked'}
   const theory=readTheory()
