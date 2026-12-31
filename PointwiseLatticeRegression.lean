@@ -1009,20 +1009,16 @@ private def datatypePruneConstructorUse :=
 private def datatypePruneSelectorUse :=
   "lemma l0: \"bridge_field0_0 x = x\"\n"
 
-theorem datatypePruningKeepsConstructor :
-    datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations
-        (datatypePruneRegressionDecl ++ datatypePruneConstructorUse) =
-      datatypePruneRegressionDecl ++ datatypePruneConstructorUse := by decide
+#guard datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations
+    (datatypePruneRegressionDecl ++ datatypePruneConstructorUse) =
+  datatypePruneRegressionDecl ++ datatypePruneConstructorUse
 
-theorem datatypePruningKeepsSelectorOnUnconstrainedValue :
-    datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations
-        (datatypePruneRegressionDecl ++ datatypePruneSelectorUse) =
-      datatypePruneRegressionDecl ++ datatypePruneSelectorUse := by decide
+#guard datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations
+    (datatypePruneRegressionDecl ++ datatypePruneSelectorUse) =
+  datatypePruneRegressionDecl ++ datatypePruneSelectorUse
 
-theorem datatypePruningDropsUnreferencedType :
-    datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations
-        (datatypePruneRegressionDecl ++ "lemma l0: True\n") =
-      "lemma l0: True\n" := by decide
+#guard datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations
+    (datatypePruneRegressionDecl ++ "lemma l0: True\n") = "lemma l0: True\n"
 
 private def datatypeDependencyPruneEnv : Bridge.DataEnv := {
   datatypeDeclarations := #[
@@ -1031,14 +1027,13 @@ private def datatypeDependencyPruneEnv : Bridge.DataEnv := {
   datatypeReferences := #[#["BridgeC0_0"], #["BridgeC1_0", "bridge_field1_0"]]
 }
 
-theorem datatypePruningKeepsDependenciesAndIndices :
-    datatypeDependencyPruneEnv.pruneUnusedDatatypeDeclarations
-        ("datatype bridge_data0 = BridgeC0_0 bridge_data1\n" ++
-          "datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: \"nat\")\n" ++
-          "lemma l0: \"BridgeC0_0 x = BridgeC0_0 x\"\n") =
-      "datatype bridge_data0 = BridgeC0_0 bridge_data1\n" ++
-        "datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: \"nat\")\n" ++
-        "lemma l0: \"BridgeC0_0 x = BridgeC0_0 x\"\n" := by decide
+#guard datatypeDependencyPruneEnv.pruneUnusedDatatypeDeclarations
+    ("datatype bridge_data0 = BridgeC0_0 bridge_data1\n" ++
+      "datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: \"nat\")\n" ++
+      "lemma l0: \"BridgeC0_0 x = BridgeC0_0 x\"\n") =
+  "datatype bridge_data0 = BridgeC0_0 bridge_data1\n" ++
+    "datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: \"nat\")\n" ++
+    "lemma l0: \"BridgeC0_0 x = BridgeC0_0 x\"\n"
 #assert_mon_order_emits monDividesEmissionShape "bridge_mon_divides"
 #assert_mon_order_emits monLcmEmissionShape "bridge_mon_lcm"
 #assert_mon_order_emits monRevlexZeroExponentRegression "bridge_mon_revlex"
