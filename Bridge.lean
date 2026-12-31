@@ -7151,8 +7151,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
           else if hasNatDivCastToIntEquality info.type then
             "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
-          else if hasNatModCastToIntEquality info.type then
-            "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_mod_add bridge_int_nat_mod_mul bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
+          else if hasNatModCastToIntEquality info.type ||
+              (prop.contains "(int (" && prop.contains " mod (" &&
+               prop.contains "::int" && prop.contains " = ") then
+            "  by ((((rule allI | rule impI)+)?; (simp only: bridge_int_nat_mod_add bridge_int_nat_mod_mul bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then

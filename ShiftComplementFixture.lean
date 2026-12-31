@@ -4,6 +4,7 @@ abbrev BitVec.unsigned {w} (x : BitVec w) : Int := Int.ofNat x.toNat
 abbrev BitVec.signed {w} (x : BitVec w) := x.toInt
 
 theorem bv_natcast {w : Nat} (n : Nat) : (n : BitVec w).toNat = n % 2 ^ w := by simp
+theorem bv_mask_subtract : ((BitVec.ofNat 16 (2 ^ 8) - 1)).unsigned = 2 ^ 8 - 1 := by grind
 theorem bv_pow_unsigned (x : BitVec 16) (n : Nat) : (x.pow n).unsigned = (x.unsigned ^ n) % 2 ^ 16 := by grind
 theorem bv_pow_signed (x : BitVec 16) (n : Nat) : (x.pow n).signed = (x.signed ^ n).bmod (2 ^ 16) := by grind
 theorem bv_shift_right_signed (x : BitVec 16) (n : Nat) : (x.sshiftRight n).signed = x.signed >>> n := by grind

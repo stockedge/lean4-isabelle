@@ -14,7 +14,7 @@ assert.equal(render.error, undefined, `Bridge render failed: ${render.error}`)
 assert.equal(render.status, 0, render.stderr || 'Bridge render must succeed')
 const theory = readFileSync(resolve(build, 'Replay.thy'), 'utf8')
 const expected = [
-  'bv_natcast', 'bv_pow_unsigned', 'bv_pow_signed', 'bv_shift_right_signed',
+  'bv_natcast', 'bv_mask_subtract', 'bv_pow_unsigned', 'bv_pow_signed', 'bv_shift_right_signed',
   'bv_complement_signed', 'bv_complement_value', 'bv_complement_sum',
   'bv_shift_left_signed', 'bv_shift_left_nested', 'bv_shift_left_one',
   'int_shift_right_floor', 'int_shift_left', 'int_complement'
@@ -30,10 +30,16 @@ for (const name of expected) {
   blocks.set(name, block)
 }
 for (const name of ['bv_pow_unsigned', 'bv_pow_signed']) assert.match(blocks.get(name), /\^/)
-for (const name of ['bv_complement_signed', 'bv_complement_value', 'bv_complement_sum', 'int_complement']) assert.match(blocks.get(name), /-.*- 1/)
+for (const name of ['bv_complement_signed', 'bv_complement_sum']) {
+  assert.match(blocks.get(name), /2 \^.*- 1 -/)
+  assert.match(blocks.get(name), /-[\s\S]*- 1/)
+}
+assert.match(blocks.get('bv_complement_value'), /2 \^.*- 1 -/)
+assert.match(blocks.get('int_complement'), /-[\s\S]*- \(1::int\)/)
 for (const name of ['bv_shift_right_signed', 'int_shift_right_floor']) assert.match(blocks.get(name), /div \(2 \^/)
 for (const name of ['bv_shift_left_signed', 'bv_shift_left_nested', 'bv_shift_left_one', 'int_shift_left']) assert.match(blocks.get(name), /\*.*2 \^/)
 assert.match(blocks.get('bv_natcast'), /mod \(2 \^/)
+assert.match(blocks.get('bv_mask_subtract'), /bridge_int_nat_mod_wrapped_sub/)
 writeFileSync(resolve(build, 'ROOT'), 'session ShiftComplementShort = HOL + theories Replay\n')
 const sessionDir = relative(process.cwd(), build).replaceAll(sep, '/')
 const args = ['build', '-c', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-d', sessionDir, 'ShiftComplementShort']
