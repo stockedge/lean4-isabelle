@@ -7032,7 +7032,7 @@ fun bridge_mon_revlex_fuel :: "nat \<Rightarrow> bridge_power list \<Rightarrow>
      else bridge_order_then (bridge_mon_revlex_fuel fuel ((x,k) # xs) ys) BridgeGT)"
 definition bridge_mon_revlex :: "bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bridge_order" where
   "bridge_mon_revlex xs ys = bridge_mon_revlex_fuel (length xs + length ys + 1) xs ys"
-declare bridge_mon_revlex_def[simp]
+declare bridge_order_then_def[simp] bridge_nat_cmp_def[simp] bridge_mon_revlex_def[simp]
 fun bridge_mon_lcm :: "bridge_power list \<Rightarrow> bridge_power list \<Rightarrow> bridge_power list" where
   "bridge_mon_lcm [] ys = ys"
 | "bridge_mon_lcm (p # xs) [] = p # xs"
