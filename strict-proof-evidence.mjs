@@ -17,8 +17,60 @@ export function sourceMarkerMatches({marker,candidates,sourceText}){
     return marker.name===expected||marker.name.endsWith(`.${expected}`)
   }
   const sourceLine=sourceText.split(/\r?\n/)[marker.line-1]||''
-  const declared=sourceLine.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+([^\s({:]+)/)?.[1]
-  return !!declared&&(marker.name===declared||marker.name.endsWith(`.${declared}`))
+  const declaration=sourceLine.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+(.+)$/)?.[1]
+  const parsed=declarationName(declaration)
+  if(!parsed)return false
+  parsed.private=/(?:^|\s)private\s+(?:theorem|lemma)\b/u.test(sourceLine)
+  const namespace=namespaceAt(sourceText,marker.line)
+  const declared=parsed.rootQualified||!namespace?parsed.name:`${namespace}.${parsed.name}`
+  const emitted=typeof marker.name==='string'?marker.name:''
+  if(emitted===declared||emitted===`_root_.${declared}`)return true
+  return parsed.private&&new RegExp(`^_private\\.ReplayInput\\.\\d+\\.${escapeRegex(declared)}$`,'u').test(emitted)
+}
+
+function escapeRegex(value){
+  return value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
+}
+
+function declarationName(text){
+  if(typeof text!=='string')return ''
+  let rest=text.trim()
+  const rootQualified=rest.startsWith('_root_.')
+  if(rootQualified)rest=rest.slice('_root_.'.length)
+  let name=''
+  if(rest.startsWith('«')){
+    const close=rest.indexOf('»',1)
+    if(close<0)return ''
+    name=rest.slice(0,close+1)
+    rest=rest.slice(close+1)
+  }else{
+    let end=0
+    while(end<rest.length&&!/[\s({:]/u.test(rest[end])&&!rest.startsWith('.{',end))end++
+    name=rest.slice(0,end)
+    rest=rest.slice(end)
+  }
+  // Universe parameters decorate a declaration but are not part of its Lean Name.
+  const universe=rest.match(/^\.\{([^{}]*)\}/u)
+  if(universe)rest=rest.slice(universe[0].length)
+  if(!name||!/^\s*(?:\(|\{|:|$)/u.test(rest))return ''
+  return {name,rootQualified}
+}
+
+function namespaceAt(sourceText,line){
+  const stack=[]
+  const lines=sourceText.split(/\r?\n/)
+  for(let index=0;index<line-1;index++){
+    const text=lines[index]||''
+    const opened=text.match(/^\s*namespace\s+([^\s]+)\s*$/u)?.[1]
+    if(opened){stack.push(opened);continue}
+    const closed=text.match(/^\s*end(?:\s+([^\s]+))?\s*$/u)
+    if(!closed)continue
+    const name=closed[1]
+    if(!name){stack.pop();continue}
+    const found=stack.lastIndexOf(name)
+    if(found>=0)stack.length=found
+  }
+  return stack.join('.')
 }
 
 export function proofHoleMarkerMatches({marker,evidence}){

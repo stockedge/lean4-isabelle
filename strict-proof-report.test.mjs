@@ -22,15 +22,42 @@ test('same-line inventory candidates are ambiguous and receive no marker credit'
   assert.equal(sourceMarkerMatches({marker:accepted,candidates:[[7,'theorem']],sourceText}),true)
 })
 
-test('example markers must use the exact inventory ordinal and private theorem prefixes are accepted',()=>{
+test('example markers use the exact inventory ordinal and private names use the ReplayInput prefix',()=>{
   const examples=[[4,'example'],[9,'example']]
   assert.equal(sourceMarkerMatches({marker:{name:'SurveyExample1',line:4},candidates:examples,sourceText}),true)
   assert.equal(sourceMarkerMatches({marker:{name:'SurveyExample2',line:9},candidates:examples,sourceText}),true)
   assert.equal(sourceMarkerMatches({marker:{name:'SurveyExample1',line:9},candidates:examples,sourceText}),false)
   assert.equal(sourceMarkerMatches({marker:{name:'notAnExample',line:4},candidates:examples,sourceText}),false)
   const privateSource='\n\n\n\n\n\nprivate theorem identity : P := h\n'
-  assert.equal(sourceMarkerMatches({marker:{name:'_private.Local.0.identity',line:7},
+  assert.equal(sourceMarkerMatches({marker:{name:'_private.ReplayInput.0.identity',line:7},
     candidates:[[7,'theorem']],sourceText:privateSource}),true)
+  assert.equal(sourceMarkerMatches({marker:{name:'_private.Other.0.identity',line:7},
+    candidates:[[7,'theorem']],sourceText:privateSource}),false)
+})
+
+test('source names match exact root, universe, namespace, and guillemet syntax',()=>{
+  const cases=[
+    {line:'theorem universeName.{u, v} (h : P) : P := h',name:'universeName'},
+    {line:'theorem _root_.List.rootName (h : P) : P := h',name:'List.rootName'},
+    {line:'theorem «name with spaces» (h : P) : P := h',name:'«name with spaces»'},
+    {line:'theorem «A.B» (h : P) : P := h',name:'«A.B»'},
+  ]
+  for(const {line,name} of cases){
+    const sourceText=`${line}\n`
+    assert.equal(sourceMarkerMatches({marker:{name,line:1},candidates:[[1,'theorem']],sourceText}),true,line)
+  }
+  const universeSource='theorem universeName.{u, v} (h : P) : P := h\n'
+  assert.equal(sourceMarkerMatches({marker:{name:'other.universeName',line:1},candidates:[[1,'theorem']],sourceText:universeSource}),false)
+  for(const name of ['universeName2','Other.List.rootName','name','name with spaces','A.B','_root_.Other.List.rootName']){
+    const line=name.includes('name with spaces')?'theorem «name with spaces» (h : P) : P := h\n':
+      name==='A.B'?'theorem «A.B» (h : P) : P := h\n':
+      name.includes('List.')||name.includes('rootName')?'theorem _root_.List.rootName (h : P) : P := h\n':'theorem universeName.{u, v} (h : P) : P := h\n'
+    assert.equal(sourceMarkerMatches({marker:{name,line:1},candidates:[[1,'theorem']],sourceText:line}),false,name)
+  }
+  assert.equal(sourceMarkerMatches({marker:{name:'universeName.{u}',line:1},candidates:[[1,'theorem']],sourceText:universeSource}),false)
+  const namespaceSource='namespace Alpha\ntheorem beta : P := h\nend Alpha\n'
+  assert.equal(sourceMarkerMatches({marker:{name:'Alpha.beta',line:2},candidates:[[2,'theorem']],sourceText:namespaceSource}),true)
+  assert.equal(sourceMarkerMatches({marker:{name:'Other.Alpha.beta',line:2},candidates:[[2,'theorem']],sourceText:namespaceSource}),false)
 })
 
 test('sorryAx classification requires the exact proof-hole rejection marker',()=>{
