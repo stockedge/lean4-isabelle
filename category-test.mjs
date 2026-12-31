@@ -1,26 +1,26 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 
 const dir = 'build/category'
 mkdirSync(dir, { recursive: true })
 const source = readFileSync('CategoryRegression.lean', 'utf8')
-const sourceLine = name => {
-  const lines = source.split(/\r?\n/)
+const sourceLine = (text, name) => {
+  const lines = text.split(/\r?\n/)
   const index = lines.findIndex(line => line.startsWith(`theorem ${name} `))
   assert.notEqual(index, -1, `missing fixture theorem ${name}`)
   return index + 1
 }
-const manifest = `${sourceLine('category_id_left')},${sourceLine('category_pair')}`
+const manifest = `${sourceLine(source, 'category_id_left')},${sourceLine(source, 'category_pair')}`
 writeFileSync(`${dir}/manifest.txt`, manifest)
 
 const bridgeLog = execFileSync('lean', [
   '--run', 'Bridge.lean', '--survey', 'CategoryRegression.lean',
   `${dir}/Replay.thy`, `${dir}/manifest.txt`
 ], { encoding: 'utf8' })
-assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine('category_id_left')} category_id_left$`, 'm'))
+assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine(source, 'category_id_left')} category_id_left$`, 'm'))
 assert.match(bridgeLog, new RegExp(`^l0 category_id_left `, 'm'))
-assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine('category_pair')} category_pair$`, 'm'))
+assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine(source, 'category_pair')} category_pair$`, 'm'))
 assert.match(bridgeLog, /^REJECT .*category_pair/m, 'two distinct category dictionaries must be rejected')
 
 const theory = readFileSync(`${dir}/Replay.thy`, 'utf8')
@@ -33,6 +33,18 @@ assert.match(theory, /\(snd \(snd x\d+\)\) \\<in> bridge_category_hom0 x2 x3/,
   'an empty Hom fiber must make its typed quantifier vacuous')
 assert.match(theory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(theory, /bridge_category_id0 x2/)
+assert.match(theory, /by \(rule impI;/,
+  'the generated category-law premise must be discharged before source-guided introductions')
+
+const malformedSource = readFileSync('CategoryMalformedRegression.lean', 'utf8')
+writeFileSync(`${dir}/malformed-manifest.txt`, String(sourceLine(malformedSource, 'malformed_category')))
+const malformed = spawnSync('lean', [
+  '--run', 'Bridge.lean', '--survey', 'CategoryMalformedRegression.lean',
+  `${dir}/Malformed.thy`, `${dir}/malformed-manifest.txt`
+], { encoding: 'utf8' })
+const malformedLog = `${malformed.stdout ?? ''}${malformed.stderr ?? ''}`
+assert.notEqual(malformed.status, 0, 'same-named Category with weakened comp_id must fail closed')
+assert.match(malformedLog, /^REJECT .*malformed_category/m)
 
 writeFileSync(`${dir}/ROOT`, 'session CategoryReplay = HOL +\n  theories\n    Replay\n')
 execFileSync('isabelle', [
