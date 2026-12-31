@@ -2,11 +2,13 @@
 
 ## Latest complete artifact set
 
-The latest downloaded 20-shard artifact set is [run 52849232608](https://github.com/stockedge/lean4-isabelle/actions/runs/52849232608), from translator commit `df7304cc8647b517b83ef0e5d78dda78f436d0b5` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. This is evidence for that tested commit and does not include focused-run results. Its strict comparison with [run 52831410259](https://github.com/stockedge/lean4-isabelle/actions/runs/52831410259) verified both reports with no issues. By theorem name, the newer run gained 19 verified declarations and lost none. `try_eval_suggest.lean` changed only its guided metadata flag.
+The latest downloaded 20-shard artifact set is [run 52871565445](https://github.com/stockedge/lean4-isabelle/actions/runs/52871565445), from translator commit `3d25fbc8f0f7093053cc0de65a498bd22b56c6fa` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. This is evidence for that tested commit and does not include focused-run results. Its strict comparison with [run 52849232608](https://github.com/stockedge/lean4-isabelle/actions/runs/52849232608) verified both reports with no issues. By theorem name, the newer run gained 33 verified declarations and lost two. The losses were a timeout for `SurveyExample1` in `12457.lean` and a timeout for `SurveyExample5` in `grind_cutsat_auto.lean`. `SurveyExample5` passed separately in focused run [52881942898](https://github.com/stockedge/lean4-isabelle/actions/runs/52881942898). `SurveyExample1` in `12457.lean` passed separately in run [52894483641](https://github.com/stockedge/lean4-isabelle/actions/runs/52894483641) on updated string candidate `160f10f`. Neither separate result is included here.
 
-The latest report credits 11,476 of 23,039 candidates, with 1,841 proof-guided and 9,635 independently reproved. The sum is `1,841 + 9,635 = 11,476`. The Actions run ended in failure because full translation coverage remains incomplete. An independent focused run, [52828219048](https://github.com/stockedge/lean4-isabelle/actions/runs/52828219048), checked 274 of 2,056 declarations across 177 files and no whole files. Those focused results are not included in the full-run total. It used translator commit `e943a639004f248de64119c82d61320ed13dd50d`.
+The latest report credits 11,507 of 23,039 candidates, with 1,846 proof-guided and 9,661 independently reproved. The sum is `1,846 + 9,661 = 11,507`. The Actions run ended in failure because full translation coverage remains incomplete. The separate results from runs 52881942898 and 52894483641 are not included in the full-run total.
 
-To reproduce its aggregate, check out that translator revision, download the eight shard artifacts, and rerun the aggregator.
+The earlier independent focused run, [52828219048](https://github.com/stockedge/lean4-isabelle/actions/runs/52828219048), checked 274 of 2,056 declarations across 177 files and no whole files. It used translator commit `e943a639004f248de64119c82d61320ed13dd50d` and is not included in either full-run total.
+
+To reproduce that earlier focused aggregate, check out its translator revision, download the eight shard artifacts, and rerun the aggregator.
 
 ```sh
 git worktree add ../frontend-evidence-52828219048 e943a639004f248de64119c82d61320ed13dd50d
@@ -17,18 +19,20 @@ node frontend-evidence-aggregate.mjs frontend-evidence-manifest.json build/front
 
 This run still failed the workflow's full-coverage gate. The report validates the downloaded evidence and oracle guards; it does not turn incomplete coverage into a passing survey. As with the earlier run below, survey inventory is heuristic and the HOL check proves the translated proposition, not general semantic preservation from Lean.
 
-Reproduce the report and comparison from separate artifact directories.
+Reproduce the latest report and comparison from separate artifact directories.
 
 ```sh
+gh run download 52871565445 -D survey24
 gh run download 52849232608 -D survey23
-gh run download 52831410259 -D survey22
-node report.mjs survey23 --require-oracles
-node compare-surveys.mjs survey22 survey23 --shards=20
+node report.mjs survey24 --require-oracles
+node compare-surveys.mjs survey23 survey24 --shards=20
 ```
 
-The report generated from run 52849232608 is checked in as `coverage.json` (SHA-256 `cb5208a8e251bf7990b437bb2d8932c5a574fb2d3459c97c7b24bb270abeca98`). The strict report and comparison both passed with `reportVerified` true and no issues.
+The report generated from run 52871565445 is checked in as `coverage.json` (SHA-256 `89416325a423a377a15946fca947cead658994cff528b2c28dd02366ef1994c0`). The strict report and comparison both passed with `reportVerified` true and no issues.
 
 ## Previous complete artifact set
+
+Run 52849232608 was tested at translator commit `df7304cc8647b517b83ef0e5d78dda78f436d0b5`. It checked 11,476 of 23,039 candidates, with 1,841 guided and 9,635 reproved. Its aggregate is retained in the history of this report but is not the current `coverage.json`.
 
 Run 52831410259 was tested at translator commit `8751c34ea35650f189ec6e26ca1b85ca2964f9d9`. Shard 12 came from attempt 2 and the other shards from attempt 1. It checked 11,457 of 23,039 candidates, with 1,840 guided and 9,617 reproved. Its aggregate is retained in the history of this report but is not the current `coverage.json`.
 

@@ -1,23 +1,22 @@
 {
   "commit": "6be762c4573d467cf3159beda61a8e74cc269a36",
   "counts": {
-    "unsupported": 384,
-    "batch-checked": 645,
+    "unsupported": 380,
+    "batch-checked": 648,
     "frontend-or-driver-error": 177,
-    "partial-checked": 528,
+    "partial-checked": 530,
     "batch-unconfirmed": 71,
-    "axiom-rejected": 473,
-    "resource-error": 8,
+    "axiom-rejected": 467,
+    "resource-error": 14,
     "program-only": 99,
     "negative-suite": 125,
     "no-theorems": 11,
     "unreachable-partial-checked": 1,
     "unreachable-after-exit": 5,
-    "manifest-recovery-partial": 1,
     "expected-hol-rejection": 2
   },
-  "guided": 1841,
-  "reproved": 9635,
+  "guided": 1846,
+  "reproved": 9661,
   "files": [
     {
       "file": "doc/examples/bintree.lean",
@@ -1134,66 +1133,76 @@
     },
     {
       "file": "tests/elab_bench/bv_epr_tptp_gra120-1.lean",
-      "status": "axiom-rejected",
+      "status": "resource-error",
       "possibleDeclarations": 1,
       "programCount": 0,
-      "missingLines": [],
+      "missingLines": [
+        8
+      ],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab_bench/bv_epr_tptp_grp192-3-004.lean",
-      "status": "axiom-rejected",
+      "status": "resource-error",
       "possibleDeclarations": 1,
       "programCount": 0,
-      "missingLines": [],
+      "missingLines": [
+        8
+      ],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab_bench/bv_epr_tptp_msc015-1-010.lean",
-      "status": "axiom-rejected",
+      "status": "resource-error",
       "possibleDeclarations": 1,
       "programCount": 0,
-      "missingLines": [],
+      "missingLines": [
+        10
+      ],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab_bench/bv_epr_tptp_puz037-1.lean",
-      "status": "axiom-rejected",
+      "status": "resource-error",
       "possibleDeclarations": 1,
       "programCount": 0,
-      "missingLines": [],
+      "missingLines": [
+        8
+      ],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
     {
       "file": "tests/elab_bench/bv_epr_veil_chord_ring_maintenance_inherit_manual6.lean",
-      "status": "axiom-rejected",
+      "status": "resource-error",
       "possibleDeclarations": 1,
       "programCount": 0,
-      "missingLines": [],
+      "missingLines": [
+        12
+      ],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
       "reproved": 0
     },
@@ -4055,17 +4064,18 @@
     },
     {
       "file": "tests/elab/12457.lean",
-      "status": "batch-checked",
+      "status": "resource-error",
       "possibleDeclarations": 1,
-      "theory": "Survey123",
       "programCount": 0,
-      "missingLines": [],
+      "missingLines": [
+        1
+      ],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 1
+      "reproved": 0
     },
     {
       "file": "tests/elab/12520_1.lean",
@@ -15857,7 +15867,7 @@
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 1,
       "proofGuided": 0,
-      "reproved": 10
+      "reproved": 9
     },
     {
       "file": "tests/elab/grind_cutsat_commring.lean",
@@ -17118,7 +17128,7 @@
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 5
+      "reproved": 16
     },
     {
       "file": "tests/elab/grind_hom_attr.lean",
@@ -22899,7 +22909,7 @@
     },
     {
       "file": "tests/elab/lean_nat_bitwise.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 27,
       "theory": "Survey1510",
       "programCount": 0,
@@ -22908,7 +22918,7 @@
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
-      "proofGuided": 25,
+      "proofGuided": 27,
       "reproved": 0
     },
     {
@@ -24507,7 +24517,7 @@
     },
     {
       "file": "tests/elab/nat_shiftl.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 14,
       "theory": "Survey1624",
       "programCount": 0,
@@ -24516,7 +24526,7 @@
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 0,
-      "proofGuided": 12,
+      "proofGuided": 14,
       "reproved": 0
     },
     {
@@ -26185,7 +26195,7 @@
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
       "rejectedCount": 22,
-      "proofGuided": 2,
+      "proofGuided": 3,
       "reproved": 13
     },
     {
@@ -29028,7 +29038,7 @@
     },
     {
       "file": "tests/elab/sym_intro_impl_detail.lean",
-      "status": "partial-checked",
+      "status": "batch-checked",
       "possibleDeclarations": 4,
       "theory": "Survey1950",
       "programCount": 0,
@@ -29036,9 +29046,9 @@
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 1,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 3
+      "reproved": 4
     },
     {
       "file": "tests/elab/sym_intro.lean",
@@ -30469,16 +30479,17 @@
     },
     {
       "file": "tests/elab/vcgenDefeqAbuseProg.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 3,
+      "theory": "Survey2054",
       "programCount": 0,
       "missingLines": [],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 3,
+      "rejectedCount": 2,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/vcgenDepAssertionLattice.lean",
@@ -30588,7 +30599,7 @@
     },
     {
       "file": "tests/elab/vcgenImp.lean",
-      "status": "manifest-recovery-partial",
+      "status": "partial-checked",
       "possibleDeclarations": 28,
       "theory": "Survey2063",
       "programCount": 0,
@@ -30629,29 +30640,31 @@
     },
     {
       "file": "tests/elab/vcgenMatchDependentDiscr.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 2,
+      "theory": "Survey2068",
       "programCount": 0,
       "missingLines": [],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 2,
+      "rejectedCount": 1,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/vcgenMatchDiscrEq.lean",
-      "status": "unsupported",
+      "status": "partial-checked",
       "possibleDeclarations": 5,
+      "theory": "Survey2069",
       "programCount": 0,
       "missingLines": [],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 5,
+      "rejectedCount": 1,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 4
     },
     {
       "file": "tests/elab/vcgenMDataProgram.lean",
@@ -30777,16 +30790,17 @@
     },
     {
       "file": "tests/elab/vcgenSpecRuleCache.lean",
-      "status": "unsupported",
+      "status": "batch-checked",
       "possibleDeclarations": 3,
+      "theory": "Survey2077",
       "programCount": 0,
       "missingLines": [],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 3,
+      "rejectedCount": 0,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 3
     },
     {
       "file": "tests/elab/vcgenStdDoGoal.lean",
@@ -30803,16 +30817,17 @@
     },
     {
       "file": "tests/elab/vcgenStdDoGoalStdWP.lean",
-      "status": "axiom-rejected",
+      "status": "partial-checked",
       "possibleDeclarations": 2,
+      "theory": "Survey2079",
       "programCount": 0,
       "missingLines": [],
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 2,
+      "rejectedCount": 1,
       "proofGuided": 0,
-      "reproved": 0
+      "reproved": 1
     },
     {
       "file": "tests/elab/vcgenSymBlock.lean",
@@ -30879,9 +30894,9 @@
       "unreachableCount": 0,
       "expectedDiagnosticFailureCount": 0,
       "unverifiedDiagnosticCount": 0,
-      "rejectedCount": 7,
+      "rejectedCount": 1,
       "proofGuided": 1,
-      "reproved": 0
+      "reproved": 6
     },
     {
       "file": "tests/elab/vcgenUntil.lean",
