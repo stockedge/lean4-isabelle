@@ -50,9 +50,13 @@ for (const [name, block] of blocks) {
   const caseName = `ShiftComplementCase${index}`
   const caseDir = resolve(build, 'cases', caseName)
   mkdirSync(caseDir, {recursive: true})
-  const header = prelude.replace(/^theory ShiftComplementShort/m, `theory ${caseName}`)
+  const header = prelude.replace(/^theory Replay/m, `theory ${caseName}`)
+  assert.notEqual(header, prelude, `could not rename generated Replay header for ${caseName}`)
+  assert.match(header, new RegExp(`^theory ${caseName} imports`, 'm'))
   const caseBody = block.replace(/\nend\s*$/, '')
-  writeFileSync(resolve(caseDir, `${caseName}.thy`), `${header}${caseBody}\nend\n`)
+  const caseTheory = `${header}${caseBody}\nend\n`
+  assert.match(caseTheory, new RegExp(`^theory ${caseName} imports`, 'm'))
+  writeFileSync(resolve(caseDir, `${caseName}.thy`), caseTheory)
   writeFileSync(resolve(caseDir, 'ROOT'), `session ${caseName} = HOL + theories ${caseName}\n`)
   cases.push({session: caseName, sessionDir: relative(process.cwd(), caseDir).replaceAll(sep, '/')})
 }
