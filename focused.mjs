@@ -15,6 +15,15 @@ export const focusedWorkspaceFiles = [
   'parser-inventory.mjs', 'declaration-audit.mjs', 'Bridge.lean'
 ]
 const pinnedCommit = '6be762c4573d467cf3159beda61a8e74cc269a36'
+export const focusedDatatypePruningRegressionFixtures = [
+  'tests/elab/structPrivateFieldBug2.lean',
+  'tests/elab/diamond12.lean',
+  'tests/elab/simp_proj_transparency_issue.lean',
+  'tests/elab/toFieldNameIssue.lean',
+  'tests/elab/zetaDeltaIssue.lean',
+  'tests/elab/415.lean',
+  'tests/elab/simpVarHead.lean'
+]
 const allowedNegativeFixtures = new Set([
   'tests/lake/tests/challenge-olean-issue/Solution.lean',
   'tests/lake/tests/check-audit-reject/Solution.lean'
@@ -39,6 +48,12 @@ export function selectFixtures(input, inventory, limit = 10) {
   })
 }
 
+export function selectFocusedFixtures(input, inventory) {
+  const requestedPaths = input.split(/\r?\n/).map(path => path.trim()).filter(Boolean)
+  const requiredPaths = focusedDatatypePruningRegressionFixtures.filter(path => !requestedPaths.includes(path))
+  return selectFixtures([...requestedPaths, ...requiredPaths].join('\n'), inventory, 17)
+}
+
 function theoryBlocks(text) {
   const blocks = text.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
   return { header: blocks.shift() ?? '', blocks }
@@ -49,6 +64,21 @@ function hasOracleGuard(block, id) {
   const names = [id, ...ranges].join(' ')
   const audit = `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${names}}) then () else error "oracle dependency: ${id}"\\<close>`
   return block.trimEnd().endsWith('\n' + audit)
+}
+
+export function verifyGeneratedDatatypeClosure(text) {
+  const declarationLines = text.split(/\r?\n/).filter(line => /^datatype bridge_data\d+\b/.test(line))
+  const declared = new Set()
+  for (const line of declarationLines) {
+    for (const pattern of [/\bbridge_data\d+\b/g, /\bBridgeC\d+_\d+\b/g, /\bbridge_field\d+_\d+\b/g])
+      for (const match of line.matchAll(pattern)) declared.add(match[0])
+  }
+  for (const pattern of [/\bbridge_data\d+\b/g, /\bBridgeC\d+_\d+\b/g, /\bbridge_field\d+_\d+\b/g]) {
+    for (const match of text.matchAll(pattern)) {
+      if (!declared.has(match[0])) return { ok: false, reason: `generated datatype identifier is undeclared: ${match[0]}` }
+    }
+  }
+  return { ok: true }
 }
 
 export function verifyFocusedResult(text, selected, artifactDir) {
@@ -73,6 +103,13 @@ export function verifyFocusedResult(text, selected, artifactDir) {
   const candidateLines = selected.row.candidates.map(candidate => candidate[0])
   if (JSON.stringify(sourceLines) !== JSON.stringify(candidateLines)) return fail('source lines differ from inventory')
   if (record.rejected.length) return fail('fully checked result contains rejected declarations')
+  const theoryDir = join(artifactDir, 'survey')
+  const theoryFiles = readdirSync(theoryDir).filter(name => /^Survey.*\.thy$/.test(name))
+  if (!theoryFiles.length) return fail('focused survey produced no generated theory')
+  for (const name of theoryFiles) {
+    const closure = verifyGeneratedDatatypeClosure(readFileSync(join(theoryDir, name), 'utf8'))
+    if (!closure.ok) return fail(`${name}: ${closure.reason}`)
+  }
   if (recoveredComplete) {
     try {
       const evidence = verifyRecoveryEvidence({theory:record.theory,status:record.status,recovery:record.recovery,
@@ -248,7 +285,7 @@ export async function runFocused({ fixtureInput, repo = here, upstream = join(re
   if (audit.status !== 0) throw new Error(`inventory audit failed: ${audit.error?.message ?? audit.stderr ?? audit.stdout}`)
   const fullInventory = JSON.parse(readFileSync(fullInventoryPath, 'utf8'))
   if (fullInventory.summary?.commit !== pinnedCommit) throw new Error('inventory is not the pinned Lean upstream commit')
-  const selected = selectFixtures(fixtureInput, fullInventory)
+  const selected = selectFocusedFixtures(fixtureInput, fullInventory)
   writeFileSync(join(outputRoot, 'inventory.json'), JSON.stringify(fullInventory, null, 2) + '\n')
 
   const outcomes = []

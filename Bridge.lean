@@ -4429,6 +4429,7 @@ structure DataEnv where
   relInfo : Array (String × Nat × String) := #[]
   declarations : String := ""
   datatypeDeclarations : Array String := #[]
+  datatypeReferences : Array (Array String) := #[]
   count : Nat := 0
 
 private def datatypeMarker? (e : Expr) : Option (Nat × Bool) := do
@@ -4529,6 +4530,7 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
   let key := Name.num .anonymous i
   let mut symbols := ds.symbols
   let mut cases := #[]
+  let mut datatypeReferences := #[]
   let mut validityCases : Array (String × Array String × Array (Option String)) := #[]
   let mut needsValidity := false
   let mut base := false
@@ -4573,13 +4575,16 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
         fieldVars := fieldVars.push fieldVar
         if d.ctors.length == 1 then
           fields := fields ++ s!" (bridge_field{i}_{j}: \"{field}\")"
+          datatypeReferences := datatypeReferences.push s!"bridge_field{i}_{j}"
         else
           fields := fields ++ " \"" ++ field ++ "\""
       t := b
     guard (t.isConstOf n)
     base := base || !recursive
-    cases := cases.push (s!"BridgeC{i}_{c.cidx}" ++ fields)
-    validityCases := validityCases.push (s!"BridgeC{i}_{c.cidx}", fieldVars, fieldGuards)
+    let ctorName := s!"BridgeC{i}_{c.cidx}"
+    cases := cases.push (ctorName ++ fields)
+    datatypeReferences := datatypeReferences.push ctorName
+    validityCases := validityCases.push (ctorName, fieldVars, fieldGuards)
     symbols := symbols.insert k (mkFVar ⟨.str (.num key c.cidx) "ctor"⟩)
   guard base
   let markerKind := if needsValidity then "validatedDatatype" else "datatype"
@@ -4598,7 +4603,9 @@ def DataEnv.extend (ds : DataEnv) (env : Environment) (n : Name) : Option DataEn
       String.intercalate " |\n" clauses.toList ++ "\n"
   let datatypeDeclaration := (declarations.drop ds.declarations.length).toString
   let next := {ds with symbols, declarations, count := i+1}
-  return {next with datatypeDeclarations := (next.datatypeDeclarations.push datatypeDeclaration)}
+  return {next with
+    datatypeDeclarations := next.datatypeDeclarations.push datatypeDeclaration
+    datatypeReferences := next.datatypeReferences.push datatypeReferences}
 
 def DataEnv.extendAll (ds : DataEnv) (env : Environment) (names : Array Name) : DataEnv := Id.run do
   let candidates := names.filter fun n =>
@@ -4620,13 +4627,29 @@ private def hasBridgeDataReference (text : String) (index : Nat) : Bool := Id.ru
     if !(suffix.toList.head?.map Char.isDigit).getD false then return true
   return false
 
+private def hasGeneratedNameReference (text name : String) : Bool := Id.run do
+  let chars := text.toList.toArray
+  let needle := name.toList.toArray
+  if needle.isEmpty || chars.size < needle.size then return false
+  for i in [:chars.size - needle.size + 1] do
+    let matches := (List.range needle.size).all fun j => chars[i+j]! == needle[j]!
+    if !matches then continue
+    let ident := fun c => c.isAlphanum || c == '_'
+    let leftBoundary := i == 0 || !ident chars[i-1]!
+    let after := i + needle.size
+    let rightBoundary := after == chars.size || !ident chars[after]!
+    if leftBoundary && rightBoundary then return true
+  return false
+
 def DataEnv.pruneUnusedDatatypeDeclarations (ds : DataEnv) (output : String) : String := Id.run do
   let allData := String.join ds.datatypeDeclarations.toList
   if allData.isEmpty then return output
   let withoutData := output.replace allData ""
   let mut keep := Array.replicate ds.datatypeDeclarations.size false
   for i in [:keep.size] do
-    if hasBridgeDataReference withoutData i then keep := keep.set! i true
+    let references := ds.datatypeReferences[i]?.getD #[]
+    if hasBridgeDataReference withoutData i || references.any (hasGeneratedNameReference withoutData) then
+      keep := keep.set! i true
   for _ in [:keep.size] do
     let previous := keep
     for i in [:keep.size] do
@@ -4637,7 +4660,13 @@ def DataEnv.pruneUnusedDatatypeDeclarations (ds : DataEnv) (output : String) : S
   let mut retained := #[]
   for i in [:keep.size] do
     if keep[i]! then retained := retained.push ds.datatypeDeclarations[i]!
-  return output.replace allData (String.join retained.toList)
+  let pruned := output.replace allData (String.join retained.toList)
+  for i in [:keep.size] do
+    if !keep[i]! then
+      let references := ds.datatypeReferences[i]?.getD #[]
+      if hasBridgeDataReference pruned i || references.any (hasGeneratedNameReference pruned) then
+        return output
+  return pruned
 
 -- Erase a single type parameter only when every constructor field is
 -- either Nat or a direct recursive occurrence at that same parameter.

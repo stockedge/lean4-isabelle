@@ -994,6 +994,46 @@ elab "#assert_mon_order_avoids " target:ident forbidden:str : command => do
 
 #assert_mon_order_emits monRevlexEmissionShape "bridge_mon_revlex"
 #assert_mon_order_emits monDivEmissionShape "bridge_mon_div"
+
+private def datatypePruneRegressionEnv : DataEnv := {
+  datatypeDeclarations := #["datatype bridge_data0 = BridgeC0_0 (bridge_field0_0: \"nat\")\n"]
+  datatypeReferences := #[#["BridgeC0_0", "bridge_field0_0"]]
+}
+
+private def datatypePruneRegressionDecl :=
+  "datatype bridge_data0 = BridgeC0_0 (bridge_field0_0: \"nat\")\n"
+
+private def datatypePruneConstructorUse :=
+  "lemma l0: \"BridgeC0_0 (1::nat) = BridgeC0_0 (1::nat)\"\n"
+
+private def datatypePruneSelectorUse :=
+  "lemma l0: \"bridge_field0_0 x = x\"\n"
+
+theorem datatypePruningKeepsConstructor :
+    datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations datatypePruneConstructorUse =
+      datatypePruneRegressionDecl ++ datatypePruneConstructorUse := by decide
+
+theorem datatypePruningKeepsSelectorOnUnconstrainedValue :
+    datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations datatypePruneSelectorUse =
+      datatypePruneRegressionDecl ++ datatypePruneSelectorUse := by decide
+
+theorem datatypePruningDropsUnreferencedType :
+    datatypePruneRegressionEnv.pruneUnusedDatatypeDeclarations "lemma l0: True\n" =
+      "lemma l0: True\n" := by decide
+
+private def datatypeDependencyPruneEnv : DataEnv := {
+  datatypeDeclarations := #[
+    "datatype bridge_data0 = BridgeC0_0 bridge_data1\n",
+    "datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: \"nat\")\n"]
+  datatypeReferences := #[#["BridgeC0_0"], #["BridgeC1_0", "bridge_field1_0"]]
+}
+
+theorem datatypePruningKeepsDependenciesAndIndices :
+    datatypeDependencyPruneEnv.pruneUnusedDatatypeDeclarations
+        "lemma l0: \"BridgeC0_0 x = BridgeC0_0 x\"\n" =
+      "datatype bridge_data0 = BridgeC0_0 bridge_data1\n" ++
+        "datatype bridge_data1 = BridgeC1_0 (bridge_field1_0: \"nat\")\n" ++
+        "lemma l0: \"BridgeC0_0 x = BridgeC0_0 x\"\n" := by decide
 #assert_mon_order_emits monDividesEmissionShape "bridge_mon_divides"
 #assert_mon_order_emits monLcmEmissionShape "bridge_mon_lcm"
 #assert_mon_order_emits monRevlexZeroExponentRegression "bridge_mon_revlex"

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { copySurveyOutput, focusedTimeoutMs, focusedWorkspaceFiles, runSurveyAndPersist, selectFixtures, verifyFocusedResult } from './focused.mjs'
+import { copySurveyOutput, focusedDatatypePruningRegressionFixtures, focusedTimeoutMs, focusedWorkspaceFiles, runSurveyAndPersist, selectFixtures, selectFocusedFixtures, verifyFocusedResult, verifyGeneratedDatatypeClosure } from './focused.mjs'
 
 const inventory = { rows: [
   { file: 'tests/elab/alpha.lean', candidates: [[2, 'theorem']] },
@@ -84,6 +84,35 @@ test('focused runner preserves current artifacts after a timeout without success
 test('accepts exact candidate paths from inventory', () => {
   assert.deepEqual(selectFixtures('tests/elab/alpha.lean\ndoc/examples/example.lean', inventory).map(item => item.path),
     ['tests/elab/alpha.lean', 'doc/examples/example.lean'])
+})
+
+test('focused replay includes datatype-pruning regressions', () => {
+  const regressionInventory = { rows: [
+    { file: 'tests/elab/other.lean', candidates: [[2, 'theorem']] },
+    { file: focusedDatatypePruningRegressionFixtures[0], candidates: [[4, 'example'], [8, 'example']] },
+    { file: focusedDatatypePruningRegressionFixtures[1], candidates: [[5, 'example'], [7, 'example'], [9, 'example'], [11, 'example'], [13, 'example']] },
+    { file: focusedDatatypePruningRegressionFixtures[2], candidates: [[3, 'example']] },
+    { file: focusedDatatypePruningRegressionFixtures[3], candidates: [[5, 'example'], [7, 'example'], [9, 'example']] },
+    { file: focusedDatatypePruningRegressionFixtures[4], candidates: [[3, 'example']] },
+    { file: focusedDatatypePruningRegressionFixtures[5], candidates: [[3, 'example']] },
+    { file: focusedDatatypePruningRegressionFixtures[6], candidates: [[3, 'example']] }
+  ] }
+  const selected = selectFocusedFixtures('tests/elab/other.lean', regressionInventory)
+  assert.deepEqual(selected.map(item => item.path), [
+    'tests/elab/other.lean',
+    ...focusedDatatypePruningRegressionFixtures
+  ])
+  assert.deepEqual(selectFocusedFixtures(focusedDatatypePruningRegressionFixtures[0], regressionInventory)
+    .map(item => item.path), focusedDatatypePruningRegressionFixtures)
+})
+
+test('generated datatype closure rejects reflexivity over pruned constructors', () => {
+  const falsePositive = 'theory Replay imports Main begin\nlemma l0: "BridgeC0_0 1 = BridgeC0_0 1" by simp\nend\n'
+  assert.deepEqual(verifyGeneratedDatatypeClosure(falsePositive), {
+    ok: false, reason: 'generated datatype identifier is undeclared: BridgeC0_0'
+  })
+  const declared = 'theory Replay imports Main begin\ndatatype bridge_data0 = BridgeC0_0 (bridge_field0_0: "nat")\nlemma l0: "bridge_field0_0 (BridgeC0_0 1) = 1" by simp\nend\n'
+  assert.deepEqual(verifyGeneratedDatatypeClosure(declared), { ok: true })
 })
 
 test('preserves a nonzero global candidate index in the theory name check', t => {
