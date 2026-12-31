@@ -1035,7 +1035,7 @@ private def categoryStructDictionaryFromHom? (e object dictionary x y : Expr) : 
   guard (categorySame args[0]! object && categorySame args[2]! x && categorySame args[3]! y)
   guard (args[1]!.isAppOfArity `CategoryTheory.CategoryStruct.toQuiver 2)
   let qArgs := args[1]!.getAppArgs
-  let some structDictionary := categoryToStructApp? qArgs[1]! object dictionary
+  let some structDictionary := categoryToStructApp? qArgs[1]! object dictionary | none
   guard (categorySame qArgs[0]! object)
   return structDictionary
 
@@ -1387,7 +1387,18 @@ private def categoryTarget (f : String) : String := s!"(fst (snd {f}))"
 
 private def categoryMorphism (x y payload : String) : String := s!"({x}, ({y}, {payload}))"
 
-private def categoryClassAssumption (i : Nat) : String := Id.run do
+private def categoryUsesDirectOperation (body : Expr) (i : Nat) : Bool :=
+  (body.find? fun e => match e.getAppFn.constName? with
+    | some name =>
+      if ![`CategoryTheory.Category.Hom, `CategoryTheory.Category.id,
+          `CategoryTheory.Category.comp, `CategoryTheory.Category.assoc].contains name then
+        false
+      else
+        let args := e.getAppArgs
+        args.size >= 2 && categoryDictionaryIndex? args[1]! == some i
+    | none => false).isSome
+
+private def categoryClassAssumption (i : Nat) (includeAssoc : Bool) : String := Id.run do
   let o := categoryObjKind i
   let m := categoryPayloadKind i
   let hom := fun x y => categoryHomSet i x y
@@ -1397,14 +1408,59 @@ private def categoryClassAssumption (i : Nat) : String := Id.run do
   let compClosed := s!"(\\<forall>x y z::{o}. \\<forall>f g::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> g \\<in> {hom "y" "z"} \\<longrightarrow> {comp} x y z f g \\<in> {hom "x" "z"})"
   let idLeft := s!"(\\<forall>x y::{o}. \\<forall>f::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> {comp} x x y ({id} x) f = f)"
   let idRight := s!"(\\<forall>x y::{o}. \\<forall>f::{m}. f \\<in> {hom "x" "y"} \\<longrightarrow> {comp} x y y f ({id} y) = f)"
-  return s!"({idClosed} \\<and> {compClosed} \\<and> {idLeft} \\<and> {idRight})"
-
-private def categoryBodies? (body : Expr) (i : Nat) : Option Expr := do
-  let objectTag := mkFVar ⟨.str (.num .anonymous i) "bridgeCategoryObject"⟩
-  let dictionaryTag := mkFVar ⟨.str (.num .anonymous i) "bridgeCategoryDictionary"⟩
+  let base := s!"({idClosed} \\<and> {compClosed} \\<and> {idLeft} \\<and> {idRight})"
+  if includeAssoc then
+    let assoc := s!"(\\<forall>w x y z::{o}. \\<forall>f g h::{m}. f \\<in> {hom "w" "x"} \\<longrightarrow> g \\<in> {hom "x" "y"} \\<longrightarrow> h \\<in> {hom "y" "z"} \\<longrightarrow> {comp} w y z ({comp} w x y f g) h = {comp} w x z f ({comp} x y z g h))"
+    return s!"({base} \\<and> {assoc})"
+  return base
+private def categoryBodies? (body : Expr) (startIndex : Nat) : Option (Array Nat × Expr × Nat) := do
+  -- Preserve the exact single-object path used by the original category
+  -- lowering before trying the more general interleaved binder scan below.
+  let objectTag := categoryFVar (.str (.num .anonymous startIndex) "bridgeCategoryObject")
+  let dictionaryTag := categoryFVar (.str (.num .anonymous startIndex) "bridgeCategoryDictionary")
   let .forallE _ classType rest _ := body.instantiate1 objectTag | none
-  guard (classType.isAppOfArity `CategoryTheory.Category 1 && classType.appArg! == objectTag)
-  return rest.instantiate1 dictionaryTag
+  if classType.isAppOfArity `CategoryTheory.Category 1 && categorySame classType.appArg! objectTag then
+    let tail := (rest.instantiate1 dictionaryTag).consumeMData
+    let hasSecondCategory := match tail with
+      | .forallE _ nextDomain nextBody _ =>
+        if categoryTypeSort nextDomain then
+          let nextObject := categoryFVar (.str (.num .anonymous (startIndex + 2)) "bridgeCategoryObject")
+          match (nextBody.instantiate1 nextObject).consumeMData with
+          | .forallE _ nextClass _ _ =>
+            nextClass.isAppOfArity `CategoryTheory.Category 1 && categorySame nextClass.appArg! nextObject
+          | _ => false
+        else false
+      | _ => false
+    if !hasSecondCategory then
+      return (#[startIndex], rest.instantiate1 dictionaryTag, 2)
+
+  let mut current := body
+  let mut objects : Array (Nat × Expr) := #[]
+  let mut categories : Array Nat := #[]
+  let mut consumed := 0
+  repeat
+    let .forallE _ domain rest _ := current.consumeMData | break
+    if categoryTypeSort domain then
+      let index := startIndex + consumed
+      let objectTag := categoryFVar (.str (.num .anonymous index) "bridgeCategoryObject")
+      objects := objects.push (index, objectTag)
+      current := rest.instantiate1 objectTag
+      consumed := consumed + 1
+      continue
+    if current.isForall then
+      let .forallE _ classType rest _ := current.consumeMData | break
+      if classType.isAppOfArity `CategoryTheory.Category 1 then
+        let object := classType.appArg!
+        let some (index, _) := objects.find? fun (_, tag) => categorySame tag object | break
+        if categories.contains index then break
+        let dictionaryTag := categoryFVar (.str (.num .anonymous index) "bridgeCategoryDictionary")
+        categories := categories.push index
+        current := rest.instantiate1 dictionaryTag
+        consumed := consumed + 1
+        continue
+    break
+  guard (!categories.isEmpty && categories.size == objects.size)
+  return (categories, current, consumed)
 
 partial def ty (e : Expr) : Except String String := do
   if let some (i,_,_) := categoryHomParts? e then return categoryHomKind i
@@ -2682,9 +2738,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       return s!"(\\<forall>cmp{i}::({kind} \\<Rightarrow> {kind} \\<Rightarrow> bool). {← emit body (none :: ctx)})"
     if carrierBinder a && ctx.isEmpty then
       let categoryIndex := ctx.length
-      if let some categoryBody := categoryBodies? b categoryIndex then
-        let inner ← emit categoryBody [none,none]
-        return s!"({categoryClassAssumption categoryIndex} \\<longrightarrow> {inner})"
+      if let some (categoryIndices, categoryBody, consumed) := categoryBodies? b categoryIndex then
+        let inner ← emit categoryBody (List.replicate consumed none)
+        let assumptions := categoryIndices.map fun i =>
+          categoryClassAssumption i (categoryUsesDirectOperation categoryBody i)
+        return assumptions.foldr (fun premise rest => s!"({premise} \\<longrightarrow> {rest})") inner
       if let some body := intModuleBodies? b then
         return ← emit body [none,none]
       if let some (main,singleton) := ringBodies? b then
@@ -7623,15 +7681,17 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     -- A category dictionary is represented by an explicit HOL law premise.
     -- Its binder is absent from the source proof term, so discharge that one
     -- additional implication before replaying source-guided introductions.
-    let proof := if prop.contains "bridge_category_hom" then
+    let categoryLawPremises :=
+      (prop.splitOn "bridge_category_hom").length - 1
+    let proof := if categoryLawPremises > 0 then
         if proof.startsWith "  by " then
-          "  by (rule impI; " ++ (proof.drop 5).toString ++ ")"
+          "  by ((rule impI)+; " ++ (proof.drop 5).toString ++ ")"
         else if proof.startsWith "  apply " then
-          "  apply (rule impI)\n" ++ proof
+          "  apply (rule impI)+\n" ++ proof
         else if proof.startsWith "proof -" then
-          proof.replace "proof -" "proof -\n  apply (rule impI)"
+          proof.replace "proof -" "proof -\n  apply (rule impI)+"
         else if proof.startsWith "  proof -" then
-          proof.replace "  proof -" "  proof -\n    apply (rule impI)"
+          proof.replace "  proof -" "  proof -\n    apply (rule impI)+"
         else proof
       else proof
     let lemmaName := if statementOnly then s!"statement_repro{count}" else s!"l{count}"

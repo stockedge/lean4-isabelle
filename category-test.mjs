@@ -21,10 +21,10 @@ const bridgeLog = execFileSync('lean', [
 assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine(source, 'category_id_left')} category_id_left$`, 'm'))
 assert.match(bridgeLog, new RegExp(`^l0 category_id_left `, 'm'))
 assert.match(bridgeLog, new RegExp(`^SOURCE ${sourceLine(source, 'category_pair')} category_pair$`, 'm'))
-assert.match(bridgeLog, /^REJECT .*category_pair/m, 'two distinct category dictionaries must be rejected')
+assert.match(bridgeLog, /^l1 category_pair /m, 'distinct category dictionaries must retain separate law premises')
 
 const theory = readFileSync(`${dir}/Replay.thy`, 'utf8')
-assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, 1)
+assert.equal((theory.match(/^lemma l\d+:/gm) ?? []).length, 2)
 assert.match(theory, /bridge_category_hom0 x2 x3/,
   'typed morphisms must retain an explicit Hom X Y set')
 assert.match(theory, /fst x\d+\) = x2.*fst \(snd x\d+\)\) = x3/s,
@@ -33,6 +33,10 @@ assert.match(theory, /\(snd \(snd x\d+\)\) \\<in> bridge_category_hom0 x2 x3/,
   'an empty Hom fiber must make its typed quantifier vacuous')
 assert.match(theory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(theory, /bridge_category_id0 x2/)
+assert.match(theory, /bridge_category_assoc0/,
+  'direct Category classes must retain their verified associativity law')
+assert.match(theory, /bridge_category_assoc2/,
+  'each distinct direct Category dictionary must retain its own associativity law')
 assert.match(theory, /by \(rule impI;/,
   'the generated category-law premise must be discharged before source-guided introductions')
 
@@ -63,6 +67,17 @@ assert.match(inheritedTheory, /bridge_category_comp0 x2 x2 x3/)
 assert.match(inheritedTheory, /bridge_category_id0 x2/)
 assert.doesNotMatch(inheritedTheory, /bridge_category_assoc/,
   'an inherited class without associativity must not gain an unprovided law')
+
+const inheritedMalformedSource = readFileSync('CategoryInheritedMalformedRegression.lean', 'utf8')
+writeFileSync(`${dir}/inherited-malformed-manifest.txt`, String(sourceLine(inheritedMalformedSource, 'malformed_inherited_category')))
+const inheritedMalformed = spawnSync('lean', [
+  '--run', 'Bridge.lean', '--survey', 'CategoryInheritedMalformedRegression.lean',
+  `${dir}/InheritedMalformed.thy`, `${dir}/inherited-malformed-manifest.txt`
+], { encoding: 'utf8' })
+const inheritedMalformedLog = `${inheritedMalformed.stdout ?? ''}${inheritedMalformed.stderr ?? ''}`
+assert.notEqual(inheritedMalformed.status, 0,
+  'an inherited Category with a weakened comp_id field must fail closed')
+assert.match(inheritedMalformedLog, /^REJECT .*malformed_inherited_category/m)
 
 const malformedSource = readFileSync('CategoryMalformedRegression.lean', 'utf8')
 writeFileSync(`${dir}/malformed-manifest.txt`, String(sourceLine(malformedSource, 'malformed_category')))
