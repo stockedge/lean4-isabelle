@@ -7241,7 +7241,12 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         match child with
         | .error error => return .error error
         | .ok body =>
-            return .ok ("proof (rule HOL.sym)\n" ++ strictGoalProof (s!"{leftText} = {rightText}") body ++ "\nqed")
+            let goalText ← match strictProofEmit goal context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported symmetry target"
+            return .ok ("proof -\n  have strict_eq_premise: \"" ++ premiseText ++ "\"\n" ++
+              strictIndent body 4 ++ "\n  show \"" ++ goalText ++
+              "\" by (rule HOL.sym[OF strict_eq_premise])\nqed")
       if proof.isAppOfArity ``Eq.trans 6 then
         unless goal.isAppOfArity ``Eq 3 do
           return .error "equality transitivity has a non-equality goal"
@@ -7290,8 +7295,13 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           | .error _ => return .error "unsupported second transitivity premise"
         match first, second with
         | .ok firstProof, .ok secondProof =>
-            return .ok ("proof (rule HOL.trans)\n" ++ strictGoalProof firstText firstProof ++ "\nnext\n" ++
-              strictGoalProof secondText secondProof ++ "\nqed")
+            let goalText ← match strictProofEmit goal context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported transitivity target"
+            return .ok ("proof -\n  have strict_eq_first: \"" ++ firstText ++ "\"\n" ++
+              strictIndent firstProof 4 ++ "\n  have strict_eq_second: \"" ++ secondText ++ "\"\n" ++
+              strictIndent secondProof 4 ++ "\n  show \"" ++ goalText ++
+              "\" by (rule HOL.trans[OF strict_eq_first strict_eq_second])\nqed")
         | .error error, _ => return .error error
         | _, .error error => return .error error
       if proof.isAppOfArity ``congrArg 6 then
@@ -7347,7 +7357,12 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         match child with
         | .error error => return .error error
         | .ok body =>
-            return .ok ("proof (rule arg_cong)\n" ++ strictGoalProof (s!"{firstText} = {secondText}") body ++ "\nqed")
+            let goalText ← match strictProofEmit goal context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported congruence target"
+            return .ok ("proof -\n  have strict_eq_premise: \"" ++ premiseText ++ "\"\n" ++
+              strictIndent body 4 ++ "\n  show \"" ++ goalText ++
+              "\" by (rule arg_cong[OF strict_eq_premise])\nqed")
       if proof.isAppOfArity ``rfl 2 then
         let args := proof.getAppArgs
         unless goal.isAppOfArity ``Eq 3 do
@@ -7389,15 +7404,20 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           let domainText ← match strictProofEmit domain context with
             | .ok text => pure text
             | .error _ => return .error "unsupported implication premise"
-          let functionTypeText ← match strictProofEmit functionType context with
-            | .ok text => pure text
-            | .error _ => return .error "unsupported local implication type"
           let child ← strictProofTermBody env ds domain arg context
           match child with
           | .error error => return .error error
           | .ok body =>
-              return .ok ("proof (rule mp)\n" ++ strictGoalProof functionTypeText s!"by (rule {functionName})" ++ "\nnext\n" ++
-                strictGoalProof domainText body ++ "\nqed")
+              if let .fvar argumentId := arg then
+                if let some argumentBinder := context.find? (fun binder => binder.fvarId == argumentId) then
+                  if let some argumentName := argumentBinder.proofName then
+                    return .ok s!"by (rule mp[OF {functionName} {argumentName}])"
+              let goalText ← match strictProofEmit goal context with
+                | .ok text => pure text
+                | .error _ => return .error "unsupported local implication result"
+              return .ok ("proof -\n  have strict_mp_premise: \"" ++ domainText ++ "\"\n" ++
+                strictIndent body 4 ++ "\n  show \"" ++ goalText ++
+                s!"\" by (rule mp[OF {functionName} strict_mp_premise])\nqed")
       if proof.isConstOf ``True.intro then return .ok "by (rule TrueI)"
       if proof.isAppOfArity ``And.intro 4 then
         unless goal.isAppOfArity ``And 2 do
@@ -8371,8 +8391,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       String.intercalate " " names ++ "}) then () else error \"oracle dependency: " ++
       lemmaName ++ "\"\\<close>\n"
     count := count + 1
-  if count == 0 then throwError "no named theorems"
   if strictProofTerms then return out ++ "end\n"
+  if count == 0 then throwError "no named theorems"
   if out.contains "bridge_bounds)" then
     out := out.replace "lemma l0:" (mixedDivision ++ "lemma l0:")
   if out.contains "rule bridge_cases_" then

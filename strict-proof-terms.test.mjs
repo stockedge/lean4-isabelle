@@ -65,6 +65,8 @@ assert.ok(implicationMarker, 'local implication application must have a strict p
 const implicationBlock = theory.split(`lemma ${implicationMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
 assert.ok((implicationBlock ?? '').includes('(x0 \\<longrightarrow> x1) \\<longrightarrow>'),
   'strict statement must keep the source implication chain')
+assert.match(implicationBlock ?? '', /rule mp\[OF H0 H1\]/,
+  'local implication application must name its exact function and argument proofs')
 assert.ok(!(implicationBlock ?? '').includes('unit \\<Rightarrow>') &&
     !(implicationBlock ?? '').includes('x2 \\<in>'),
   'proposition-valued premises must remain HOL implications')
@@ -72,3 +74,28 @@ assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
 assert.doesNotMatch(theory, /PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_reject_/)
 assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
+writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_95d9050 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
+execFileSync('isabelle', [
+  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=100',
+  '-D', 'build/strict-proof-terms'
+], {
+  stdio: 'inherit',
+  shell: process.platform === 'win32',
+  env: { ...process.env, _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2' }
+})
+
+const rejectedOnlyDir = 'build/strict-proof-terms/rejected-only'
+mkdirSync(rejectedOnlyDir, { recursive: true })
+const rejectedOnlyTheory = `${rejectedOnlyDir}/Replay.thy`
+const rejectedOnlyManifest = `${rejectedOnlyDir}/lines.csv`
+writeFileSync(rejectedOnlyManifest, String(lineFor('strict_reject_axiom_symm')))
+execFileSync('lean', [
+  '--run', 'Bridge.lean', '--survey-strict-proof-terms', sourcePath,
+  rejectedOnlyTheory, rejectedOnlyManifest
+], { encoding: 'utf8' })
+const rejectedOnly = readFileSync(rejectedOnlyTheory, 'utf8')
+assert.match(rejectedOnly, /^theory Replay imports Main begin/m)
+assert.match(rejectedOnly, /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_axiom_symm"/)
+assert.doesNotMatch(rejectedOnly, /^lemma l\d+:/m,
+  'a rejected-only strict input must still produce a standalone theory with no credited lemmas')
+assert.match(rejectedOnly, /\nend\s*$/)
