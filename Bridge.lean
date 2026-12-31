@@ -7263,6 +7263,54 @@ private def strictSafeJson (json : String) : String :=
 private def strictJsonString (text : String) : String :=
   strictSafeJson (Json.str text).compress
 
+private partial def strictCertLevelJson : Level → Json
+  | .zero => Json.mkObj [("kind", Json.str "zero")]
+  | .succ level => Json.mkObj [("kind", Json.str "succ"), ("of", strictCertLevelJson level)]
+  | .max left right => Json.mkObj [("kind", Json.str "max"), ("left", strictCertLevelJson left),
+      ("right", strictCertLevelJson right)]
+  | .imax left right => Json.mkObj [("kind", Json.str "imax"), ("left", strictCertLevelJson left),
+      ("right", strictCertLevelJson right)]
+  | .param name => Json.mkObj [("kind", Json.str "param"), ("name", Json.str name.toString)]
+  | .mvar id => Json.mkObj [("kind", Json.str "mvar"), ("id", Json.str id.name.toString)]
+
+private def strictCertBinderInfoJson (binder : BinderInfo) : Json :=
+  Json.str <| match binder with
+    | .default => "default"
+    | .implicit => "implicit"
+    | .strictImplicit => "strictImplicit"
+    | .instImplicit => "instImplicit"
+
+private partial def strictCertExprJson : Expr → Json
+  | .bvar index => Json.mkObj [("kind", Json.str "bvar"), ("index", Json.str index.repr)]
+  | .fvar id => Json.mkObj [("kind", Json.str "fvar"), ("id", Json.str id.name.toString)]
+  | .mvar id => Json.mkObj [("kind", Json.str "mvar"), ("id", Json.str id.name.toString)]
+  | .sort level => Json.mkObj [("kind", Json.str "sort"), ("level", strictCertLevelJson level)]
+  | .const name levels => Json.mkObj [("kind", Json.str "const"), ("name", Json.str name.toString),
+      ("levels", Json.arr (levels.toArray.map strictCertLevelJson))]
+  | .proj typeName index structureExpr => Json.mkObj [("kind", Json.str "proj"),
+      ("typeName", Json.str typeName.toString), ("index", Json.str index.repr),
+      ("structure", strictCertExprJson structureExpr)]
+  | .app function argument => Json.mkObj [("kind", Json.str "app"),
+      ("function", strictCertExprJson function), ("argument", strictCertExprJson argument)]
+  | .lam name domain body binderInfo => Json.mkObj [("kind", Json.str "lam"),
+      ("name", Json.str name.toString), ("binderInfo", strictCertBinderInfoJson binderInfo),
+      ("domain", strictCertExprJson domain), ("body", strictCertExprJson body)]
+  | .forallE name domain body binderInfo => Json.mkObj [("kind", Json.str "forallE"),
+      ("name", Json.str name.toString), ("binderInfo", strictCertBinderInfoJson binderInfo),
+      ("domain", strictCertExprJson domain), ("body", strictCertExprJson body)]
+  | .letE name domain value body nondep => Json.mkObj [("kind", Json.str "letE"),
+      ("name", Json.str name.toString), ("domain", strictCertExprJson domain),
+      ("value", strictCertExprJson value), ("body", strictCertExprJson body), ("nondep", toJson nondep)]
+  | .lit (.natVal value) => Json.mkObj [("kind", Json.str "lit"), ("literalKind", Json.str "nat"),
+      ("value", Json.str value.repr)]
+  | .lit (.strVal value) => Json.mkObj [("kind", Json.str "lit"), ("literalKind", Json.str "string"),
+      ("value", Json.str value)]
+  | .mdata metadata body => Json.mkObj [("kind", Json.str "mdata"),
+      ("metadataRepr", Json.str (reprStr metadata)), ("body", strictCertExprJson body)]
+
+private def strictCertExprJsonField (expression : Expr) : String :=
+  strictJsonString (strictCertExprJson expression).compress
+
 private def strictProofRejectComment (env : Environment) (name reason : String) (line : Nat)
     (axioms : Array Name) (type proof : Expr) : String :=
   let dependencies := Json.arr (axioms.map fun ax => Json.str ax.toString)
@@ -8043,11 +8091,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
             s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps nth_Cons_0 nth_Cons_Suc]\n" ++
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
-          let typeExpr := strictJsonString (reprStr info.type)
-          let valueExpr := strictJsonString (reprStr value)
+          let typeExpr := strictCertExprJsonField info.type
+          let valueExpr := strictCertExprJsonField value
           let formulaJson := strictJsonString formulaText
           let proofJson := strictJsonString proofTermText
-          let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} type-expr {typeExpr} value-expr {valueExpr} formula {formulaJson} proof {proofJson} *)"
+          let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} formula {formulaJson} proof {proofJson} *)"
           let proofComment := s!"(* PROOF_TERM_ACCEPT {nameText} {lemmaName} line {sourceLine} *)"
           out := out ++ checker ++ s!"lemma {lemmaName}: \"{goalText}\"\n{proofComment}\n{comment}\n{proof}\n"
           out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++ lemmaName ++
