@@ -4915,7 +4915,7 @@ private partial def intNumeralValue? (e : Expr) : Option Int := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``OfNat.ofNat 3 then
     let args := e.getAppArgs
-    guard (args[0]!.isConstOf ``Int)
+    if !args[0]!.isConstOf ``Int then return none
     let some value := args[1]!.rawNatLit? | return none
     return Int.ofNat value
   if e.isAppOfArity ``Neg.neg 3 then
@@ -4946,8 +4946,8 @@ private def intTwoTermEquation? (e : Expr) : Option (Int × Int × Int) := do
     let c ← intNumeralValue? rhs
     return (a,b,c)
   match inspect args[1]! args[2]! with
-  | some equation => return some equation
-  | none => return inspect args[2]! args[1]!
+  | some equation => return equation
+  | none => inspect args[2]! args[1]!
 
 private partial def findIntGcdEquation? (e : Expr) : Option (Int × Int × Int × Nat) := Id.run do
   if let some (a,b,c) := intTwoTermEquation? (e.consumeMData) then
