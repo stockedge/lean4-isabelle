@@ -101,9 +101,28 @@ for (const rule of ['rule mp', 'rule HOL.sym', 'rule HOL.trans', 'rule arg_cong'
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 1,
+  'only the exact assumption-reference proof is certified in this fixture')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-assert.match(sameTypeBlock ?? '', /by \(rule H1\)/,
-  'strict translation must preserve the second same-typed source premise')
+const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) type-expr ("(?:\\.|[^"\\])*") value-expr ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
+assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,
+  'same-type premise fixture must include independent source-term certificate evidence')
+const checkerBlock = theory.split(`lemma ${sourceCert?.[2]}:`)[1]?.split(/\nlemma |\nML /)[0]
+assert.match(checkerBlock ?? '', /strict_cert_check \[\] \(SCLam \(SCLam \(SCHyp 0\)\)\)/,
+  'certificate must encode the second same-typed source premise as de Bruijn slot zero')
+assert.match(sameTypeBlock ?? '', /strict_cert_holds \(\\<lambda>i\. nth \[x0\] i\)/,
+  'source proposition slots must be interpreted by their exact ordered list')
+assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps nth_Cons_0 nth_Cons_Suc\]/,
+  'only the checker-derived fact may be normalized to the emitted goal')
+assert.match(sameTypeBlock ?? '', /show "\(x0 \\<longrightarrow> \(x0 \\<longrightarrow> x0\)\)" using strict_cert_valid_l\d+ \./,
+  'emitted user goal must close by the exact normalized certificate fact')
+assert.deepEqual((checkerBlock?.match(/by \(simp[^\n]*/g) ?? []),
+  ['by (simp add: strict_cert_check.simps)'],
+  'only the closed checker computation may use simp')
+assert.deepEqual((sameTypeBlock?.match(/by \(simp[^\n]*/g) ?? []), [],
+  'the user goal closes by the exact certificate fact')
+assert.doesNotMatch(sameTypeBlock ?? '', /by \((?:auto|metis)/,
+  'the user statement must not be reproved by a general tactic')
 const implicationMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_imp_elim'))
 assert.ok(implicationMarker, 'local implication application must have a strict proof mapping')
 const implicationBlock = theory.split(`lemma ${implicationMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
