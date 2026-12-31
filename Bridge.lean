@@ -5921,6 +5921,22 @@ partial def containsNatMod (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return containsNatMod b
   | _ => return false
 
+partial def hasNatAndNumeralMask (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``HAnd.hAnd 6 then
+    let #[α,β,γ,inst,a,b] := e.getAppArgs | return false
+    let natAnd := α.consumeMData.isConstOf ``Nat && β.consumeMData.isConstOf ``Nat &&
+      γ.consumeMData.isConstOf ``Nat && inst.isAppOfArity ``instHAndOfAndOp 2 &&
+      inst.appArg!.isConstOf ``Nat.instAndOp
+    if natAnd && ((literalNatValue? a).isSome || (literalNatValue? b).isSome) then
+      return true
+  match e with
+  | .app f a => return hasNatAndNumeralMask f || hasNatAndNumeralMask a
+  | .forallE _ t b _ | .lam _ t b _ => return hasNatAndNumeralMask t || hasNatAndNumeralMask b
+  | .letE _ t v b _ => return hasNatAndNumeralMask t || hasNatAndNumeralMask v || hasNatAndNumeralMask b
+  | .mdata _ b | .proj _ _ b => return hasNatAndNumeralMask b
+  | _ => return false
+
 partial def containsNatAdd (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``HAdd.hAdd 6 then
@@ -6456,8 +6472,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             (prop.contains " OR " || prop.contains " XOR ") &&
             !hasBitParityRewrite prop then
           "  by ((intro allI impI; simp only: int_int_eq; ((rule conjI; (rule bit_eqI; simp add: bit_simps)) | (rule bit_eqI; simp add: bit_simps)); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
-        else if info.type.isForall && prop.contains "::nat" && prop.contains " AND " &&
-            prop.contains " div " && prop.contains " mod " &&
+        else if info.type.isForall && hasNatAndNumeralMask info.type &&
             !hasBitParityRewrite prop then
           "  by ((intro allI impI; bridge_nat_mask; (simp add: ac_simps | presburger); fail) | (auto simp: ac_simps algebra_simps power2_eq_square intro: residue_mono; (linarith | presburger)?))"
         else if prop.contains " ^ " && prop.contains " * " && info.type.isForall && intPolynomialEq info.type then
@@ -6832,11 +6847,11 @@ method_setup bridge_nat_mask = \<open>
             val own = (case and_mask t of
                 NONE => []
               | SOME (m,n) =>
-                  [Drule.infer_instantiate' ctxt
+                  [Simplifier.simplify ctxt (Drule.infer_instantiate' ctxt
                     [NONE,
                      SOME (Thm.cterm_of ctxt (HOLogic.mk_number HOLogic.natT m)),
                      SOME (Thm.cterm_of ctxt (HOLogic.mk_number HOLogic.natT n))]
-                    @{thm bridge_nat_and_mask_slice}])
+                    @{thm bridge_nat_and_mask_slice})])
             val nested = (case t of
                 f $ a => facts f @ facts a
               | Abs (_,_,body) => facts body
