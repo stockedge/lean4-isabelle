@@ -4911,7 +4911,7 @@ partial def conclusionIsFalse (e : Expr) : Bool := Id.run do
   | .const name _ => return name == ``False
   | _ => return false
 
-private def intNumeralValue? (e : Expr) : Option Int := Id.run do
+private partial def intNumeralValue? (e : Expr) : Option Int := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``OfNat.ofNat 3 then
     let args := e.getAppArgs
@@ -4919,8 +4919,9 @@ private def intNumeralValue? (e : Expr) : Option Int := Id.run do
     let some value := args[1]!.rawNatLit? | return none
     return Int.ofNat value
   if e.isAppOfArity ``Neg.neg 3 then
-    let some value := intNumeralValue? e.appArg! | return none
-    return -value
+    match intNumeralValue? e.appArg! with
+    | some value => return some (-value)
+    | none => return none
   return none
 
 private def intLinearCoefficient? (e : Expr) : Option Int := do
@@ -4944,7 +4945,9 @@ private def intTwoTermEquation? (e : Expr) : Option (Int × Int × Int) := do
     let b ← intLinearCoefficient? terms[5]!
     let c ← intNumeralValue? rhs
     return (a,b,c)
-  inspect args[1]! args[2]! <|> inspect args[2]! args[1]!
+  match inspect args[1]! args[2]! with
+  | some equation => return some equation
+  | none => return inspect args[2]! args[1]!
 
 private partial def findIntGcdEquation? (e : Expr) : Option (Int × Int × Int × Nat) := Id.run do
   if let some (a,b,c) := intTwoTermEquation? (e.consumeMData) then
