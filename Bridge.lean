@@ -4999,6 +4999,27 @@ proof -
 qed
 "#
 
+private def natIntModLaws : String := r#"lemma bridge_int_nat_div:
+  fixes a b :: nat
+  shows "int (a div b) = int a div int b"
+proof (cases b)
+  case 0 then show ?thesis by simp
+next
+  case (Suc k)
+  have pos: "0 < b" using Suc by simp
+  show ?thesis using pos by (simp add: zdiv_int)
+qed
+lemma bridge_int_nat_div_sgn:
+  fixes a b :: nat
+  shows "int (a div b) = sgn (int b) * (int a div abs (int b))"
+proof (cases b)
+  case 0 then show ?thesis by simp
+next
+  case (Suc k)
+  show ?thesis using Suc by (simp add: zdiv_int)
+qed
+"#
+
 def focusedArith? (prop : String) : Option String := do
   let parts := prop.splitOn "\\<longrightarrow>"
   let goal := parts.getLast!
@@ -6297,6 +6318,48 @@ partial def containsNatAdd (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return containsNatAdd b
   | _ => return false
 
+partial def containsNatDivForInt (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``HDiv.hDiv 6 then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat &&
+        args[2]!.isConstOf ``Nat && args[3]!.isAppOfArity ``instHDiv 2 &&
+        args[3]!.appArg!.isConstOf ``Nat.instDiv then
+      return true
+  match e with
+  | .app f a => return containsNatDivForInt f || containsNatDivForInt a
+  | .forallE _ t b _ | .lam _ t b _ => return containsNatDivForInt t || containsNatDivForInt b
+  | .letE _ t v b _ => return containsNatDivForInt t || containsNatDivForInt v || containsNatDivForInt b
+  | .mdata _ b | .proj _ _ b => return containsNatDivForInt b
+  | _ => return false
+
+partial def hasIntNatDivCast (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Int.ofNat 1 && containsNatDivForInt e.appArg! then return true
+  if e.isAppOfArity ``Nat.cast 3 || e.isAppOfArity ``NatCast.natCast 3 then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Int && args[1]!.isConstOf ``instNatCastInt &&
+        containsNatDivForInt args[2]! then return true
+  match e with
+  | .app f a => return hasIntNatDivCast f || hasIntNatDivCast a
+  | .forallE _ t b _ | .lam _ t b _ => return hasIntNatDivCast t || hasIntNatDivCast b
+  | .letE _ t v b _ => return hasIntNatDivCast t || hasIntNatDivCast v || hasIntNatDivCast b
+  | .mdata _ b | .proj _ _ b => return hasIntNatDivCast b
+  | _ => return false
+
+partial def hasNatDivCastToIntEquality (e : Expr) : Bool := Id.run do
+  let e := e.consumeMData
+  if e.isAppOfArity ``Eq 3 then
+    let args := e.getAppArgs
+    if args[0]!.isConstOf ``Int &&
+        (hasIntNatDivCast args[1]! || hasIntNatDivCast args[2]!) then return true
+  match e with
+  | .app f a => return hasNatDivCastToIntEquality f || hasNatDivCastToIntEquality a
+  | .forallE _ t b _ | .lam _ t b _ => return hasNatDivCastToIntEquality t || hasNatDivCastToIntEquality b
+  | .letE _ t v b _ => return hasNatDivCastToIntEquality t || hasNatDivCastToIntEquality v || hasNatDivCastToIntEquality b
+  | .mdata _ b | .proj _ _ b => return hasNatDivCastToIntEquality b
+  | _ => return false
+
 partial def hasNatModAddEquivalence (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
   if e.isAppOfArity ``Eq 3 then
@@ -7022,6 +7085,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               "  by (((rule allI | rule impI)+; simp only: bridge_bit_last_iff; fail) | (" ++ standard ++ "))"
           else if hasNatModAddEquivalence info.type || hasBitVecModAddEquivalence info.type prop then
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
+          else if hasNatDivCastToIntEquality info.type then
+            "  by (((rule allI | rule impI)+; simp add: bridge_int_nat_div bridge_int_nat_div_sgn zdiv_int; fail) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
@@ -7309,6 +7374,8 @@ fun bridge_mon_div :: "bridge_power list \<Rightarrow> bridge_power list \<Right
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
   if out.contains "bridge_nat_mod_add_cancel" then
     out := out.replace "lemma l0:" (natModAddLaws ++ "lemma l0:")
+  if out.contains "bridge_int_nat_div" then
+    out := out.replace "lemma l0:" (natIntModLaws ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
     -- domain-based solver this also works in rings with zero divisors.
