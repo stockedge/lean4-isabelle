@@ -17,11 +17,7 @@ const theory = readFileSync(resolve(build, 'Replay.thy'), 'utf8')
 for (const name of ['int_div_nat', 'int_div_nat_zero', 'int_mod_add', 'int_mod_mul', 'int_mod_neg', 'int_mod_wrapped_sub', 'int_mod_wrapped_sub_power']) {
   const row = renderLog.split(/\r?\n/).find(line => new RegExp(`^l\\d+ ${name} `).test(line))
   assert.ok(row, `missing exact generated mapping for ${name}`)
-  if (name === 'int_mod_wrapped_sub_power') {
-    assert.match(row, / #\[\] true$/, `${name} is a closed, axiom-free source proof`)
-  } else {
-    assert.match(row, / false$/, `${name} must use the generated bridge route`)
-  }
+  assert.match(row, / false$/, `${name} must use the generated bridge route`)
   const id = row.match(/^(l\d+) /)?.[1]
   const block = theory.split(/(?=^lemma l\d+:)/m).find(text => text.startsWith(`lemma ${id}:`))
   assert.ok(block, `missing generated theorem for ${name}`)
