@@ -1,0 +1,127 @@
+import {createHash} from 'node:crypto'
+import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mjs'
+
+const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
+const CERTIFICATE_PREAMBLE_SHA256='a0da24658bfd6c86df2ca55008ee2e06e9cd65fdd456195e92e8ce4783f08e8d'
+const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
+
+export function splitStrictProofTheory(sourceTheory){
+  const theory=sourceTheory.replace(/\nend\s*$/,'\n')
+  const hasCertificateMarker=theory.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')
+  const preambleStart=theory.search(/^datatype strict_cert_formula\b/m)
+  const firstChecker=theory.search(/^lemma strict_cert_checked_l\d+:/m)
+  if(hasCertificateMarker&&(preambleStart<0||firstChecker<preambleStart))
+    throw Error('source certificate marker has no shared Isabelle checker preamble')
+  if((preambleStart>=0)!==(firstChecker>=0))
+    throw Error('incomplete source certificate preamble/checker output')
+
+  let certificatePreamble=''
+  let withoutPreamble=theory
+  if(preambleStart>=0){
+    certificatePreamble=theory.slice(preambleStart,firstChecker)
+    const preambleHash=createHash('sha256').update(certificatePreamble.replace(/\r\n/g,'\n')).digest('hex')
+    if(preambleHash!==CERTIFICATE_PREAMBLE_SHA256)
+      throw Error('source certificate preamble differs from the reviewed Isabelle checker definitions')
+    withoutPreamble=theory.slice(0,preambleStart)+theory.slice(firstChecker)
+  }
+
+  const checkers=new Map()
+  const checkerMatches=[...withoutPreamble.matchAll(checkerPattern)]
+  for(const match of checkerMatches){
+    const checkerName=match[1],lemmaId=match[2]
+    if(checkers.has(lemmaId))throw Error(`duplicate source certificate checker for ${lemmaId}`)
+    checkers.set(lemmaId,{checkerName,text:match[0]})
+  }
+  const declaredCheckerCount=(withoutPreamble.match(/^lemma strict_cert_checked_l\d+:/gm)||[]).length
+  if(declaredCheckerCount!==checkerMatches.length)
+    throw Error('source certificate checker uses an unsupported emitted proof form')
+  if(checkers.size&&!certificatePreamble)
+    throw Error('source certificate checker has no shared Isabelle checker preamble')
+
+  let clean=withoutPreamble
+  for(const match of [...checkerMatches].reverse())
+    clean=clean.slice(0,match.index)+clean.slice(match.index+match[0].length)
+  const pieces=clean.split(/(?=^lemma l\d+:)/m)
+  const header=pieces.shift()
+  const blocks=pieces
+  const sourceIds=new Set()
+  const certificates=[]
+  for(let index=0;index<blocks.length;index++){
+    const id=blocks[index].match(/^lemma (l\d+):/m)?.[1]
+    if(!id)throw Error('strict source block is missing its lemma id')
+    if(sourceIds.has(id))throw Error(`duplicate strict source lemma ${id}`)
+    sourceIds.add(id)
+    const checker=checkers.get(id)
+    const certificateMarkers=blocks[index].split(/\r?\n/).filter(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT'))
+    const hasMarker=certificateMarkers.length>0
+    if(Boolean(checker)!==hasMarker)
+      throw Error(`source certificate marker/checker mismatch for ${id}`)
+    if(checker){
+      if(certificateMarkers.length!==1)throw Error(`source certificate marker is not unique for ${id}`)
+      const markerMatch=certificateMarkers[0].match(certificateMarkerPattern)
+      if(!markerMatch)throw Error(`malformed source certificate marker for ${id}`)
+      const [,_nameJson,line,markerLemma,markerChecker,typeRawJson,valueRawJson,formulaJson,proofJson]=markerMatch
+      const nameJson=blocks[index].match(/^\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"\\])*") (l\d+) line (\d+) \*\)$/m)
+      if(!nameJson||nameJson[2]!==id||Number(nameJson[3])!==Number(line)||markerLemma!==id||markerChecker!==checker.checkerName)
+        throw Error(`source certificate marker is detached from its accepted theorem ${id}`)
+      if(JSON.parse(_nameJson)!==JSON.parse(nameJson[1]))
+        throw Error(`source certificate name differs from proof-term acceptance for ${id}`)
+      const formula=JSON.parse(formulaJson),proof=JSON.parse(proofJson)
+      if(typeof formula!=='string'||typeof proof!=='string')
+        throw Error(`source certificate payload is incomplete for ${id}`)
+      const certificateLine=certificateMarkers[0]
+      const proofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(JSON.parse(_nameJson))} ${id} line ${line} *)`
+      assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
+        checker:checker.checkerName,marker:certificateLine,proofTermMarker,
+        typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),formula,proof})
+      const checkerStatement=withoutPreamble.match(new RegExp(`^lemma ${checker.checkerName}: "([^\\r\\n]*)"`,'m'))?.[1]
+      if(!checkerStatement||checkerStatement!==`strict_cert_check [] (${proof}) (${formula})`)
+        throw Error(`source certificate checker proposition differs from marker AST for ${id}`)
+      if((blocks[index].match(new RegExp(`strict_cert_sound\\[OF ${checker.checkerName}\\]`,'g'))||[]).length!==1)
+        throw Error(`source lemma ${id} does not consume its certificate checker`)
+      const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id} ${checker.checkerName}}) then () else error "oracle dependency: ${id}"\\<close>`
+      if((blocks[index].match(/Thm_Deps\.all_oracles/g)||[]).length!==1||
+        (blocks[index].match(/^ML /gm)||[]).length!==1||
+        blocks[index].includes('axiomatization')||blocks[index].includes('sorry'))
+        throw Error(`source certificate lemma or oracle guard was altered for ${id}`)
+      // Isabelle escapes these delimiters as cartouches in the rendered file.
+      const normalizedBlock=blocks[index].replaceAll('\\<open>','<open>').replaceAll('\\<close>','<close>')
+      const normalizedGuard=oracleGuard.replaceAll('\\<open>','<open>').replaceAll('\\<close>','<close>')
+      if(!normalizedBlock.includes(normalizedGuard))
+        throw Error(`source certificate oracle guard differs from reviewed form for ${id}`)
+      const checkerProof=`lemma ${checker.checkerName}: "${checkerStatement}"\n  by (simp add: strict_cert_check.simps)`
+      if(checker.text.trimEnd()!==checkerProof)
+        throw Error(`source certificate checker proof differs from the exact executable predicate for ${id}`)
+      certificates.push({name:JSON.parse(_nameJson),line:Number(line),lemma:id,
+        checker:checker.checkerName,formula,proof,
+        markerSha256:createHash('sha256').update(certificateMarkers[0]).digest('hex'),
+        checkedBlockSha256:createHash('sha256').update(checker.text+blocks[index]).digest('hex')})
+      blocks[index]=checker.text+blocks[index]
+    }
+  }
+  for(const id of checkers.keys())if(!sourceIds.has(id))
+    throw Error(`source certificate checker has no matching lemma ${id}`)
+  const lemmaBlocks=new Map()
+  for(const block of blocks){
+    const match=block.match(/^lemma (l\d+):/m)
+    if(!match)throw Error('strict split block is missing its source lemma')
+    if(lemmaBlocks.has(match[1]))throw Error(`duplicate strict source lemma block ${match[1]}`)
+    lemmaBlocks.set(match[1],block.slice(match.index))
+  }
+  return {header,blocks,lemmaBlocks,certificatePreamble,checkers:[...checkers.keys()],certificates}
+}
+
+export function renderStrictProofPart({plan,theoryName,blocks}){
+  if(!plan||typeof theoryName!=='string'||!Array.isArray(blocks)||!blocks.length)
+    throw Error('invalid strict theory part request')
+  const header=plan.header.replace(/^theory \S+ /,`theory ${theoryName} `)
+  if(header===plan.header)throw Error('unable to rename strict split theory header')
+  const carriesCertificate=blocks.some(block=>/^lemma strict_cert_checked_l\d+:/m.test(block))
+  if(carriesCertificate&&!plan.certificatePreamble)
+    throw Error('certificate source block has no checker preamble')
+  return header+(carriesCertificate?plan.certificatePreamble:'')+blocks.join('')+'end\n'
+}
+
+export function strictProofLemmaBlocks(sourceTheory){
+  return splitStrictProofTheory(sourceTheory).lemmaBlocks
+}

@@ -29,3 +29,13 @@ The certificate checker establishes the exported implication proof term. The
 Lean-to-certificate exporter and the source-line mapping remain part of the
 trusted bridge. The marker fields make that binding auditable; they do not by
 themselves establish source provenance or an Isabelle result.
+
+The focused official-source runner selects `tests/elab/1037.lean:19`,
+`tests/elab/impLambdaTac.lean:1`, and `tests/elab/solve_by_elim.lean:124` from
+the pinned upstream checkout. It rewrites all examples in each file using the
+survey naming rule, binds each accepted marker back to its original source
+line, independently reconstructs the certificate formula and proof from the
+canonical raw Expr JSON, and requires one clean Isabelle session for the three
+generated theories. Its JSON report counts certificate checks as a subset of
+strict proof-term acceptances. It is a focused regression check and does not
+claim full-inventory coverage.

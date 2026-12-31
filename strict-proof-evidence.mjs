@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
+import {codeLines} from './declaration-audit.mjs'
+import {splitStrictProofTheory} from './strict-proof-split.mjs'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const markerText=accepted=>`(* PROOF_TERM_ACCEPT ${JSON.stringify(accepted.name)} ${accepted.lemma} line ${accepted.line} *)`
+const SOURCE_CONTEXT_CACHE=new Map()
 
 export function sourceMarkerMatches({marker,candidates,sourceText}){
   const matching=candidates.filter(([candidateLine])=>candidateLine===marker.line)
@@ -17,14 +20,17 @@ export function sourceMarkerMatches({marker,candidates,sourceText}){
     return marker.name===expected||marker.name.endsWith(`.${expected}`)
   }
   const sourceLine=sourceText.split(/\r?\n/)[marker.line-1]||''
+  const context=sourceContext(sourceText)
+  const cleanLine=context.codeLines[marker.line-1]||''
   const declaration=sourceLine.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+(.+)$/)?.[1]
   const parsed=declarationName(declaration)
   if(!parsed)return false
-  parsed.private=/(?:^|\s)private\s+(?:theorem|lemma)\b/u.test(sourceLine)
-  const namespace=namespaceAt(sourceText,marker.line)
+  const modifiers=modifiersBefore(context.codeLines,marker.line)
+  parsed.private=modifiers.has('private')||context.lines[marker.line-1].privateDefault&&!modifiers.has('public')
+  const namespace=context.lines[marker.line-1].namespace
   const declared=parsed.rootQualified||!namespace?parsed.name:`${namespace}.${parsed.name}`
   const emitted=typeof marker.name==='string'?marker.name:''
-  if(emitted===declared||emitted===`_root_.${declared}`)return true
+  if(!parsed.private&&(emitted===declared||emitted===`_root_.${declared}`))return true
   return parsed.private&&new RegExp(`^_private\\.ReplayInput\\.\\d+\\.${escapeRegex(declared)}$`,'u').test(emitted)
 }
 
@@ -34,43 +40,102 @@ function escapeRegex(value){
 
 function declarationName(text){
   if(typeof text!=='string')return ''
-  let rest=text.trim()
-  const rootQualified=rest.startsWith('_root_.')
-  if(rootQualified)rest=rest.slice('_root_.'.length)
-  let name=''
-  if(rest.startsWith('«')){
-    const close=rest.indexOf('»',1)
-    if(close<0)return ''
-    name=rest.slice(0,close+1)
-    rest=rest.slice(close+1)
-  }else{
-    let end=0
-    while(end<rest.length&&!/[\s({:]/u.test(rest[end])&&!rest.startsWith('.{',end))end++
-    name=rest.slice(0,end)
-    rest=rest.slice(end)
-  }
+  const parsed=parseLeanNamePrefix(text)
+  if(!parsed)return ''
+  let rest=parsed.rest
   // Universe parameters decorate a declaration but are not part of its Lean Name.
   const universe=rest.match(/^\.\{([^{}]*)\}/u)
   if(universe)rest=rest.slice(universe[0].length)
-  if(!name||!/^\s*(?:\(|\{|:|$)/u.test(rest))return ''
-  return {name,rootQualified}
+  if(!parsed.name||!/^\s*(?:\(|\{|\[|:|$)/u.test(rest))return ''
+  return parsed
 }
 
-function namespaceAt(sourceText,line){
-  const stack=[]
-  const lines=sourceText.split(/\r?\n/)
-  for(let index=0;index<line-1;index++){
-    const text=lines[index]||''
-    const opened=text.match(/^\s*namespace\s+([^\s]+)\s*$/u)?.[1]
-    if(opened){stack.push(opened);continue}
+function parseLeanNamePrefix(text){
+  if(typeof text!=='string')return undefined
+  let rest=text.trimStart()
+  const rootQualified=rest.startsWith('_root_.')
+  if(rootQualified)rest=rest.slice('_root_.'.length)
+  let name='',offset=0
+  while(offset<rest.length){
+    if(rest[offset]==='«'){
+      const close=rest.indexOf('»',offset+1)
+      if(close<0)return undefined
+      name+=rest.slice(offset,close+1)
+      offset=close+1
+    }else{
+      const start=offset
+      while(offset<rest.length&&!/[\s({[:.]/u.test(rest[offset]))offset++
+      if(start===offset)return undefined
+      name+=rest.slice(start,offset)
+    }
+    if(rest[offset]==='.'&&!rest.startsWith('.{',offset)){name+='.';offset++;continue}
+    break
+  }
+  return name?{name,rootQualified,rest:rest.slice(offset)}:undefined
+}
+
+function sourceContext(sourceText){
+  const cached=SOURCE_CONTEXT_CACHE.get(sourceText)
+  if(cached){SOURCE_CONTEXT_CACHE.delete(sourceText);SOURCE_CONTEXT_CACHE.set(sourceText,cached);return cached}
+  const context={lines:[],codeLines:[]}
+  const raw=sourceText.split(/\r?\n/)
+  const clean=codeLines(sourceText)
+  context.codeLines=clean
+  const scopes=[]
+  let inModule=false
+  let privateMode=false
+  for(let index=0;index<clean.length;index++){
+    const text=clean[index]||''
+    context.lines[index]={namespace:scopes.filter(scope=>scope.kind==='namespace').map(scope=>scope.name).join('.'),
+      privateDefault:inModule&&privateMode}
+    if(/^\s*module\s*$/u.test(text)){inModule=true;privateMode=true;continue}
+    const namespaceCommand=text.match(/^\s*namespace\s+/u)
+    const namespace=namespaceCommand?parseLeanNamePrefix(raw[index].slice(namespaceCommand[0].length))?.name:undefined
+    if(namespace){scopes.push({kind:'namespace',name:namespace});continue}
+    const section=text.match(/^\s*(?:@\[[^\]]*\]\s*)*(?:(public|private)\s+)?section(?:\s+([^\s]+))?\s*$/u)
+    if(section){
+      const rawSectionPos=raw[index].indexOf('section')
+      const sectionName=section[2]?parseLeanNamePrefix(raw[index].slice(rawSectionPos+'section'.length))?.name:undefined
+      scopes.push({kind:'section',name:sectionName,previous:privateMode})
+      if(section[1]==='public')privateMode=false
+      else if(section[1]==='private')privateMode=true
+      continue
+    }
     const closed=text.match(/^\s*end(?:\s+([^\s]+))?\s*$/u)
     if(!closed)continue
-    const name=closed[1]
-    if(!name){stack.pop();continue}
-    const found=stack.lastIndexOf(name)
-    if(found>=0)stack.length=found
+    const rawEnd=raw[index].match(/^\s*end\b/u)
+    const target=closed[1]&&rawEnd?parseLeanNamePrefix(raw[index].slice(rawEnd[0].length))?.name:undefined
+    let found=target?scopes.findLastIndex(scope=>scope.name===target):scopes.length-1
+    if(found<0)continue
+    while(scopes.length>found){
+      const scope=scopes.pop()
+      if(scope.kind==='section')privateMode=scope.previous
+    }
   }
-  return stack.join('.')
+  SOURCE_CONTEXT_CACHE.set(sourceText,context)
+  if(SOURCE_CONTEXT_CACHE.size>8)SOURCE_CONTEXT_CACHE.delete(SOURCE_CONTEXT_CACHE.keys().next().value)
+  return context
+}
+
+function modifiersBefore(lines,line){
+  const modifiers=new Set()
+  for(let index=line-1;index>=0;index--){
+    const text=(lines[index]||'').trim()
+    if(!text)continue
+    if(/^(?:@\[[^\]]*\]\s*)+$/u.test(text))continue
+    const command=text.match(/^(?:@\[[^\]]*\]\s*)*(private|public|protected|noncomputable|partial|unsafe)$/u)
+    if(command){
+      modifiers.add(command[1])
+      continue
+    }
+    const inline=text.match(/^(?:(?:@\[[^\]]*\])\s*)*((?:(?:private|public|protected|noncomputable|partial|unsafe)\s+)*)(?:theorem|lemma)\b/u)
+    if(inline){
+      for(const word of inline[1].trim().split(/\s+/u))if(word)modifiers.add(word)
+      if(!inline[1])continue
+    }
+    break
+  }
+  return modifiers
 }
 
 export function proofHoleMarkerMatches({marker,evidence}){
@@ -125,19 +190,28 @@ export function assertInventoryBinding(meta,inventoryBytes){
   assert.equal(meta.inventorySha256,sha(inventoryBytes),'wrong source inventory hash')
 }
 
-export function assertAcceptedEvidence({accepted,sourceCandidates,sourceText,block}){
+export function assertAcceptedEvidence({accepted,sourceCandidates,sourceText,block,sourceTheory}){
   assert.ok(sourceMarkerMatches({marker:accepted,candidates:sourceCandidates,sourceText}),
     'accept marker does not match pinned source inventory')
   assert.ok(block,'accepted marker has no theorem body')
   assert.equal(sha(block),accepted.bodySha256,'accepted theorem body changed')
   assert.doesNotMatch(block,/\bby\s+(?:assumption|auto|simp|blast|metis|meson|fastforce|force|linarith|presburger)\b/i,
     'accepted proof contains a generic Isabelle fallback')
-  assertEmittedProofGrammar(block)
+  const hasCertificate=block.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')
+  if(hasCertificate){
+    assert.ok(sourceTheory,'certificate-backed proof evidence requires the complete source theory')
+    const certificate=splitStrictProofTheory(sourceTheory).certificates.find(item=>
+      item.name===accepted.name&&item.line===accepted.line&&item.lemma===accepted.lemma)
+    assert.ok(certificate,'accepted proof has no independently reconstructed source-term certificate')
+  }else assertEmittedProofGrammar(block)
   assert.equal(block.split(/\r?\n/)[1]?.trim(),markerText(accepted),'accept marker is detached from its lemma')
 }
 
 export function assertOracleGuard(id,block){
-  const expected=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
+  const certificate=block.match(/SOURCE_TERM_CERTIFICATE_ACCEPT .* checker (strict_cert_checked_l\d+)/)
+  const expected=certificate
+    ?`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id} ${certificate[1]}}) then () else error "oracle dependency: ${id}"\\<close>`
+    :`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
   assert.equal(block.split(expected).length-1,1,`missing or duplicate oracle guard for ${id}`)
   const after=block.slice(block.indexOf(expected)+expected.length).split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
   assert.ok(after.every(line=>/^\(\* PROOF_TERM_REJECT .* \*\)$/.test(line)),
@@ -148,9 +222,7 @@ export function findCheckedReplay({accepted,parts,readTheory,sessions}){
   const part=parts.find(part=>part.status==='batch-checked'&&readTheory(part.name).includes(`lemma ${accepted.lemma}:`))
   if(!part)return null
   const theory=readTheory(part.name)
-  const blocks=theory.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
-  blocks.shift()
-  const block=blocks.find(value=>value.startsWith(`lemma ${accepted.lemma}:`))
+  const block=splitStrictProofTheory(theory).lemmaBlocks.get(accepted.lemma)
   assert.ok(block,'checked part lost accepted theorem')
   assert.equal(sha(block),accepted.bodySha256,'checked theorem body differs from accepted body')
   assert.ok(block.split(/\r?\n/)[1]?.trim()===markerText(accepted),'checked part lost line-bound acceptance marker')

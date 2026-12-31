@@ -9,6 +9,7 @@ import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findChec
 import {readFixture} from './fixture.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {splitStrictProofTheory} from './strict-proof-split.mjs'
 
 const root=resolve(process.argv[2]||'')
 const scope=process.argv[3]
@@ -20,11 +21,7 @@ assert.equal(dirs.length,scope==='all'?balancedSurveyShardCount:1,`expected ${sc
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const readJson=path=>JSON.parse(readFileSync(path,'utf8'))
 const parseTheoryMarkers=parseStrictProofMarkers
-const lemmaBlocks=theory=>{
-  const blocks=theory.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
-  blocks.shift()
-  return new Map(blocks.map(block=>[block.match(/^lemma (l\d+):/m)?.[1],block]))
-}
+const lemmaBlocks=theory=>splitStrictProofTheory(theory).lemmaBlocks
 const mapName=line=>line.match(/^l\d+ (.+?) #\[/)?.[1]
 const mapId=line=>line.match(/^(l\d+) /)?.[1]
 const oracleAudit=(id,block)=>{
@@ -105,7 +102,7 @@ for(const row of rows){
 assert.deepEqual([...rowByFile.keys()].sort(),[...selected].sort(),'missing focused or full inventory rows')
 
 const checkedSessionByBase=new Map()
-let checked=0
+let checked=0,checkedSourceTermCertificates=0
 const checkedProofKeys=new Set()
 const validatedSourceTheoryFiles=new Set()
 const diagnosticDeps=new Map(),diagnosticHeads=new Map()
@@ -139,6 +136,7 @@ for(const row of rows){
   const theoryName=evidence.sourceTheory||row.theory
   if(!theoryName){
     assert.equal(evidence.accepted.length,0,row.file+' accepted marker without theory')
+    assert.equal(evidence.sourceTermCertificates?.length||0,0,row.file+' source certificate without theory')
     mappedRejectsWithoutStoredTheory+=evidence.rejected.length
     rawRejectMarkersWithoutStoredTheory+=evidence.markerRejects?.length||0
     continue
@@ -156,6 +154,13 @@ for(const row of rows){
   assert.deepEqual(evidence.markerAccepts,markers.accepted,row.file+' proof-term accept markers')
   assert.deepEqual(evidence.markerRejects,markers.rejected,row.file+' proof-term reject markers')
   assert.ok(evidence.valid,row.file+' invalid proof-term marker binding')
+  const certificatePlan=splitStrictProofTheory(theory)
+  assert.deepEqual(evidence.sourceTermCertificates||[],certificatePlan.certificates,
+    row.file+' source-term certificate artifact binding')
+  for(const certificate of certificatePlan.certificates){
+    assert.ok(evidence.accepted.some(marker=>marker.name===certificate.name&&marker.line===certificate.line&&
+      marker.lemma===certificate.lemma),row.file+' source certificate has no accepted strict proof-term marker')
+  }
   validatedSourceTheoryFiles.add(row.file)
   assertGeneratedDatatypeClosure(theory,row.file+' '+theoryName)
   const blocks=lemmaBlocks(theory)
@@ -163,7 +168,7 @@ for(const row of rows){
   const sourceText=readFixture(resolve('upstream'),row.file)
   for(const accepted of evidence.accepted){
     const block=blocks.get(accepted.lemma)
-    assertAcceptedEvidence({accepted,sourceCandidates:source?.candidates||[],sourceText,block})
+    assertAcceptedEvidence({accepted,sourceCandidates:source?.candidates||[],sourceText,block,sourceTheory:theory})
     oracleAudit(accepted.lemma,block)
   }
   for(const accepted of evidence.accepted){
@@ -176,6 +181,13 @@ for(const row of rows){
     const partMarkers=parseTheoryMarkers(partTheory)
     assert.ok(partMarkers.accepted.some(marker=>marker.name===accepted.name&&marker.lemma===accepted.lemma&&marker.line===accepted.line),
       row.file+' checked part lost its proof-term marker')
+    const sourceCertificate=evidence.sourceTermCertificates?.find(certificate=>certificate.lemma===accepted.lemma)
+    if(sourceCertificate){
+      const partCertificates=splitStrictProofTheory(partTheory).certificates
+      assert.ok(partCertificates.some(certificate=>JSON.stringify(certificate)===JSON.stringify(sourceCertificate)),
+        row.file+' checked split lost or changed its source-term certificate')
+      checkedSourceTermCertificates++
+    }
     const rootSnapshot=readJson(join(row._base,session.rootSnapshot))
     assert.equal(rootSnapshot.rootSha256,session.rootSha256,row.file+' Isabelle root provenance')
     assert.equal(sha(rootSnapshot.rootText),session.rootSha256,row.file+' Isabelle root hash')
@@ -250,11 +262,17 @@ const matchedMarkerCount=[...matchedMarkersByFile.values()].reduce((total,marker
   total+markers.accepted.length+markers.rejected.length,0)
 const unmatchedStrictMarkers=rawAcceptedMarkers+rawRejectedMarkers-matchedMarkerCount
 const unclassifiedInventoryCandidates=unverifiedAcceptances+unclassifiedRejections+unmarkedCandidates+unselectedCandidates
+const sourceTermCertificatesAccepted=rows.reduce((count,row)=>count+(row.proofTermEvidence?.sourceTermCertificates?.length||0),0)
+assert.ok(sourceTermCertificatesAccepted<=accepted,'source-term certificates cannot exceed strict acceptances')
+assert.ok(checkedSourceTermCertificates<=checked,'source-term certificates cannot exceed Isabelle-checked strict acceptances')
 const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   sourceCommit:metadata[0].sourceCommit,workflowRunId:metadata[0].workflowRunId,
   workflowAttempt:metadata[0].workflowAttempt,bridgeSha256:metadata[0].bridgeSha256,scope,
   inventoryCandidates:denominator,selectedFiles:selectedFiles.length,selectedCandidates,
   exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmatchedStrictMarkers,
+  sourceTermCertificatesAccepted,sourceTermCertificatesIsabelleChecked:checkedSourceTermCertificates,
+  sourceTermCertificatesNotIsabelleChecked:sourceTermCertificatesAccepted-checkedSourceTermCertificates,
+  sourceTermCertificatesAreSubset:true,
   strictRejectionDiagnostics:{markersWithStructuredTail:diagnosticMarkerCount,legacyMarkers:legacyMarkerCount,
     rawRejectMarkerCount:rawRejectedMarkers,rejectRecordsWithoutStoredTheory:mappedRejectsWithoutStoredTheory,
     rawRejectMarkersWithoutStoredTheory,unboundRejectMarkers:rawRejectMarkersWithoutStoredTheory-mappedRejectsWithoutStoredTheory,
@@ -269,6 +287,7 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   files:rows.map(row=>({file:row.file,status:row.status,possibleDeclarations:row.possibleDeclarations,
     exactProofTermsAccepted:row.proofTermEvidence?.accepted.length||0,
     exactProofTermsRejected:row.proofTermEvidence?.rejected.length||0,
+    sourceTermCertificatesAccepted:row.proofTermEvidence?.sourceTermCertificates?.length||0,
     unmarkedSourceDeclarations:row.proofTermEvidence?.unmarked.length||0}))}
 mkdirSync('build',{recursive:true})
 writeFileSync(resolve('build/proof-term-coverage.json'),JSON.stringify(report,null,2)+'\n')

@@ -41,6 +41,7 @@ test('source names match exact root, universe, namespace, and guillemet syntax',
     {line:'theorem _root_.List.rootName (h : P) : P := h',name:'List.rootName'},
     {line:'theorem «name with spaces» (h : P) : P := h',name:'«name with spaces»'},
     {line:'theorem «A.B» (h : P) : P := h',name:'«A.B»'},
+    {line:'theorem «123».foo (h : P) : P := h',name:'«123».foo'},
   ]
   for(const {line,name} of cases){
     const sourceText=`${line}\n`
@@ -55,9 +56,56 @@ test('source names match exact root, universe, namespace, and guillemet syntax',
     assert.equal(sourceMarkerMatches({marker:{name,line:1},candidates:[[1,'theorem']],sourceText:line}),false,name)
   }
   assert.equal(sourceMarkerMatches({marker:{name:'universeName.{u}',line:1},candidates:[[1,'theorem']],sourceText:universeSource}),false)
+  const quotedNamespace='namespace «A.B» -- a dotted single-component namespace\ntheorem foo : P := h\nend «A.B»\n'
+  assert.equal(sourceMarkerMatches({marker:{name:'«A.B».foo',line:2},candidates:[[2,'theorem']],sourceText:quotedNamespace}),true)
+  assert.equal(sourceMarkerMatches({marker:{name:'A.B.foo',line:2},candidates:[[2,'theorem']],sourceText:quotedNamespace}),false)
   const namespaceSource='namespace Alpha\ntheorem beta : P := h\nend Alpha\n'
   assert.equal(sourceMarkerMatches({marker:{name:'Alpha.beta',line:2},candidates:[[2,'theorem']],sourceText:namespaceSource}),true)
   assert.equal(sourceMarkerMatches({marker:{name:'Other.Alpha.beta',line:2},candidates:[[2,'theorem']],sourceText:namespaceSource}),false)
+})
+
+test('module declarations are private by default except in public sections',()=>{
+  const sourceText=[
+    'module',
+    'theorem secret : P := h',
+    'public theorem explicitPublic : P := h',
+    'public section',
+    'theorem sectionPublic : P := h',
+    'private section',
+    'theorem sectionPrivate : P := h',
+  ].join('\n')+'\n'
+  const candidates=[[2,'theorem'],[3,'theorem'],[5,'theorem'],[7,'theorem']]
+  const marker=(name,line)=>sourceMarkerMatches({marker:{name,line},candidates,sourceText})
+  assert.equal(marker('_private.ReplayInput.0.secret',2),true)
+  assert.equal(marker('secret',2),false)
+  assert.equal(marker('explicitPublic',3),true)
+  assert.equal(marker('_private.ReplayInput.1.explicitPublic',3),false)
+  assert.equal(marker('sectionPublic',5),true)
+  assert.equal(marker('_private.ReplayInput.2.sectionPrivate',7),true)
+})
+
+test('module visibility follows attributed sections and ignores comments',()=>{
+  const sourceText=[
+    'module',
+    '/- public section -/',
+    'theorem hidden : P := h',
+    '@[expose] public section -- explanatory comment',
+    'theorem visible : P := h',
+    'end',
+    'theorem hiddenAgain : P := h',
+    '-- public section',
+    'public',
+    'theorem previousLinePublic : P := h',
+  ].join('\n')+'\n'
+  const candidates=[[3,'theorem'],[5,'theorem'],[7,'theorem'],[10,'theorem']]
+  const marker=(name,line)=>sourceMarkerMatches({marker:{name,line},candidates,sourceText})
+  assert.equal(marker('_private.ReplayInput.0.hidden',3),true)
+  assert.equal(marker('hidden',3),false)
+  assert.equal(marker('visible',5),true)
+  assert.equal(marker('_private.ReplayInput.1.hiddenAgain',7),true)
+  assert.equal(marker('hiddenAgain',7),false)
+  assert.equal(marker('previousLinePublic',10),true)
+  assert.equal(marker('_private.ReplayInput.2.previousLinePublic',10),false)
 })
 
 test('sorryAx classification requires the exact proof-hole rejection marker',()=>{

@@ -16,6 +16,7 @@ import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} fr
 import {isLargeArithmeticSingleton} from './survey-large-arithmetic.mjs'
 import {sourceMarkerMatches} from './strict-proof-evidence.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {splitStrictProofTheory,renderStrictProofPart} from './strict-proof-split.mjs'
 import {inspectOfficialElabCheckout,isTrustedOfficialElabFile} from './official-elab.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
@@ -68,13 +69,8 @@ const report=(entry,status,extra={})=>{
 const strictProofMarkerRows=parseStrictProofMarkers
 function bindStrictProofMarkers({markers,candidates,sourceCandidates=candidates,sourceText,sourceTheory}){
   const issues=[]
-  const bodyById=new Map()
-  const blocks=sourceTheory.replace(/\nend\s*$/,'\n').split(/(?=^lemma l\d+:)/m)
-  blocks.shift()
-  for(const block of blocks){
-    const id=block.match(/^lemma (l\d+):/m)?.[1]
-    if(id)bodyById.set(id,block)
-  }
+  const splitPlan=splitStrictProofTheory(sourceTheory)
+  const bodyById=splitPlan.lemmaBlocks
   const accepted=[],seenNames=new Set(),seenIds=new Set(),seenLines=new Set()
   for(const marker of markers.accepted){
     const body=bodyById.get(marker.lemma)
@@ -105,7 +101,17 @@ function bindStrictProofMarkers({markers,candidates,sourceCandidates=candidates,
   }
   const markedLines=new Set([...seenLines,...seenRejects])
   const unmarked=candidates.filter(([line])=>!markedLines.has(line)).map(([line,kind])=>({line,kind}))
-  return {accepted,rejected,unmarked,issues,valid:issues.length===0}
+  const acceptedByKey=new Set(accepted.map(marker=>`${marker.name}\0${marker.line}\0${marker.lemma}`))
+  const sourceTermCertificates=[]
+  for(const certificate of splitPlan.certificates){
+    const key=`${certificate.name}\0${certificate.line}\0${certificate.lemma}`
+    if(!acceptedByKey.has(key)||!sourceMarkerMatches({marker:certificate,candidates:sourceCandidates,sourceText})){
+      issues.push(`unbound source-term certificate line ${certificate.line} ${certificate.name} ${certificate.lemma}`)
+      continue
+    }
+    sourceTermCertificates.push(certificate)
+  }
+  return {accepted,rejected,unmarked,sourceTermCertificates,issues,valid:issues.length===0}
 }
 if(shardLayout!=='modulo' && shardLayout!==balancedSurveyLayout) throw Error('invalid survey layout')
 if(shardLayout===balancedSurveyLayout && (shard===null || shardCount!==balancedSurveyShardCount))
@@ -387,8 +393,9 @@ for (const [i,r] of candidates.entries()){
   if(strictProofTerms)r.proofTermEvidence.theorySha256=createHash('sha256').update(storedTheory).digest('hex')
   // All generated declarations precede the lemmas. Each proof is independent.
   // Retain original lemma IDs across parts so the log maps back to Lean names.
-  const blocks=sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
-  const header=blocks.shift()
+  const splitPlan=strictProofTerms?splitStrictProofTheory(sourceTheory):undefined
+  const blocks=splitPlan?.blocks??sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
+  const header=splitPlan?.header??sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)[0]
   if(blocks.length!==map.length || blocks.some((b,j)=>
     b.match(/^lemma (l\d+):/)?.[1]!==map[j].match(/^(l\d+) /)?.[1]))
     throw Error('inconsistent theory mapping: '+r.file)
@@ -407,7 +414,12 @@ for (const [i,r] of candidates.entries()){
   const limit=hasLargeArithmetic?1:process.env.SCOPE==='division'?12:splitLists?1:48
   for(let start=0;start<map.length;start+=limit){
     const part=map.length<=limit?name:name+'P'+parts.length
-    if(part!==name)writeFileSync(base+'/'+part+'.thy',header.replace(/^theory Replay /,'theory '+part+' ')+blocks.slice(start,start+limit).join('')+'end\n')
+    if(part!==name){
+      const partBlocks=blocks.slice(start,start+limit)
+      const partTheory=splitPlan?renderStrictProofPart({plan:splitPlan,theoryName:part,blocks:partBlocks}):
+        header.replace(/^theory Replay /,'theory '+part+' ')+partBlocks.join('')+'end\n'
+      writeFileSync(base+'/'+part+'.thy',partTheory)
+    }
     parts.push({r,name:part,map:map.slice(start,start+limit),
       largeArithmetic:largeArithmeticBlocks.slice(start,start+limit).some(Boolean)})
   }
@@ -441,17 +453,20 @@ function record(s,status){
 // Every child needs a fresh successful build before any proof gets credit.
 function isolate(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
-  const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
-  const header=blocks.shift()
+  const splitPlan=strictProofTerms?splitStrictProofTheory(source):undefined
+  const blocks=splitPlan?.blocks??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
+  const header=splitPlan?.header??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)[0]
   const index=s.parts.findIndex(p=>p.name===s.name)
   if(index<0 || blocks.length!==s.map.length) throw Error('invalid partition '+s.name)
   const mid=Math.floor(blocks.length/2)
   const children=[0,mid].map((start,i)=>{
     const name=s.name+(i?'R':'L')
     const end=i?blocks.length:mid
-    const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
-    if(prefix===header)throw Error('invalid header '+s.name)
-    writeFileSync(base+'/'+name+'.thy',prefix+blocks.slice(start,end).join('')+'end\n')
+    const childBlocks=blocks.slice(start,end)
+    const childTheory=splitPlan?renderStrictProofPart({plan:splitPlan,theoryName:name,blocks:childBlocks}):
+      header.replace('theory '+s.name+' ','theory '+name+' ')+childBlocks.join('')+'end\n'
+    if(childTheory===header)throw Error('invalid header '+s.name)
+    writeFileSync(base+'/'+name+'.thy',childTheory)
     return {name,r:s.r,map:s.map.slice(start,end),largeArithmetic:blocks.slice(start,end).some(isLargeArithmeticSingleton),
       ...inheritedManifestPartMetadata(s)}
   })
@@ -468,8 +483,9 @@ const initialBatchWidth=process.env.SCOPE==='division'?1:20
 const defaultRetryWidth=20
 function queueLemmas(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
-  const blocks=source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)
-  const header=blocks.shift()
+  const splitPlan=strictProofTerms?splitStrictProofTheory(source):undefined
+  const blocks=splitPlan?.blocks??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
+  const header=splitPlan?.header??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)[0]
   const index=s.parts.findIndex(p=>p.name===s.name)
   if(index<0 || blocks.length!==s.map.length || !header.startsWith('theory '+s.name+' '))
     throw Error('invalid partition '+s.name)
@@ -478,8 +494,9 @@ function queueLemmas(s){
     // Preserve its prefix without colliding with any other chunk.
     const path=i.toString(2).padStart(Math.ceil(Math.log2(blocks.length)),'0')
     const name=s.name+(s.name===s.original?'P'+i:path.replaceAll('0','L').replaceAll('1','R'))
-    const prefix=header.replace('theory '+s.name+' ','theory '+name+' ')
-    writeFileSync(base+'/'+name+'.thy',prefix+block+'end\n')
+    const childTheory=splitPlan?renderStrictProofPart({plan:splitPlan,theoryName:name,blocks:[block]}):
+      header.replace('theory '+s.name+' ','theory '+name+' ')+block+'end\n'
+    writeFileSync(base+'/'+name+'.thy',childTheory)
     return {name,r:s.r,map:[s.map[i]],largeArithmetic:isLargeArithmeticSingleton(block),
       ...inheritedManifestPartMetadata(s)}
   })

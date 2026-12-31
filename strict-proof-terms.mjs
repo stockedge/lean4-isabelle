@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {splitStrictProofTheory} from './strict-proof-split.mjs'
 
 const outDir = 'build/strict-proof-terms/'
 mkdirSync(outDir, { recursive: true })
@@ -19,6 +20,7 @@ const log = execFileSync('lean', [
 writeFileSync(`${outDir}bridge.log`, log)
 
 const generated = readFileSync(theory, 'utf8')
+splitStrictProofTheory(generated)
 const parsedMarkers=parseStrictProofMarkers(generated)
 const accepted=parsedMarkers.accepted.map(({name,lemma,line})=>[name,lemma,line])
 const rejected=parsedMarkers.rejected.map(({name,line})=>[name,line])
@@ -67,10 +69,40 @@ const firstId = accepted.find(([name]) => name === 'strict_slots_first')[1]
 const secondId = accepted.find(([name]) => name === 'strict_slots_second')[1]
 const firstBlock = lemmaBlock(firstId)
 const secondBlock = lemmaBlock(secondId)
-assert.match(firstBlock, /by \(rule H0\)/)
-assert.doesNotMatch(firstBlock, /by \(rule H1\)/)
-assert.match(secondBlock, /by \(rule H1\)/)
-assert.doesNotMatch(secondBlock, /by \(rule H0\)/)
+const certificatePattern=/\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)/
+function certificateFor(block,name,id){
+  const match=block.match(certificatePattern)
+  assert.ok(match,`${name} must include its source-term certificate marker`)
+  const [,_name,line,lemma,checker,typeRawJson,valueRawJson,formulaJson,proofJson]=match
+  assert.equal(JSON.parse(_name),name)
+  assert.equal(lemma,id)
+  return {checker,typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),
+    formula:JSON.parse(formulaJson),proof:JSON.parse(proofJson)}
+}
+const firstCert=certificateFor(firstBlock,'strict_slots_first',firstId)
+const secondCert=certificateFor(secondBlock,'strict_slots_second',secondId)
+assert.equal(firstCert.proof,'SCLam (SCLam (SCHyp 1))',
+  'the first premise certificate must select de Bruijn slot 1')
+assert.equal(secondCert.proof,'SCLam (SCLam (SCHyp 0))',
+  'the second premise certificate must select de Bruijn slot 0')
+assert.equal(firstCert.formula,secondCert.formula,
+  'same-type assumption slots must share the exact proposition formula')
+const certificateIds=new Set([firstId,secondId])
+for(const [id,cert,block] of [[firstId,firstCert,firstBlock],[secondId,secondCert,secondBlock]]){
+  const statement=`strict_cert_check [] (${cert.proof}) (${cert.formula})`
+  const checkerLemma=`lemma ${cert.checker}: "${statement}"\n  by (simp add: strict_cert_check.simps)`
+  assert.equal(generated.split(checkerLemma).length-1,1,
+    `${id} must have one exact closed checker computation`)
+  assert.equal((block.match(new RegExp(`strict_cert_sound\\[OF ${cert.checker}\\]`,'g'))||[]).length,1,
+    `${id} must consume its matching checker theorem`)
+  const combined=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id} ${cert.checker}}) then () else error "oracle dependency: ${id}"\\<close>`
+  assert.equal(block.split(combined).length-1,1,
+    `${id} must guard its source lemma and certificate checker together`)
+  assert.doesNotMatch(block,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${id}\\}`),
+    `${id} must not rely on a source-only oracle guard`)
+}
+assert.match(firstBlock,/strict_cert_sound\[OF strict_cert_checked_l\d+\]/)
+assert.match(secondBlock,/strict_cert_sound\[OF strict_cert_checked_l\d+\]/)
 for (const [, id] of accepted) assert.equal(evidenceHasGenericFallback(generated, id), false)
 
 // A marker paired with a generic proof must not count as strict evidence even
@@ -83,6 +115,7 @@ assert.equal(evidenceHasGenericFallback(forgedAuto, trueId), true)
 
 assert.match(generated, /\nend\s*$/)
 for (const [, id] of accepted) {
+  if(certificateIds.has(id))continue
   const oracleGuard = `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
   assert.equal(generated.split(oracleGuard).length - 1, 1, `missing or duplicate oracle guard for ${id}`)
 }
