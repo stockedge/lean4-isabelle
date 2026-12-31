@@ -7199,6 +7199,22 @@ private def strictEqArgs? (expression : Expr) : Option (Expr × Expr × Expr) :=
   let args := expression.getAppArgs
   return (args[0]!, args[1]!, args[2]!)
 
+private def strictGtLtSwap? (source target : Expr) : Bool := Id.run do
+  if !source.isAppOfArity ``GT.gt 4 || !target.isAppOfArity ``LT.lt 4 then return false
+  let .const sourceHead sourceLevels := source.getAppFn | return false
+  let .const targetHead targetLevels := target.getAppFn | return false
+  if sourceHead != ``GT.gt || targetHead != ``LT.lt ||
+      sourceLevels != [Level.zero] || targetLevels != [Level.zero] then return false
+  let sourceArgs := source.getAppArgs
+  let targetArgs := target.getAppArgs
+  return sourceArgs[0]!.consumeMData == mkConst ``Nat &&
+    targetArgs[0]!.consumeMData == mkConst ``Nat &&
+    sourceArgs[1]!.consumeMData == mkConst ``instLTNat &&
+    targetArgs[1]!.consumeMData == mkConst ``instLTNat &&
+    sourceArgs[1]!.consumeMData == targetArgs[1]!.consumeMData &&
+    sourceArgs[2]!.consumeMData == targetArgs[3]!.consumeMData &&
+    sourceArgs[3]!.consumeMData == targetArgs[2]!.consumeMData
+
 private partial def strictDataHead? (env : Environment) : Expr → Option String
   | .mdata _ body => strictDataHead? env body
   | .app fn arg =>
@@ -7334,6 +7350,13 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
               return .ok ("proof (rule allI)\n  fix " ++ valueName ++ " :: \"" ++ domainText ++ "\"\n" ++
                 strictGoalProof childGoalText body ++ "\nqed")
   | _, .fvar id =>
+      if strictGtLtSwap? actualType goal then
+        match context.find? (fun binder => binder.fvarId == id) with
+        | some binder =>
+            match binder.proofName with
+            | some name => return .ok s!"by (rule {name})"
+            | none => return .error "a data binder was used as a proof"
+        | none => return .error "proof refers to a local variable outside its exact binder context"
       unless actualType.consumeMData == goal.consumeMData do
         return .error "local proof reference requires unsupported definitional conversion"
       match context.find? (fun binder => binder.fvarId == id) with
@@ -7743,6 +7766,19 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     catch _ => pure true
   let partialEqSymmDiagnosticSafe :=
     (strictProofHead? env (mkApp (mkConst ``Eq.symm [Level.succ .zero]) (mkConst ``Nat))).isSome
+  let gtLtSource := mkAppN (mkConst ``GT.gt [Level.zero])
+    #[mkConst ``Nat, mkConst ``instLTNat, mkNatLit 1, mkNatLit 2]
+  let gtLtTarget := mkAppN (mkConst ``LT.lt [Level.zero])
+    #[mkConst ``Nat, mkConst ``instLTNat, mkNatLit 2, mkNatLit 1]
+  let gtLtWrongEndpoint := mkAppN (mkConst ``LT.lt [Level.zero])
+    #[mkConst ``Nat, mkConst ``instLTNat, mkNatLit 1, mkNatLit 2]
+  let gtLtWrongInstance := mkAppN (mkConst ``LT.lt [Level.zero])
+    #[mkConst ``Nat, mkConst ``Nat, mkNatLit 2, mkNatLit 1]
+  let gtLtWrongUniverse := mkAppN (mkConst ``LT.lt [Level.succ .zero])
+    #[mkConst ``Nat, mkConst ``instLTNat, mkNatLit 2, mkNatLit 1]
+  let gtLtMutationSafe := strictGtLtSwap? gtLtSource gtLtTarget &&
+    !strictGtLtSwap? gtLtSource gtLtWrongEndpoint && !strictGtLtSwap? gtLtSource gtLtWrongInstance &&
+    !strictGtLtSwap? gtLtSource gtLtWrongUniverse
   let reducibleReflRejected ← Meta.withLocalDecl `n (BinderInfo.default) (mkConst ``Nat) fun n => do
     let value := mkApp2 (mkConst ``Nat.add) (mkFVar n.fvarId!) (mkNatLit 0)
     let target := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) value (mkFVar n.fvarId!)
@@ -7756,7 +7792,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
   pure (isRejected topMismatch && isRejected malformedAnd && isRejected malformedPremise &&
     isRejected malformedRefl && malformedDataAppRejected && malformedUniverseRejected &&
     malformedNatNumeralRejected && malformedNestedReflRejected && reducibleReflRejected &&
-    partialEqSymmDiagnosticSafe)
+    partialEqSymmDiagnosticSafe && gtLtMutationSafe)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])
