@@ -21,3 +21,5 @@ theorem strict_unused_fake_application : True :=
 
 theorem strict_proof_hole : True := by
   sorry
+
+#eval IO.println "PROOF_TERM_ACCEPT strict_stdout_spoof l999"
