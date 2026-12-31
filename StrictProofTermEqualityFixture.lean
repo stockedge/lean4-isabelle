@@ -8,6 +8,12 @@ theorem strict_eq_symm (a b : Nat) (hab : a = b) : b = a := Eq.symm hab
 
 theorem strict_eq_refl_local (a : Nat) : a = a := rfl
 
+theorem strict_eq_refl_explicit (a : Nat) : a = a := Eq.refl a
+
+theorem strict_id_wrapper (P : Prop) (h : P) : P := id h
+
+theorem strict_trivial_wrapper : True := trivial
+
 theorem strict_eq_trans (a b c : Nat) (hab : a = b) (hbc : b = c) : a = c := Eq.trans hab hbc
 
 theorem strict_eq_congr_succ (a b : Nat) (hab : a = b) : Nat.succ a = Nat.succ b :=
@@ -28,7 +34,7 @@ theorem strict_reject_beta_congr (a b : Nat) (hab : a = b) : a = b :=
 
 theorem strict_reject_refl_nested_data (n : Nat) : n + 0 = n + 0 := rfl
 
-theorem strict_reject_refl_definitional (n : Nat) : n + 0 = n := rfl
+theorem strict_reject_refl_definitional (n : Nat) : n + 0 = n := Eq.refl (n + 0)
 
 axiom strict_forbidden_equality (a b : Nat) : a = b
 

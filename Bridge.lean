@@ -7215,6 +7215,45 @@ private def strictGtLtSwap? (source target : Expr) : Bool := Id.run do
     sourceArgs[2]!.consumeMData == targetArgs[3]!.consumeMData &&
     sourceArgs[3]!.consumeMData == targetArgs[2]!.consumeMData
 
+private def strictIdentityBodyCertified (env : Environment) : Bool :=
+  match env.find? ``id with
+  | some (.defnInfo info) =>
+      if info.levelParams.length != 1 then false else
+        let universeLevel := Level.param info.levelParams[0]!
+        match info.type.consumeMData, info.value.consumeMData with
+        | .forallE _ typeDomain typeRest _, .lam _ valueDomain valueRest _ =>
+            if typeDomain.consumeMData != .sort universeLevel || valueDomain.consumeMData != .sort universeLevel then
+              false
+            else
+              match typeRest.consumeMData, valueRest.consumeMData with
+              | .forallE _ typeArgumentDomain typeResult _, .lam _ valueArgumentDomain value _ =>
+                  typeArgumentDomain.consumeMData == .bvar 0 &&
+                    valueArgumentDomain.consumeMData == .bvar 0 &&
+                    typeResult.consumeMData == .bvar 1 && value.consumeMData == .bvar 0
+              | _, _ => false
+        | _, _ => false
+  | _ => false
+
+private def strictIdentityArgument? (env : Environment) (proof goal : Expr) : Option Expr := do
+  guard (strictIdentityBodyCertified env)
+  guard (proof.isAppOfArity ``id 2)
+  let .const name levels := proof.getAppFn | failure
+  guard (name == ``id && levels == [Level.zero])
+  let args := proof.getAppArgs
+  guard (args[0]!.consumeMData == goal.consumeMData)
+  return args[1]!
+
+private def strictTrivialBodyCertified (env : Environment) : Bool :=
+  match env.find? ``trivial with
+  | some (.thmInfo info) =>
+      info.levelParams.isEmpty && info.type.consumeMData == mkConst ``True &&
+        info.value.consumeMData == mkConst ``True.intro
+  | _ => false
+
+private def strictTrivialApplication? (env : Environment) (proof goal : Expr) : Bool :=
+  proof.consumeMData == mkConst ``trivial && strictTrivialBodyCertified env &&
+    goal.consumeMData == mkConst ``True
+
 private partial def strictDataHead? (env : Environment) : Expr → Option String
   | .mdata _ body => strictDataHead? env body
   | .app fn arg =>
@@ -7522,7 +7561,15 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
             return .ok ("proof -\n  have strict_eq_premise: \"" ++ premiseText ++ "\"\n" ++
               strictIndent body 4 ++ "\n  show \"" ++ goalText ++
               "\" by (rule arg_cong[OF strict_eq_premise])\nqed")
-      if proof.isAppOfArity ``rfl 2 then
+      if proof.isAppOfArity ``id 2 then
+        let some argument := strictIdentityArgument? env proof goal
+          | return .error "identity wrapper failed exact declaration/application checks"
+        return ← strictProofTermBody env ds goal argument context
+      else if proof.isConstOf ``trivial then
+        unless strictTrivialApplication? env proof goal do
+          return .error "trivial theorem failed exact declaration/application checks"
+        return ← strictProofTermBody env ds goal (mkConst ``True.intro) context
+      else if proof.isAppOfArity ``rfl 2 || proof.isAppOfArity ``Eq.refl 2 then
         let args := proof.getAppArgs
         unless goal.isAppOfArity ``Eq 3 do
           return .error "reflexivity proof has a non-equality goal"
@@ -7779,6 +7826,18 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
   let gtLtMutationSafe := strictGtLtSwap? gtLtSource gtLtTarget &&
     !strictGtLtSwap? gtLtSource gtLtWrongEndpoint && !strictGtLtSwap? gtLtSource gtLtWrongInstance &&
     !strictGtLtSwap? gtLtSource gtLtWrongUniverse
+  let idGoal := mkConst ``True
+  let idProof := mkAppN (mkConst ``id [Level.zero]) #[idGoal, mkConst ``True.intro]
+  let idWrongUniverse := mkAppN (mkConst ``id [Level.succ .zero])
+    #[idGoal, mkConst ``True.intro]
+  let idWrongTypeArgument := mkAppN (mkConst ``id [Level.zero])
+    #[mkConst ``Nat, mkConst ``True.intro]
+  let idMutationSafe := (strictIdentityArgument? env idProof idGoal).isSome &&
+    (strictIdentityArgument? env idWrongUniverse idGoal).isNone &&
+    (strictIdentityArgument? env idWrongTypeArgument idGoal).isNone
+  let trivialProof := mkConst ``trivial
+  let trivialMutationSafe := strictTrivialApplication? env trivialProof (mkConst ``True) &&
+    !strictTrivialApplication? env (mkConst ``trivial [Level.zero]) (mkConst ``True)
   let reducibleReflRejected ← Meta.withLocalDecl `n (BinderInfo.default) (mkConst ``Nat) fun n => do
     let value := mkApp2 (mkConst ``Nat.add) (mkFVar n.fvarId!) (mkNatLit 0)
     let target := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) value (mkFVar n.fvarId!)
@@ -7792,7 +7851,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
   pure (isRejected topMismatch && isRejected malformedAnd && isRejected malformedPremise &&
     isRejected malformedRefl && malformedDataAppRejected && malformedUniverseRejected &&
     malformedNatNumeralRejected && malformedNestedReflRejected && reducibleReflRejected &&
-    partialEqSymmDiagnosticSafe && gtLtMutationSafe)
+    partialEqSymmDiagnosticSafe && gtLtMutationSafe && idMutationSafe && trivialMutationSafe)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])
