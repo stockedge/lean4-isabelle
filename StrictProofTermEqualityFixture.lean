@@ -20,6 +20,8 @@ theorem strict_reject_beta_congr (a b : Nat) (hab : a = b) : a = b :=
 
 theorem strict_reject_refl_nested_data (n : Nat) : n + 0 = n + 0 := rfl
 
+theorem strict_reject_refl_definitional (n : Nat) : n + 0 = n := rfl
+
 axiom strict_forbidden_equality (a b : Nat) : a = b
 
 theorem strict_reject_axiom_symm (a b : Nat) : b = a :=
