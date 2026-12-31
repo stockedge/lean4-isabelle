@@ -7435,6 +7435,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let lemmaName := s!"l{count}"
           let proofComment := s!"(* PROOF_TERM_ACCEPT {nameText} {lemmaName} line {sourceLine} *)"
           out := out ++ s!"lemma {lemmaName}: \"{goalText}\"\n{proofComment}\n  {proofText}\n"
+          out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++ lemmaName ++
+            "}) then () else error \"oracle dependency: " ++ lemmaName ++ "\"\\<close>\n"
           IO.println s!"MAP {lemmaName} {n} {axs} true"
           IO.println s!"PROOF_TERM_ACCEPT {n} {lemmaName}"
           count := count + 1

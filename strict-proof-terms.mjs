@@ -81,11 +81,12 @@ assert.notEqual(forgedAuto, generated, 'supported intro proof should be present 
 assert.match(lemmaBlock(trueId), /PROOF_TERM_ACCEPT/)
 assert.equal(evidenceHasGenericFallback(forgedAuto, trueId), true)
 
-const oracleChecks = accepted.map(([, id]) =>
-  `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
-).join('\n')
 assert.match(generated, /\nend\s*$/)
-writeFileSync(theory, generated.replace(/\nend\s*$/, `\n${oracleChecks}\nend\n`))
+for (const [, id] of accepted) {
+  const oracleGuard = `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
+  assert.equal(generated.split(oracleGuard).length - 1, 1, `missing or duplicate oracle guard for ${id}`)
+}
+writeFileSync(theory, generated)
 writeFileSync(`${outDir}ROOT`, 'session StrictProofTermReplayAudit = HOL + theories Replay\n')
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', outDir

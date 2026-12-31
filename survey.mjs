@@ -351,6 +351,8 @@ for (const [i,r] of candidates.entries()){
   const thy=readFileSync(output,'utf8')
   if(strictProofTerms){
     strictMarkers=strictProofMarkerRows(thy)
+    r.rejected=strictMarkers.rejected.filter(marker=>!generatedNames.has(marker.name)).map(marker=>
+      `REJECT ${marker.line} ${marker.name} ${marker.reason}`)
     r.proofTermEvidence.markerAccepts=strictMarkers.accepted
     r.proofTermEvidence.markerRejects=strictMarkers.rejected
   }
@@ -369,10 +371,12 @@ for (const [i,r] of candidates.entries()){
     report(r,'strict-proof-term-marker-mismatch',{detail:r.proofTermEvidence.issues})
     continue
   }
+  const rawOutcomeCount=rawStatements.length+(strictProofTerms?strictMarkers.rejected.length:rawRejected.length)+rawPrograms.length
   if(r.sources.length+r.unresolvedDiagnostics.length!==lines.length || r.missing.length ||
-     rawStatements.length+rawRejected.length+rawPrograms.length!==parsedSources.length || rawStatements.length!==rawMap.length ||
+     rawOutcomeCount!==parsedSources.length || rawStatements.length!==rawMap.length ||
      statements.length+r.rejected.length+r.programs.length!==r.sources.length || statements.length!==map.length ||
      r.generated.some(row=>!rawRejected.concat(rawPrograms).some(line=>declarationName(line)===row.name) &&
+       !(strictProofTerms&&strictMarkers.rejected.some(marker=>marker.name===row.name)) &&
        !rawMap.some(line=>mapName(line)===row.name))){
     report(r,'count-mismatch',{emitted:statements.length,generatedRemoved:separatedTheory.removed});continue
   }

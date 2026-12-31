@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,findCheckedReplay} from './strict-proof-evidence.mjs'
+import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,findCheckedReplay} from './strict-proof-evidence.mjs'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const accepted={name:'identity',line:7,lemma:'l0'}
@@ -34,6 +34,13 @@ test('strict grammar ignores audit words inside quoted propositions',()=>{
   const quoted=`lemma l0: "P \\<and> \"sorry\""\n${marker}\n  by (rule H0)\n`
   assert.doesNotThrow(()=>assertAcceptedEvidence({accepted:{...bound,bodySha256:sha(quoted)},
     sourceCandidates:[[7,'theorem']],sourceText,block:quoted}))
+})
+
+test('oracle guard remains tied to an accepted lemma when later rejects follow',()=>{
+  const guard='ML \\<open>if null (Thm_Deps.all_oracles @{thms l0}) then () else error "oracle dependency: l0"\\<close>'
+  assert.doesNotThrow(()=>assertOracleGuard('l0',block+guard+'\n(* PROOF_TERM_REJECT "other" "unsupported" line 8 *)\n'))
+  assert.throws(()=>assertOracleGuard('l0',block+guard+'\nby simp\n'),/non-marker content follows oracle guard/)
+  assert.throws(()=>assertOracleGuard('l0',block),/missing or duplicate oracle guard/)
 })
 
 test('strict report binds acceptance to a checked part and completed session',()=>{

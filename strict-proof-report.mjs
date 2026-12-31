@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path'
 import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
-import {assertAcceptedEvidence,assertInventoryBinding,findCheckedReplay} from './strict-proof-evidence.mjs'
+import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findCheckedReplay} from './strict-proof-evidence.mjs'
 import {readFixture} from './fixture.mjs'
 
 const root=resolve(process.argv[2]||'')
@@ -34,9 +34,10 @@ const mapName=line=>line.match(/^l\d+ (.+?) #\[/)?.[1]
 const mapId=line=>line.match(/^(l\d+) /)?.[1]
 const oracleAudit=(id,block)=>{
   const ranges=Array.from(block.matchAll(/^lemma (range_\d+_\d+):/gm),m=>m[1])
+  if(!ranges.length){assertOracleGuard(id,block);return}
   const names=[id,...ranges].join(' ')
   const expected='ML \\<open>if null (Thm_Deps.all_oracles @{thms '+names+'}) then () else error "oracle dependency: '+id+'"\\<close>'
-  assert.ok(block.trimEnd().endsWith('\n'+expected),`missing oracle guard for ${id}`)
+  assert.ok(block.includes(expected),`missing oracle guard for ${id}`)
 }
 
 const artifacts=[],rows=[],metadata=[]

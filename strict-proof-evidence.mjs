@@ -15,9 +15,9 @@ export function sourceMarkerMatches({marker,candidates,sourceText}){
 
 function assertEmittedProofGrammar(block){
   const lines=block.trimEnd().split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
-  if(lines.at(-1)?.startsWith('ML \\<open>if null (Thm_Deps.all_oracles @{thms '))lines.pop()
   for(const line of lines){
     if(/^lemma l\d+: .+$/.test(line)||/^\(\* PROOF_TERM_ACCEPT .* \*\)$/.test(line)||
+      /^\(\* PROOF_TERM_REJECT .* \*\)$/.test(line)||/^ML \\<open>if null \(Thm_Deps\.all_oracles @\{thms l\d+\}\) then \(\) else error "oracle dependency: l\d+"\\<close>$/.test(line)||
       /^proof \(rule (?:allI|impI|conjI|disjI1|disjI2|exI(?:\[where x = ‹.*›\])?|FalseE)\)$/.test(line)||
       /^fix x\d+ :: .+$/.test(line)||/^assume H\d+: ".*"$/.test(line)||/^show ".*"$/.test(line)||
       /^by \(rule (?:H\d+|refl|TrueI|conjunct1\[OF H\d+\]|conjunct2\[OF H\d+\])\)$/.test(line)||
@@ -39,6 +39,14 @@ export function assertAcceptedEvidence({accepted,sourceCandidates,sourceText,blo
     'accepted proof contains a generic Isabelle fallback')
   assertEmittedProofGrammar(block)
   assert.equal(block.split(/\r?\n/)[1]?.trim(),markerText(accepted),'accept marker is detached from its lemma')
+}
+
+export function assertOracleGuard(id,block){
+  const expected=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id}}) then () else error "oracle dependency: ${id}"\\<close>`
+  assert.equal(block.split(expected).length-1,1,`missing or duplicate oracle guard for ${id}`)
+  const after=block.slice(block.indexOf(expected)+expected.length).split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+  assert.ok(after.every(line=>/^\(\* PROOF_TERM_REJECT .* \*\)$/.test(line)),
+    `non-marker content follows oracle guard for ${id}`)
 }
 
 export function findCheckedReplay({accepted,parts,readTheory,sessions}){
