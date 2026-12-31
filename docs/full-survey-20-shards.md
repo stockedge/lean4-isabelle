@@ -2,9 +2,11 @@
 
 ## Latest complete artifact set
 
-The latest downloaded 20-shard artifact set is [run 52871565445](https://github.com/stockedge/lean4-isabelle/actions/runs/52871565445), from translator commit `3d25fbc8f0f7093053cc0de65a498bd22b56c6fa` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. This is evidence for that tested commit and does not include focused-run results. Its strict comparison with [run 52849232608](https://github.com/stockedge/lean4-isabelle/actions/runs/52849232608) verified both reports with no issues. By theorem name, the newer run gained 33 verified declarations and lost two. The losses were a timeout for `SurveyExample1` in `12457.lean` and a timeout for `SurveyExample5` in `grind_cutsat_auto.lean`. `SurveyExample5` passed separately in focused run [52881942898](https://github.com/stockedge/lean4-isabelle/actions/runs/52881942898). `SurveyExample1` in `12457.lean` passed separately in run [52894483641](https://github.com/stockedge/lean4-isabelle/actions/runs/52894483641) on updated string candidate `160f10f`. Neither separate result is included here.
+The latest downloaded 20-shard artifact set is [run 52898217231](https://github.com/stockedge/lean4-isabelle/actions/runs/52898217231), from translator commit `3f0635fc99acb203b0a592a7210b5502b310520f` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. This is evidence for that tested commit and does not include focused-run results. Its strict report and comparison with [run 52871565445](https://github.com/stockedge/lean4-isabelle/actions/runs/52871565445) both passed with `reportVerified` true and no issues. By theorem name, the newer run gained 107 verified declarations and lost three. The report checked 11,611 of 23,039 candidates, with 1,918 guided and 9,693 reproved. Partial-file status remains metadata about the file result; it does not mean every declaration in that file was verified. The Actions run ended in failure because full translation coverage remains incomplete.
 
-The latest report credits 11,507 of 23,039 candidates, with 1,846 proof-guided and 9,661 independently reproved. The sum is `1,846 + 9,661 = 11,507`. The Actions run ended in failure because full translation coverage remains incomplete. The separate results from runs 52881942898 and 52894483641 are not included in the full-run total.
+The report generated from run 52898217231 is `coverage.json` (SHA-256 `155caef09e2b35f05b8c15bb7888b573e4387cfe4da14dc9e1d698b886f83ae5`). Focused-run results are not included in this full-run total.
+
+The previous complete run, 52871565445, credited 11,507 of 23,039 candidates, with 1,846 proof-guided and 9,661 independently reproved. The sum is `1,846 + 9,661 = 11,507`. Its separate focused results from runs 52881942898 and 52894483641 were not included in that full-run total.
 
 The earlier independent focused run, [52828219048](https://github.com/stockedge/lean4-isabelle/actions/runs/52828219048), checked 274 of 2,056 declarations across 177 files and no whole files. It used translator commit `e943a639004f248de64119c82d61320ed13dd50d` and is not included in either full-run total.
 
@@ -22,15 +24,17 @@ This run still failed the workflow's full-coverage gate. The report validates th
 Reproduce the latest report and comparison from separate artifact directories.
 
 ```sh
+gh run download 52898217231 -D survey25
 gh run download 52871565445 -D survey24
-gh run download 52849232608 -D survey23
-node report.mjs survey24 --require-oracles
-node compare-surveys.mjs survey23 survey24 --shards=20
+node report.mjs survey25 --require-oracles
+node compare-surveys.mjs survey24 survey25 --shards=20
 ```
 
-The report generated from run 52871565445 is checked in as `coverage.json` (SHA-256 `89416325a423a377a15946fca947cead658994cff528b2c28dd02366ef1994c0`). The strict report and comparison both passed with `reportVerified` true and no issues.
+The report generated from run 52898217231 is checked in as `coverage.json`. The strict report and comparison both passed with `reportVerified` true and no issues.
 
 ## Previous complete artifact set
+
+Run 52871565445 was tested at translator commit `3d25fbc8f0f7093053cc0de65a498bd22b56c6fa`. It checked 11,507 of 23,039 candidates, with 1,846 guided and 9,661 reproved. Its aggregate is retained in the history of this report but is not the current `coverage.json`.
 
 Run 52849232608 was tested at translator commit `df7304cc8647b517b83ef0e5d78dda78f436d0b5`. It checked 11,476 of 23,039 candidates, with 1,841 guided and 9,635 reproved. Its aggregate is retained in the history of this report but is not the current `coverage.json`.
 
