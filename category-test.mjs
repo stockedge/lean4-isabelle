@@ -11,6 +11,14 @@ const sourceLine = (text, name) => {
   assert.notEqual(index, -1, `missing fixture theorem ${name}`)
   return index + 1
 }
+const renameGeneratedTheory = (path, name) => {
+  const generated = readFileSync(path, 'utf8')
+  assert.match(generated, /^theory Replay imports /,
+    `${path} must have the fixed Bridge theory header before renaming`)
+  const renamed = generated.replace(/^theory Replay imports /, `theory ${name} imports `)
+  assert.notEqual(renamed, generated, `${path} header replacement must be anchored and effective`)
+  writeFileSync(path, renamed)
+}
 const manifest = [
   'category_id_left', 'category_pair', 'category_interleaved', 'category_swapped'
 ].map(name => sourceLine(source, name)).join(',')
@@ -57,6 +65,7 @@ const autoParamLog = execFileSync('lean', [
   '--run', 'Bridge.lean', '--survey', 'CategoryAutoParamRegression.lean',
   `${dir}/AutoParam.thy`, `${dir}/autoParam-manifest.txt`
 ], { encoding: 'utf8' })
+renameGeneratedTheory(`${dir}/AutoParam.thy`, 'AutoParam')
 assert.match(autoParamLog, /^l0 category_autoParam_id_left /m,
   'kernel-transparent autoParam law fields must retain the exact identity equation')
 assert.doesNotMatch(autoParamLog, /unsupported CategoryTheory\.Category source shape/)
@@ -70,6 +79,7 @@ const inheritedLog = execFileSync('lean', [
   '--run', 'Bridge.lean', '--survey', 'CategoryInheritedRegression.lean',
   `${dir}/Inherited.thy`, `${dir}/inherited-manifest.txt`
 ], { encoding: 'utf8' })
+renameGeneratedTheory(`${dir}/Inherited.thy`, 'Inherited')
 assert.match(inheritedLog, /^l0 category_inherited_id_left /m,
   'inherited Quiver and CategoryStruct projections must map to the guarded category model')
 assert.doesNotMatch(inheritedLog, /unsupported CategoryTheory\.Category source shape/)

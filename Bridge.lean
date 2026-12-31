@@ -1023,14 +1023,14 @@ private def categoryToQuiverApp? (e object structDictionary : Expr) : Option Exp
 
 private def categoryQuiverHomFromStruct? (e object structDictionary x y : Expr) : Bool := Id.run do
   let e := e.consumeMData
-  if !e.isAppOfArity `CategoryTheory.Quiver.Hom 4 then return false
+  if !e.isAppOfArity `Quiver.Hom 4 then return false
   let args := e.getAppArgs
   let some _ := categoryToQuiverApp? args[1]! object structDictionary | return false
   return categorySame args[0]! object && categorySame args[2]! x && categorySame args[3]! y
 
 private def categoryStructDictionaryFromHom? (e object dictionary x y : Expr) : Option Expr := do
   let e := e.consumeMData
-  guard (e.isAppOfArity `CategoryTheory.Quiver.Hom 4)
+  guard (e.isAppOfArity `Quiver.Hom 4)
   let args := e.getAppArgs
   guard (categorySame args[0]! object && categorySame args[2]! x && categorySame args[3]! y)
   guard (args[1]!.isAppOfArity `CategoryTheory.CategoryStruct.toQuiver 2)
@@ -1245,8 +1245,8 @@ private def categoryProjectionTypeShape (env : Environment) : CoreM Bool := do
     categorySame rightInnerArgs[5]! g && categorySame rightInnerArgs[6]! h
 
 private def categoryInheritedShape? (env : Environment) : CoreM Bool := do
-  let quiverName := `CategoryTheory.Quiver
-  let quiverCtor := `CategoryTheory.Quiver.mk
+  let quiverName := `Quiver
+  let quiverCtor := `Quiver.mk
   let structName := `CategoryTheory.CategoryStruct
   let structCtor := `CategoryTheory.CategoryStruct.mk
   let categoryName := `CategoryTheory.Category
@@ -1254,7 +1254,7 @@ private def categoryInheritedShape? (env : Environment) : CoreM Bool := do
   if !(categoryClassCtorMatches env quiverName quiverCtor 1 &&
       categoryClassCtorMatches env structName structCtor 3 &&
       categoryClassCtorMatches env categoryName categoryCtor 3) then return false
-  if !(categoryProjectionMetadataMatches env `CategoryTheory.Quiver.Hom quiverCtor 0 &&
+  if !(categoryProjectionMetadataMatches env `Quiver.Hom quiverCtor 0 &&
       categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.toQuiver structCtor 0 &&
       categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.id structCtor 1 &&
       categoryProjectionMetadataMatches env `CategoryTheory.CategoryStruct.comp structCtor 2 &&
@@ -1263,7 +1263,7 @@ private def categoryInheritedShape? (env : Environment) : CoreM Bool := do
       categoryProjectionMetadataMatches env `CategoryTheory.Category.comp_id categoryCtor 2) then return false
 
   let some (object, quiverDict, quiverHom) :=
-      categoryProjectionTailFor? env quiverName `CategoryTheory.Quiver.Hom | return false
+      categoryProjectionTailFor? env quiverName `Quiver.Hom | return false
   if !(categoryFamilyType quiverHom object) then return false
   let some (structObject, _, structParent) :=
       categoryProjectionTailFor? env structName `CategoryTheory.CategoryStruct.toQuiver | return false
@@ -1360,7 +1360,7 @@ private def categoryHomParts? (e : Expr) : Option (Nat × Expr × Expr) := do
   if let some (i,args) := categoryProjection? e `CategoryTheory.Category.Hom 4 then
     return (i,args[2]!,args[3]!)
   let e := e.consumeMData
-  guard (e.isAppOfArity `CategoryTheory.Quiver.Hom 4)
+  guard (e.isAppOfArity `Quiver.Hom 4)
   let args := e.getAppArgs
   guard (args[1]!.isAppOfArity `CategoryTheory.CategoryStruct.toQuiver 2)
   let quiverArgs := args[1]!.getAppArgs

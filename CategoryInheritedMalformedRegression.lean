@@ -2,11 +2,11 @@ module
 @[expose] public section
 universe u v
 
-namespace CategoryTheory
-
 class Quiver (obj : Type u) where
   Hom : obj → obj → Sort v
 infixr:10 " ⟶ " => Quiver.Hom
+
+namespace CategoryTheory
 
 class CategoryStruct (obj : Type u) : Type (max u (v + 1)) extends Quiver.{v + 1} obj where
   id : ∀ X : obj, Hom X X
@@ -21,6 +21,6 @@ class Category (obj : Type u) : Type (max u (v + 1)) extends CategoryStruct.{v} 
 end CategoryTheory
 
 theorem malformed_inherited_category {C : Type u} [CategoryTheory.Category C]
-    {X Y : C} (f : CategoryTheory.Quiver.Hom X Y) :
+    {X Y : C} (f : Quiver.Hom X Y) :
     CategoryTheory.CategoryStruct.comp (CategoryTheory.CategoryStruct.id X) f = f :=
   CategoryTheory.Category.id_comp f
