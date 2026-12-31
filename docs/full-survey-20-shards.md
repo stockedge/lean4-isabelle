@@ -2,11 +2,11 @@
 
 ## Latest complete artifact set
 
-The latest downloaded 20-shard artifact set is [run 52898217231](https://github.com/stockedge/lean4-isabelle/actions/runs/52898217231), from translator commit `3f0635fc99acb203b0a592a7210b5502b310520f` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. This is evidence for that tested commit and does not include focused-run results. Its strict report and comparison with [run 52871565445](https://github.com/stockedge/lean4-isabelle/actions/runs/52871565445) both passed with `reportVerified` true and no issues. By theorem name, the newer run gained 107 verified declarations and lost three. The report checked 11,611 of 23,039 candidates, with 1,918 guided and 9,693 reproved. Partial-file status remains metadata about the file result; it does not mean every declaration in that file was verified. The Actions run ended in failure because full translation coverage remains incomplete.
+The latest downloaded 20-shard artifact set is [run 52944836491](https://github.com/stockedge/lean4-isabelle/actions/runs/52944836491), from translator commit `4163d1a813af3560ed954ee14d59bf542d9cb0ad` and pinned Lean source commit `6be762c4573d467cf3159beda61a8e74cc269a36`. This is evidence for that tested commit and does not include focused-run results. Its strict report passed with `--require-oracles`. The comparison with [run 52898217231](https://github.com/stockedge/lean4-isabelle/actions/runs/52898217231), matched by theorem name, passed with `reportVerified` true and no issues: the newer run added 14 verified declarations and lost none. In `tests/elab/try_eval_suggest.lean`, `SurveyExample5` changed from reproved to guided. The report checked 11,625 of 23,039 candidates, with 1,919 guided and 9,706 reproved. Partial-file status remains metadata about the file result; it does not mean every declaration in that file was verified. The Actions run ended in failure because full translation coverage remains incomplete.
 
-The report generated from run 52898217231 is `coverage.json` (SHA-256 `155caef09e2b35f05b8c15bb7888b573e4387cfe4da14dc9e1d698b886f83ae5`). Focused-run results are not included in this full-run total.
+The report generated from run 52944836491 is `coverage.json` (SHA-256 `4e1f8398a9940da641889278e95ac6b94c7197a0cd52cd70e37b0bdc9a6dd267`). Focused-run results are not included in this full-run total.
 
-The previous complete run, 52871565445, credited 11,507 of 23,039 candidates, with 1,846 proof-guided and 9,661 independently reproved. The sum is `1,846 + 9,661 = 11,507`. Its separate focused results from runs 52881942898 and 52894483641 were not included in that full-run total.
+The previous complete run, 52898217231, credited 11,611 of 23,039 candidates, with 1,918 proof-guided and 9,693 independently reproved. The sum is `1,918 + 9,693 = 11,611`. Its separate focused results from runs 52881942898 and 52894483641 were not included in that full-run total. The earlier complete run, 52871565445, credited 11,507 candidates (1,846 guided and 9,661 reproved).
 
 The earlier independent focused run, [52828219048](https://github.com/stockedge/lean4-isabelle/actions/runs/52828219048), checked 274 of 2,056 declarations across 177 files and no whole files. It used translator commit `e943a639004f248de64119c82d61320ed13dd50d` and is not included in either full-run total.
 
@@ -21,16 +21,16 @@ node frontend-evidence-aggregate.mjs frontend-evidence-manifest.json build/front
 
 This run still failed the workflow's full-coverage gate. The report validates the downloaded evidence and oracle guards; it does not turn incomplete coverage into a passing survey. As with the earlier run below, survey inventory is heuristic and the HOL check proves the translated proposition, not general semantic preservation from Lean.
 
-Reproduce the latest report and comparison from separate artifact directories.
+Reproduce the latest strict report and theorem-name comparison from separate artifact directories.
 
 ```sh
+gh run download 52944836491 -D survey27
 gh run download 52898217231 -D survey25
-gh run download 52871565445 -D survey24
-node report.mjs survey25 --require-oracles
-node compare-surveys.mjs survey24 survey25 --shards=20
+node report.mjs survey27 --require-oracles
+node compare-surveys.mjs survey25 survey27 --shards=20
 ```
 
-The report generated from run 52898217231 is checked in as `coverage.json`. The strict report and comparison both passed with `reportVerified` true and no issues.
+The report generated from run 52944836491 is checked in as `coverage.json`. The strict report and theorem-name comparison both passed with `reportVerified` true and no issues.
 
 ## Previous complete artifact set
 
