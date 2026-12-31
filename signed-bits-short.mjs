@@ -6,7 +6,8 @@ if (!match) throw new Error('signed-bit normalizer block was not found')
 const helpers = match[1]
 if (/\bomega\b/.test(helpers)) throw new Error('signed-bit helpers must use pinned HOL methods')
 for (const route of [
-  'bridge_signed_abs_pow', 'bridge_signed_abs_nat_mod', 'bridge_bit_at', 'bridge_pow_bit_top',
+  'bridge_signed_abs_pow', 'bridge_signed_abs_nat_mod', 'bridge_signed_nat_abs_mod', 'bridge_signed_abs_half_pow',
+  'bridge_bit_at', 'bridge_pow_bit_top',
   'bridge_msb_bit', 'bridge_bit_last_iff', 'bridge_bit_reverse_index'
   , 'bridge_bit_and_at', 'bridge_bit_or_at'
 ]) {
