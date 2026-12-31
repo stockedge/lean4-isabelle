@@ -7144,6 +7144,12 @@ private partial def strictDataExpr? (env : Environment) (context : Array StrictP
       return .error "unsupported data constant"
   | .lit _ => pure (.ok ())
   | .app fn arg => do
+      let arguments := expression.getAppArgs
+      if expression.isAppOfArity ``OfNat.ofNat 3 && arguments[1]!.rawNatLit?.isSome then
+        let numeral := arguments[1]!
+        let canonical := mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) (mkConst ``Nat) numeral
+          (mkApp (mkConst ``instOfNatNat) numeral)
+        if expression.consumeMData == canonical then return .ok ()
       match ← strictDataExpr? env context fn with
       | .error error => return .error error
       | .ok () => pure ()
@@ -7161,6 +7167,27 @@ private partial def strictDataExpr? (env : Environment) (context : Array StrictP
       return .ok ()
   | .mdata _ body => strictDataExpr? env context body
   | _ => pure (.error "unsupported data expression form")
+
+private partial def strictLeadingLetReduction? (env : Environment)
+    (context : Array StrictProofBinder) (expression : Expr) : MetaM (Except String (Option Expr)) := do
+  match expression with
+  | .mdata _ body => strictLeadingLetReduction? env context body
+  | .letE _ domain value body _ => do
+      let domainSort ← Meta.inferType domain
+      if ← Meta.isDefEq domainSort (mkSort .zero) then
+        return .error "proof-valued let conversion is unsupported"
+      let valueType ← Meta.inferType value
+      unless ← Meta.isDefEq valueType domain do
+        return .error "let value does not have its exact declared type"
+      match ← strictDataExpr? env context value with
+      | .error error => return .error s!"unsupported let value: {error}"
+      | .ok () => pure ()
+      let reduced := body.instantiate1 value
+      match ← strictLeadingLetReduction? env context reduced with
+      | .error error => return .error error
+      | .ok (some nested) => return .ok (some nested)
+      | .ok none => return .ok (some reduced)
+  | _ => return .ok none
 
 private def strictTermEmit (env : Environment) (expression : Expr) (context : Array StrictProofBinder) : MetaM (Except String String) := do
   match ← strictDataExpr? env context expression with
@@ -7250,6 +7277,22 @@ private def strictGoalProof (goal proof : String) : String :=
 private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
     (goal proof : Expr) (context : Array StrictProofBinder) : MetaM (Except String String) := do
   let actualType ← Meta.inferType proof
+  if actualType.consumeMData != goal.consumeMData then
+    match ← strictLeadingLetReduction? env context goal with
+    | .error error => return .error error
+    | .ok (some reduced) =>
+        if reduced.consumeMData == actualType.consumeMData then
+          let child ← strictProofTermBody env ds reduced proof context
+          match child with
+          | .error error => return .error error
+          | .ok body =>
+              let goalText ← match strictProofEmit goal context with
+                | .ok text => pure text
+                | .error _ => return .error "unsupported goal containing let conversion"
+              return .ok ("proof -\n  show \"" ++ goalText ++ "\"\n    unfolding Let_def\n" ++
+                strictIndent body 4 ++ "\nqed")
+        return .error "leading let conversion does not match the exact proof type"
+    | .ok none => pure ()
   unless ← Meta.isDefEq actualType goal do
     return .error "proof subterm type does not match its exact goal"
   match goal, proof with
@@ -7686,6 +7729,11 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
   let malformedUniverseRejected ← match ← strictDataExpr? env #[] malformedUniverse with
     | .error _ => pure true
     | .ok _ => pure false
+  let malformedNatNumeral := mkApp3 (mkConst ``OfNat.ofNat [Level.succ .zero]) (mkConst ``Nat)
+    (mkRawNatLit 1) (mkApp (mkConst ``instOfNatNat) (mkRawNatLit 1))
+  let malformedNatNumeralRejected ← match ← strictDataExpr? env #[] malformedNatNumeral with
+    | .error _ => pure true
+    | .ok _ => pure false
   let malformedNestedReflRejected ← try
       let invalidType := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat)
         malformedDataApp malformedDataApp
@@ -7707,7 +7755,8 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     | .ok _ => false
   pure (isRejected topMismatch && isRejected malformedAnd && isRejected malformedPremise &&
     isRejected malformedRefl && malformedDataAppRejected && malformedUniverseRejected &&
-    malformedNestedReflRejected && reducibleReflRejected && partialEqSymmDiagnosticSafe)
+    malformedNatNumeralRejected && malformedNestedReflRejected && reducibleReflRejected &&
+    partialEqSymmDiagnosticSafe)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])

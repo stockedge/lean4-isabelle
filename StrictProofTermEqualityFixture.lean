@@ -17,7 +17,7 @@ theorem strict_quoted_compound_binders (xs : List Nat) (f : Nat → Bool) : xs =
 
 theorem strict_reject_defeq_premise (n : Nat) (h : n + 0 = n) : n = n := h
 
-theorem strict_reject_true_let : (let x : Nat := 1; True) := True.intro
+theorem strict_let_true_intro : (let x : Nat := 1; True) := True.intro
 
 theorem strict_reject_beta_application (P : Prop) (h : P) : P := (fun x => x) h
 
