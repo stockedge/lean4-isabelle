@@ -3413,6 +3413,8 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
         if fn == ``BitVec.cpop then return s!"(length (filter (\\<lambda>idx. {bit}) {indices}))"
         return s!"(length (takeWhile (\\<lambda>idx. \\<not> {bit}) (rev {indices})))"
     if let [w,a,b] := as then
+      if fn == ``BitVec.pow then
+        return s!"(({← emit a ctx} ^ {← emit b ctx}) mod (2 ^ {← emit w ctx}))"
       if [``BitVec.udiv,``BitVec.umod,``BitVec.smtUDiv,``BitVec.sdiv,``BitVec.smtSDiv,``BitVec.srem,
           ``BitVec.smod,``BitVec.ult,``BitVec.ule,``BitVec.slt,``BitVec.sle,``BitVec.rotateLeft,
           ``BitVec.rotateRight,``BitVec.shiftLeft,``BitVec.ushiftRight,``BitVec.sshiftRight,
@@ -3474,6 +3476,14 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
       if fn == ``Nat.testBit then return bitAt (← emit w ctx) (← emit x ctx)
       if fn == ``BitVec.ofNat then return s!"({← emit x ctx} mod (2 ^ {← emit w ctx}))"
     if let [t,u,v,inst,a,b] := as then
+      if t.isConstOf ``Int && u.isConstOf ``Nat && v.isConstOf ``Int then
+        for (k,base,op) in [(``HShiftLeft.hShiftLeft,``Int.instHShiftLeftNat,"left"),
+            (``HShiftRight.hShiftRight,``Int.instHShiftRightNat,"right")] do
+          if fn == k && inst.isConstOf base then
+            let x ← emit a ctx
+            let y ← emit b ctx
+            if op == "left" then return s!"({x} * (2 ^ {y}::int))"
+            return s!"({x} div (2 ^ {y}::int))"
       let bv := t.isAppOfArity ``BitVec 1
       if t == v && (bv || t.isConstOf ``Nat) then
         if t == u then
@@ -3554,6 +3564,11 @@ partial def emit (e : Expr) (ctx : List (Option String) := []) : Except String S
           return s!"(({m} - {← emit x ctx}) mod {m})"
       if fn == ``Neg.neg && t.isConstOf ``Int && inst.isConstOf ``Int.instNegInt then
         return s!"(- {← emit x ctx})"
+      if fn == ``Complement.complement && t.isConstOf ``Int && inst.isConstOf ``Int.instComplement then
+        return s!"(- {← emit x ctx} - 1)"
+      if (fn == ``Nat.cast || fn == ``NatCast.natCast) && t.isAppOfArity ``BitVec 1 &&
+          inst.isAppOfArity ``BitVec.instNatCast 1 then
+        return s!"({← emit x ctx} mod (2 ^ {← emit t.appArg! ctx}))"
       if (fn == ``Nat.cast || fn == ``NatCast.natCast) && t.isConstOf ``Int && inst.isConstOf ``instNatCastInt then
         return s!"(int {← emit x ctx})"
       if (fn == ``Nat.cast || fn == ``NatCast.natCast) && t.isConstOf ``Rat && inst.isConstOf ``Rat.instNatCast then

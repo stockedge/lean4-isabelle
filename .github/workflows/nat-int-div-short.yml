@@ -1,4 +1,4 @@
-name: Nat to Int division regression
+name: Nat to Int and bit-vector operation regressions
 on:
   push:
     branches: [codex/nat-int-div-only]
@@ -29,8 +29,12 @@ jobs:
           echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
       - name: Render and verify division goals
         run: node nat-int-div-short.mjs
+      - name: Render and verify shifts, complement, power, and casts
+        run: node shift-complement-short.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: nat-int-div-short-evidence
-          path: build/nat-int-div-short/
+          path: |
+            build/nat-int-div-short/
+            build/shift-complement-short/
