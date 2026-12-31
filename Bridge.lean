@@ -8128,7 +8128,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       String.intercalate " " names ++ "}) then () else error \"oracle dependency: " ++
       lemmaName ++ "\"\\<close>\n"
     count := count + 1
-  if count == 0 then throwError "no named theorems"
+  if count == 0 && !strictProofTerms then throwError "no named theorems"
   if out.contains "bridge_bounds)" then
     out := out.replace "lemma l0:" (mixedDivision ++ "lemma l0:")
   if out.contains "rule bridge_cases_" then
