@@ -77,6 +77,8 @@ const linearCooperBlock = linearCooperTheory.match(/^lemma l0:[\s\S]*?(?=^ML |^e
 assert.ok(linearCooperBlock, 'missing generated linear Cooper regression')
 assert.doesNotMatch(linearCooperBlock, /intro allI impI; presburger; fail/,
   'linear goals without divisibility must retain the baseline proof route')
+assert.doesNotMatch(linearCooperBlock, /bridge_int_gcd_linear_contradiction/,
+  'divisible coefficient equations must not route through the gcd contradiction helper')
 assert.match(linearCooperBlock, /auto simp: ac_simps algebra_simps power2_eq_square/,
   'linear goals without divisibility must keep the baseline simplifier/arithmetic route')
 assert.ok(linearCooperTheory.includes('ML \\<open>if null (Thm_Deps.all_oracles @{thms l0})'),

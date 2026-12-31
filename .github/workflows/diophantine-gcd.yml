@@ -1,0 +1,51 @@
+name: Linear Diophantine gcd replay
+on:
+  push:
+    branches: [codex/diophantine-contradictions]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gcd-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Lean and Isabelle
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --retry 3 -fLso lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo 'dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst' | sha256sum -c
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-4.37.1-linux/bin" >> "$GITHUB_PATH"
+          curl --retry 3 -fLso isabelle.tar.gz https://isabelle.in.tum.de/website-Isabelle2025-2/dist/Isabelle2025-2_linux.tar.gz
+          echo 'a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c  isabelle.tar.gz' | sha256sum -c
+          tar -xzf isabelle.tar.gz
+          echo "$PWD/Isabelle2025-2/bin" >> "$GITHUB_PATH"
+      - name: Compile Bridge and render regression
+        run: |
+          mkdir -p build/diophantine-gcd
+          lean -o build/diophantine-gcd/Bridge.olean Bridge.lean
+          printf '5,9' > build/diophantine-gcd/manifest.txt
+          lean --run Bridge.lean --survey DiophantineGcdRegression.lean build/diophantine-gcd/Replay.thy build/diophantine-gcd/manifest.txt > build/diophantine-gcd/bridge.log
+          test "$(grep -c '^l[0-9]' build/diophantine-gcd/bridge.log)" -eq 2
+          contradiction_name="$(awk '$1 == "SOURCE" && $2 == "5" { print $3; count++ } END { if (count != 1) exit 1 }' build/diophantine-gcd/bridge.log)"
+          contradiction_id="$(awk -v name="$contradiction_name" '$1 ~ /^l[0-9]+$/ && $2 == name { id = $1; sub(/^l/, "", id); print id; count++ } END { if (count != 1) exit 1 }' build/diophantine-gcd/bridge.log)"
+          grep -A1 "^lemma l${contradiction_id}:" build/diophantine-gcd/Replay.thy | grep -F 'bridge_int_gcd_linear_contradiction'
+          control_name="$(awk '$1 == "SOURCE" && $2 == "9" { print $3; count++ } END { if (count != 1) exit 1 }' build/diophantine-gcd/bridge.log)"
+          control_id="$(awk -v name="$control_name" '$1 ~ /^l[0-9]+$/ && $2 == name { id = $1; sub(/^l/, "", id); print id; count++ } END { if (count != 1) exit 1 }' build/diophantine-gcd/bridge.log)"
+          if grep -A1 "^lemma l${control_id}:" build/diophantine-gcd/Replay.thy | grep -F 'bridge_int_gcd_linear_contradiction'; then
+            echo 'satisfiable control was routed through contradiction helper' >&2
+            exit 1
+          fi
+          printf 'session DiophantineGcd = HOL +\n  theories\n    Replay\n' > build/diophantine-gcd/ROOT
+          isabelle build -o threads=1 -o quick_and_dirty=false -D build/diophantine-gcd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diophantine-gcd-${{ github.run_id }}
+          path: build/diophantine-gcd/**
+          if-no-files-found: warn
+          retention-days: 30
