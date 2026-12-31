@@ -60,6 +60,30 @@ The durable report is
 [`proof-term-coverage-53026962621.json`](../reports/proof-term-coverage-53026962621.json),
 SHA-256 `c105732fb99da8b4ff0bc370ff83d0ac9a004b55ca4ca101f824589e5d0d2561`.
 
+### Full-scope measurement 4
+
+Run [53034928225](https://github.com/stockedge/lean4-isabelle/actions/runs/53034928225),
+at translator commit `06afcc774b5f0471ee09458187e70e775aff5927`, selected all
+23,039 candidates. It accepted 244 strict proof terms, and Isabelle replayed
+all 244. The report records 19,727 strict rejections, of which 2,075 have
+independently validated non-proof evidence; 17,652 remain unclassified. Another
+3,068 candidates have no strict marker. The conservative accounting is 244
+replayed proofs, 2,075 classified rejections, and 20,720 unresolved candidates.
+This is a full-scope measurement with incomplete coverage, not a full-coverage
+result.
+
+The standalone term-certificate runner is a separate finite check. Clean run
+[53034915121](https://github.com/stockedge/lean4-isabelle/actions/runs/53034915121)
+checked two source declarations: `source_identity` selects the first proof
+assumption, while `source_second` selects the second of two same-typed
+assumptions. It also checks a swapped assumption-slot rejection and oracle
+dependencies in Isabelle. These two fixtures do not add proof credit to the
+23,039-candidate survey.
+
+The durable full4 report is
+[`proof-term-coverage-53034928225.json`](../reports/proof-term-coverage-53034928225.json),
+SHA-256 `c1488de2473492c13b33f388c9a81fd2fbe6efa5a9c4d8ac393e099a08a83b0`.
+
 ### Earlier full-scope measurement
 
 The official all-scope strict survey is separate from the ordinary statement
