@@ -6533,8 +6533,8 @@ def hasBitVecToIntModAddition (e : Expr) (prop : String) : Bool :=
     prop.contains " mod " && prop.contains " + " && prop.contains ") = (" && prop.contains "int "
 
 def hasBitVecToIntOfNatMod (e : Expr) : Bool :=
-  containsBitVecType e && e.getUsedConstants.contains ``BitVec.toInt &&
-    e.getUsedConstants.contains ``BitVec.ofNat
+  let constants := e.getUsedConstants
+  constants.contains ``BitVec.toInt && constants.contains ``BitVec.ofNat
 
 partial def hasNonNumeralNatDiv (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
