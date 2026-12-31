@@ -5018,6 +5018,29 @@ next
   case (Suc k)
   show ?thesis using Suc by (simp add: zdiv_int)
 qed
+lemma bridge_int_nat_mod_add:
+  fixes a b m :: nat
+  shows "int ((a + b) mod m) = (int a + int b) mod int m"
+  by (simp add: zmod_int)
+lemma bridge_int_nat_mod_mul:
+  fixes a b m :: nat
+  shows "int ((a * b) mod m) = (int a * int b) mod int m"
+  by (simp add: zmod_int)
+lemma bridge_int_nat_mod_neg:
+  fixes a m :: nat
+  assumes "a \<le> m"
+  shows "int ((m - a) mod m) = (- int a) mod int m"
+  using assms by (simp add: zmod_int of_nat_diff algebra_simps)
+lemma bridge_int_nat_mod_wrapped_sub:
+  fixes a b m :: nat
+  assumes "b < m"
+  shows "int ((a + m - b) mod m) = (int a - int b) mod int m"
+proof -
+  have b_le: "b \<le> a + m" using assms by arith
+  have cast: "int (a + m - b) = (int a - int b) + int m"
+    using b_le by (simp add: of_nat_diff algebra_simps)
+  show ?thesis by (simp add: zmod_int cast)
+qed
 "#
 
 def focusedArith? (prop : String) : Option String := do
@@ -6318,47 +6341,73 @@ partial def containsNatAdd (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return containsNatAdd b
   | _ => return false
 
-partial def containsNatDivForInt (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if e.isAppOfArity ``HDiv.hDiv 6 then
-    let args := e.getAppArgs
-    if args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat &&
-        args[2]!.isConstOf ``Nat && args[3]!.isAppOfArity ``instHDiv 2 &&
-        args[3]!.appArg!.isConstOf ``Nat.instDiv then
-      return true
-  match e with
-  | .app f a => return containsNatDivForInt f || containsNatDivForInt a
-  | .forallE _ t b _ | .lam _ t b _ => return containsNatDivForInt t || containsNatDivForInt b
-  | .letE _ t v b _ => return containsNatDivForInt t || containsNatDivForInt v || containsNatDivForInt b
-  | .mdata _ b | .proj _ _ b => return containsNatDivForInt b
-  | _ => return false
+def containsNatDivForInt (e : Expr) : Bool := Id.run do
+  let constants := e.getUsedConstants
+  if !constants.contains ``HDiv.hDiv || !constants.contains ``Nat.instDiv then return false
+  return (e.find? fun node => Id.run do
+    let node := node.consumeMData
+    if !node.isAppOfArity ``HDiv.hDiv 6 then return false
+    let args := node.getAppArgs
+    return args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat &&
+      args[2]!.isConstOf ``Nat && args[3]!.isAppOfArity ``instHDiv 2 &&
+      args[3]!.appArg!.isConstOf ``Nat.instDiv).isSome
 
-partial def hasIntNatDivCast (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if e.isAppOfArity ``Int.ofNat 1 && containsNatDivForInt e.appArg! then return true
-  if e.isAppOfArity ``Nat.cast 3 || e.isAppOfArity ``NatCast.natCast 3 then
-    let args := e.getAppArgs
-    if args[0]!.isConstOf ``Int && args[1]!.isConstOf ``instNatCastInt &&
-        containsNatDivForInt args[2]! then return true
-  match e with
-  | .app f a => return hasIntNatDivCast f || hasIntNatDivCast a
-  | .forallE _ t b _ | .lam _ t b _ => return hasIntNatDivCast t || hasIntNatDivCast b
-  | .letE _ t v b _ => return hasIntNatDivCast t || hasIntNatDivCast v || hasIntNatDivCast b
-  | .mdata _ b | .proj _ _ b => return hasIntNatDivCast b
-  | _ => return false
+def containsNatModForInt (e : Expr) : Bool := Id.run do
+  let constants := e.getUsedConstants
+  if !constants.contains ``HMod.hMod || !constants.contains ``Nat.instMod then return false
+  return (e.find? fun node => Id.run do
+    let node := node.consumeMData
+    if !node.isAppOfArity ``HMod.hMod 6 then return false
+    let args := node.getAppArgs
+    return args[0]!.isConstOf ``Nat && args[1]!.isConstOf ``Nat &&
+      args[2]!.isConstOf ``Nat && args[3]!.isAppOfArity ``instHMod 2 &&
+      args[3]!.appArg!.isConstOf ``Nat.instMod).isSome
 
-partial def hasNatDivCastToIntEquality (e : Expr) : Bool := Id.run do
-  let e := e.consumeMData
-  if e.isAppOfArity ``Eq 3 then
-    let args := e.getAppArgs
-    if args[0]!.isConstOf ``Int &&
-        (hasIntNatDivCast args[1]! || hasIntNatDivCast args[2]!) then return true
-  match e with
-  | .app f a => return hasNatDivCastToIntEquality f || hasNatDivCastToIntEquality a
-  | .forallE _ t b _ | .lam _ t b _ => return hasNatDivCastToIntEquality t || hasNatDivCastToIntEquality b
-  | .letE _ t v b _ => return hasNatDivCastToIntEquality t || hasNatDivCastToIntEquality v || hasNatDivCastToIntEquality b
-  | .mdata _ b | .proj _ _ b => return hasNatDivCastToIntEquality b
-  | _ => return false
+def hasIntNatDivCast (e : Expr) : Bool := Id.run do
+  let constants := e.getUsedConstants
+  if !constants.contains ``Int.ofNat && !constants.contains ``Nat.cast &&
+      !constants.contains ``NatCast.natCast then return false
+  return (e.find? fun node => Id.run do
+    let node := node.consumeMData
+    if node.isAppOfArity ``Int.ofNat 1 then return containsNatDivForInt node.appArg!
+    if node.isAppOfArity ``Nat.cast 3 || node.isAppOfArity ``NatCast.natCast 3 then
+      let args := node.getAppArgs
+      return args[0]!.isConstOf ``Int && args[1]!.isConstOf ``instNatCastInt &&
+        containsNatDivForInt args[2]!
+    return false).isSome
+
+def hasIntNatModCast (e : Expr) : Bool := Id.run do
+  let constants := e.getUsedConstants
+  if !constants.contains ``Int.ofNat && !constants.contains ``Nat.cast &&
+      !constants.contains ``NatCast.natCast then return false
+  return (e.find? fun node => Id.run do
+    let node := node.consumeMData
+    if node.isAppOfArity ``Int.ofNat 1 then return containsNatModForInt node.appArg!
+    if node.isAppOfArity ``Nat.cast 3 || node.isAppOfArity ``NatCast.natCast 3 then
+      let args := node.getAppArgs
+      return args[0]!.isConstOf ``Int && args[1]!.isConstOf ``instNatCastInt &&
+        containsNatModForInt args[2]!
+    return false).isSome
+
+def hasNatDivCastToIntEquality (e : Expr) : Bool := Id.run do
+  let constants := e.getUsedConstants
+  if !constants.contains ``Eq || !constants.contains ``Int then return false
+  return (e.find? fun node => Id.run do
+    let node := node.consumeMData
+    if !node.isAppOfArity ``Eq 3 then return false
+    let args := node.getAppArgs
+    return args[0]!.isConstOf ``Int &&
+      (hasIntNatDivCast args[1]! || hasIntNatDivCast args[2]!)).isSome
+
+def hasNatModCastToIntEquality (e : Expr) : Bool := Id.run do
+  let constants := e.getUsedConstants
+  if !constants.contains ``Eq || !constants.contains ``Int then return false
+  return (e.find? fun node => Id.run do
+    let node := node.consumeMData
+    if !node.isAppOfArity ``Eq 3 then return false
+    let args := node.getAppArgs
+    return args[0]!.isConstOf ``Int &&
+      (hasIntNatModCast args[1]! || hasIntNatModCast args[2]!)).isSome
 
 partial def hasNatModAddEquivalence (e : Expr) : Bool := Id.run do
   let e := e.consumeMData
@@ -7087,6 +7136,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             "  by (((rule allI | rule impI)+)?; simp add: bridge_nat_mod_add_cancel bridge_nat_mod_add_cancel_right bridge_nat_mod_add_cancel_mixed bridge_nat_mod_add_zero; auto)"
           else if hasNatDivCastToIntEquality info.type then
             "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
+          else if hasNatModCastToIntEquality info.type then
+            "  by (((rule allI | rule impI)+; (simp only: bridge_int_nat_mod_add bridge_int_nat_mod_mul bridge_int_nat_mod_neg bridge_int_nat_mod_wrapped_sub bridge_int_nat_div_sgn; simp; fail)) | (" ++ standard ++ "))"
           else if prop.contains "(min " && prop.contains "(max " && prop.contains " mod " &&
               prop.contains "::nat" && !prop.contains "Some " && !prop.contains "None" &&
               !hasUnsupportedPresburgerOp info.type then
@@ -7374,7 +7425,7 @@ fun bridge_mon_div :: "bridge_power list \<Rightarrow> bridge_power list \<Right
     out := out.replace "lemma l0:" (signedBitNormalizers ++ "lemma l0:")
   if out.contains "bridge_nat_mod_add_cancel" then
     out := out.replace "lemma l0:" (natModAddLaws ++ "lemma l0:")
-  if out.contains "bridge_int_nat_div" then
+  if out.contains "bridge_int_nat_div" || out.contains "bridge_int_nat_mod_add" then
     out := out.replace "lemma l0:" (natIntModLaws ++ "lemma l0:")
   if out.contains "bridge_poly" then
     -- Normalize both sides with HOL equality conversions. Unlike a
