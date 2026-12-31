@@ -84,6 +84,37 @@ The durable full4 report is
 [`proof-term-coverage-53034928225.json`](../reports/proof-term-coverage-53034928225.json),
 SHA-256 `c1488de2473492c13b33f388c9a81fd2fbe6efa5a9c4d8ac393e099a08a83b0`.
 
+### Full-scope measurements 5 and 6
+
+Run [53040852814](https://github.com/stockedge/lean4-isabelle/actions/runs/53040852814),
+at translator commit `c83bab5f3f566c15e4d4000ab834d4c7953acd9c`, selected all
+23,039 candidates across 2,530 files. It accepted 296 strict proof terms, and
+all 296 passed Isabelle replay. The report records 15,640 rejection records,
+1,832 independently validated non-proof rejections, and 7,103 candidates with
+no strict marker. Its marker-mismatch diagnostics remain incomplete; the
+archived report preserves the run's original accounting.
+
+Run [53044049173](https://github.com/stockedge/lean4-isabelle/actions/runs/53044049173),
+at translator commit `f96667f12a9e384bfdcd0baa96ff87f2f1622d51`, also selected
+all 23,039 candidates. It accepted and replayed 309 strict proof terms, with
+2,075 independently validated non-proof rejections. Another 3,068 candidates
+had no strict marker, and 17,587 rejection records remained unclassified. The
+conservative full-inventory accounting is 309 replayed proofs, 2,075
+classified non-proofs, and 20,655 unresolved candidates. The module-mode
+self-check completed without the 342 failures recorded by the earlier
+candidate. These remain incomplete measurements, not full-coverage results.
+
+The clean standalone certificate fixture remains separate and is not added to
+either full-scope count. Certificate support is a subset of strict accepted
+proofs when measured in a full survey.
+
+The durable full5 report is
+[`proof-term-coverage-53040852814.json`](../reports/proof-term-coverage-53040852814.json),
+SHA-256 `893da44eb10538f233902bfc3e5048ee195b5994e210ab8234d0a51c79c10341`.
+The durable full6 report is
+[`proof-term-coverage-53044049173.json`](../reports/proof-term-coverage-53044049173.json),
+SHA-256 `eb0c0ebfbd87ddc930be63ba78a796a3f65068222c7d275105aaeabaebe55bab`.
+
 ### Earlier full-scope measurement
 
 The official all-scope strict survey is separate from the ordinary statement

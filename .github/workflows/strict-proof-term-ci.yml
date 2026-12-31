@@ -40,6 +40,7 @@ jobs:
           node strict-proof-terms.mjs
           node strict-proof-terms.test.mjs
           node strict-rejected-only.mjs
+          node strict-module-replay.mjs
           node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -56,6 +57,11 @@ jobs:
             build/strict-proof-rejected-only/ROOT
             build/strict-proof-rejected-only/lines.csv
             build/strict-proof-rejected-only/bridge.log
+            build/strict-module-replay/Replay.thy
+            build/strict-module-replay/ROOT
+            build/strict-module-replay/lines.csv
+            build/strict-module-replay/bridge.log
+            build/strict-module-replay/isabelle.log
   term-certificate:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
