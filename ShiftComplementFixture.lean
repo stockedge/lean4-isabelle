@@ -25,3 +25,15 @@ theorem int_complement (x : Int) : ~~~x = -x - 1 := Int.not_eq_neg_sub_one x
 #guard !((~~~(0 : Int)) == 0)
 #guard ((256 : BitVec 8).toNat) == 0
 #guard !(((256 : BitVec 8).toNat) == 256)
+
+theorem bv_toInt_add {w : Nat} (x y : BitVec w) :
+    (x + y).toInt = (x.toInt + y.toInt).bmod (2 ^ w) := by
+  simp [BitVec.toInt_eq_toNat_bmod, -Int.natCast_pow]
+
+theorem bv_toInt_ofNat {w : Nat} (x : Nat) :
+    (BitVec.ofNat w x).toInt = (x : Int).bmod (2 ^ w) := by
+  simp [BitVec.toInt_eq_toNat_bmod, -Int.natCast_pow]
+
+theorem bv_msb_eq_toInt {w : Nat} (x : BitVec w) :
+    x.msb = decide (x.toInt < 0) := by
+  by_cases h : x.msb <;> simp [h, BitVec.toInt_eq_msb_cond, -Int.natCast_pow] <;> omega

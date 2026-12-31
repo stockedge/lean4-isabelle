@@ -17,7 +17,8 @@ const expected = [
   'bv_natcast', 'bv_mask_subtract', 'bv_pow_unsigned', 'bv_pow_signed', 'bv_shift_right_signed',
   'bv_complement_signed', 'bv_complement_value', 'bv_complement_sum',
   'bv_shift_left_signed', 'bv_shift_left_nested', 'bv_shift_left_one',
-  'int_shift_right_floor', 'int_shift_left', 'int_complement'
+  'int_shift_right_floor', 'int_shift_left', 'int_complement',
+  'bv_toInt_add', 'bv_toInt_ofNat', 'bv_msb_eq_toInt'
 ]
 const blocks = new Map()
 for (const name of expected) {
@@ -40,15 +41,34 @@ for (const name of ['bv_shift_right_signed', 'int_shift_right_floor']) assert.ma
 for (const name of ['bv_shift_left_signed', 'bv_shift_left_nested', 'bv_shift_left_one', 'int_shift_left']) assert.match(blocks.get(name), /\*.*2 \^/)
 assert.match(blocks.get('bv_natcast'), /mod \(2 \^/)
 assert.match(blocks.get('bv_mask_subtract'), /bridge_int_nat_mod_wrapped_sub/)
-writeFileSync(resolve(build, 'ROOT'), 'session ShiftComplementShort = HOL + theories Replay\n')
 const sessionDir = relative(process.cwd(), build).replaceAll(sep, '/')
-const args = ['build', '-c', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-d', sessionDir, 'ShiftComplementShort']
-const checked = process.platform === 'win32'
-  ? spawnSync('cmd.exe', ['/d', '/s', '/c', `isabelle.cmd ${args.join(' ')}`], {encoding: 'utf8', maxBuffer: 4_000_000, timeout: 300_000})
-  : spawnSync('isabelle', args, {encoding: 'utf8', maxBuffer: 4_000_000, timeout: 300_000})
-const isabelleLog = `${checked.stdout ?? ''}\n${checked.stderr ?? ''}`
-writeFileSync(resolve(build, 'isabelle.log'), isabelleLog)
-assert.equal(checked.error, undefined, `Isabelle fixture did not execute: ${checked.error}`)
-assert.equal(checked.status, 0, isabelleLog)
-assert.match(isabelleLog, /Finished ShiftComplementShort/)
+const prelude = theory.slice(0, theory.indexOf('lemma l0:'))
+const sessionLines = []
+for (const [name, block] of blocks) {
+  const id = renderLog.split(/\r?\n/).find(line => new RegExp(`^l\\d+ ${name} `).test(line))?.match(/^(l\d+) /)?.[1]
+  const index = Number(id.slice(1))
+  const caseName = `ShiftComplementCase${index}`
+  const header = prelude.replace(/^theory ShiftComplementShort/m, `theory ${caseName}`)
+  const caseBody = block.replace(/\nend\s*$/, '')
+  writeFileSync(resolve(build, `${caseName}.thy`), `${header}${caseBody}\nend\n`)
+  sessionLines.push(`session ${caseName} = HOL + theories ${caseName}`)
+}
+writeFileSync(resolve(build, 'ROOT'), `${sessionLines.join('\n')}\n`)
+const logs = []
+const failures = []
+for (const line of sessionLines) {
+  const session = line.match(/^session (\S+)/)?.[1]
+  const args = ['build', '-c', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-d', sessionDir, session]
+  const checked = process.platform === 'win32'
+    ? spawnSync('cmd.exe', ['/d', '/s', '/c', `isabelle.cmd ${args.join(' ')}`], {encoding: 'utf8', maxBuffer: 4_000_000, timeout: 120_000})
+    : spawnSync('isabelle', args, {encoding: 'utf8', maxBuffer: 4_000_000, timeout: 120_000})
+  const isabelleLog = `${checked.stdout ?? ''}\n${checked.stderr ?? ''}`
+  writeFileSync(resolve(build, `${session}.log`), isabelleLog)
+  logs.push(`${session}: ${isabelleLog}`)
+  if (checked.error) failures.push(`${session} did not execute: ${checked.error}`)
+  else if (checked.status !== 0) failures.push(`${session} failed with status ${checked.status}`)
+  else if (!new RegExp(`Finished ${session}`).test(isabelleLog)) failures.push(`${session} has no Finished marker`)
+}
+writeFileSync(resolve(build, 'isabelle.log'), logs.join('\n'))
+assert.deepEqual(failures, [], failures.join('\n'))
 process.stdout.write('Verified guarded shift, complement, power, and BitVec cast renderings.\n')
