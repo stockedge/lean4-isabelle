@@ -4578,13 +4578,22 @@ proof (cases w)
   case 0 then show ?thesis by (simp add: bridge_signed_nat_def)
 next
   case (Suc k)
-  have nat_pow: "nat ((2::int)^k) = (2::nat)^k" by simp
   have m: "(2::nat)^(Suc k) = 2 * (2::nat)^k" by (simp add: power_Suc)
-  have h: "(2::nat)^k < (2::nat)^(Suc k)" using m by simp
   have half: "(2::nat)^(Suc k - 1) = (2::nat)^k" by simp
-  have u: "((2::nat)^(Suc k - 1) mod (2::nat)^(Suc k)) = (2::nat)^k"
-    using h half by simp
-  show ?thesis using Suc nat_pow h half u m by (simp add: bridge_signed_nat_def)
+  have hbelow: "(2::nat)^k < 2 * (2::nat)^k" by simp
+  have int_pow: "int ((2::nat)^k) = (2::int)^k" by simp
+  have nat_pow: "nat ((2::int)^k) = (2::nat)^k" by simp
+  have signed_abs:
+    "nat (abs (bridge_signed_nat ((2::nat)^k) (2 * (2::nat)^k))) = nat ((2::int)^k)"
+    using int_pow by (simp add: bridge_signed_nat_def algebra_simps)
+  calc
+    nat (abs (bridge_signed_nat (((2::nat)^(Suc k - 1)) mod (2::nat)^(Suc k)) ((2::nat)^(Suc k)))) mod (2::nat)^(Suc k)
+        = nat ((2::int)^k) mod (2 * (2::nat)^k)
+      using Suc half m signed_abs by (simp only: Suc half m signed_abs)
+    _ = (2::nat)^k
+      using nat_pow hbelow by (simp only: nat_pow; simp only: mod_less)
+    _ = ((2::nat)^(Suc k - 1)) mod (2::nat)^(Suc k)
+      using half m hbelow by (simp only: half m; simp only: mod_less)
 qed
 lemma bridge_signed_nat_inline:
   "(if 2*x < m then int x else int x - int m) = bridge_signed_nat x m" for x m :: nat
