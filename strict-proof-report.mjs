@@ -5,8 +5,9 @@ import {join,resolve} from 'node:path'
 import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
-import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findCheckedReplay} from './strict-proof-evidence.mjs'
+import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches} from './strict-proof-evidence.mjs'
 import {readFixture} from './fixture.mjs'
+import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
 
 const root=resolve(process.argv[2]||'')
 const scope=process.argv[3]
@@ -75,6 +76,11 @@ const inventory=JSON.parse(inventoryBytes.toString('utf8'))
 const candidates=inventory.rows.filter(row=>row.candidates.length)
 const denominator=candidates.reduce((n,row)=>n+row.candidates.length,0)
 assert.equal(denominator,inventory.summary.all.declarations,'pinned inventory denominator')
+const upstreamRoot=resolve('upstream')
+const readSource=file=>readFixture(upstreamRoot,file)
+const negativeInventory=readJson(resolve('reports/negative-inventory-52734356523.json'))
+const proofHoleDependencies=proofHoleDependenciesFromNegativeInventory({inventory,negativeInventory,readSource})
+const classification=buildPinnedNegativeNonproofAudit({inventory,upstreamCommit:pinned,readSource,proofHoleDependencies})
 const selectedFiles=scope==='all'?candidates.map(row=>row.file):metadata[0].focusedFiles
 assert.ok(Array.isArray(selectedFiles)&&selectedFiles.length>0,'missing focused scope')
 assert.equal(new Set(selectedFiles).size,selectedFiles.length,'duplicate focused scope file')
@@ -106,6 +112,7 @@ assert.deepEqual([...rowByFile.keys()].sort(),[...selected].sort(),'missing focu
 
 const checkedSessionByBase=new Map()
 let checked=0
+const checkedProofKeys=new Set()
 for(const artifact of artifacts){
   const base=artifact.base
   const records=readFileSync(join(base,'session-evidence.jsonl'),'utf8')
@@ -169,32 +176,69 @@ for(const row of rows){
     assert.equal(sha(log),session.logSha256,row.file+' Isabelle log hash')
     assert.match(log,/Finished LeanSurvey\s*\(/,row.file+' incomplete Isabelle build')
     checked++
+    const candidateRow=candidates.find(candidate=>candidate.file===row.file)
+    const matched=candidateRow.candidates.filter(([line])=>line===accepted.line)
+    assert.equal(matched.length,1,`${row.file}:${accepted.line} acceptance has an ambiguous inventory key`)
+    checkedProofKeys.add(`${row.file}\0${accepted.line}\0${matched[0][1]}`)
   }
 }
 
 const statusCounts={}
-let accepted=0,rejected=0,unmarked=0
+let accepted=0,rejected=0
 for(const row of rows){
   statusCounts[row.status]=(statusCounts[row.status]||0)+1
   const evidence=row.proofTermEvidence
-  if(!evidence){unmarked+=row.possibleDeclarations;continue}
+  if(!evidence)continue
   accepted+=evidence.accepted.length
   rejected+=evidence.rejected.length
-  unmarked+=evidence.unmarked.length
 }
-const classified=accepted+rejected+unmarked
 const selectedCandidates=selectedFiles.reduce((n,file)=>n+candidates.find(row=>row.file===file).candidates.length,0)
+let verifiedNonProofRejections=0,unclassifiedRejections=0,unverifiedAcceptances=0,unmarkedCandidates=0,unselectedCandidates=0
+for(const candidate of classification.records){
+  const row=rowByFile.get(candidate.file)
+  if(!row){unselectedCandidates++;continue}
+  const evidence=row?.proofTermEvidence
+  const candidateRow=candidates.find(item=>item.file===candidate.file)
+  const sourceText=readFixture(resolve('upstream'),candidate.file)
+  const candidateMarkers=allMarkers=>allMarkers.filter(marker=>sourceMarkerMatches({marker,
+    candidates:candidateRow.candidates,sourceText}))
+  const acceptedMarkers=candidateMarkers(evidence?.accepted||[])
+  const rejectedMarkers=candidateMarkers(evidence?.rejected||[])
+  assert.ok(acceptedMarkers.length<=1&&rejectedMarkers.length<=1,
+    `${candidate.file}:${candidate.line}:${candidate.kind} has duplicate strict markers`)
+  const acceptedMarker=acceptedMarkers[0]
+  let rejectedMarker=rejectedMarkers[0]
+  const proofHoleEvidence=candidate.evidence.find(item=>item.kind==='kernel-proof-hole-dependency')
+  if(acceptedMarker){
+    assert.equal(candidate.classification,'unclassified',
+      `${candidate.file}:${candidate.line}:${candidate.kind} accepted a candidate independently classified as non-proof`)
+    if(!checkedProofKeys.has(`${candidate.file}\0${candidate.line}\0${candidate.kind}`))unverifiedAcceptances++
+  }else if(rejectedMarker){
+    if(candidate.classification==='kernel-proof-hole-dependency'&&
+       !proofHoleMarkerMatches({marker:rejectedMarker,evidence:proofHoleEvidence}))
+      rejectedMarker=null
+    if(rejectedMarker&&candidate.classification!=='unclassified'&&candidate.evidence.length>0)
+      verifiedNonProofRejections++
+    else unclassifiedRejections++
+  }else unmarkedCandidates++
+}
+const unclassifiedInventoryCandidates=unverifiedAcceptances+unclassifiedRejections+unmarkedCandidates+unselectedCandidates
 const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   sourceCommit:metadata[0].sourceCommit,workflowRunId:metadata[0].workflowRunId,
   workflowAttempt:metadata[0].workflowAttempt,bridgeSha256:metadata[0].bridgeSha256,scope,
   inventoryCandidates:denominator,selectedFiles:selectedFiles.length,selectedCandidates,
-  exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmarkedSourceDeclarations:unmarked,
-  exactProofTermsIsabelleChecked:checked,acceptedProofTermsNotIsabelleChecked:accepted-checked,
-  unclassifiedInventoryCandidates:denominator-classified,unverifiedInventoryCandidates:denominator-checked,statusCounts,
+  exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,
+  verifiedNonProofRejections,unclassifiedRejections,unmarkedSourceDeclarations:unmarkedCandidates,
+  exactProofTermsIsabelleChecked:checked,acceptedProofTermsNotIsabelleChecked:unverifiedAcceptances,
+  unclassifiedInventoryCandidates,unverifiedInventoryCandidates:denominator-checked,
+  nonProofClassification:{schemaVersion:classification.schemaVersion,candidateCount:classification.candidateCount,
+    counts:classification.counts,classificationDigest:classification.classificationDigest,
+    fullyClassified:classification.fullyClassified,proofCredit:0,coverageAdjustment:0},statusCounts,
   files:rows.map(row=>({file:row.file,status:row.status,possibleDeclarations:row.possibleDeclarations,
     exactProofTermsAccepted:row.proofTermEvidence?.accepted.length||0,
     exactProofTermsRejected:row.proofTermEvidence?.rejected.length||0,
     unmarkedSourceDeclarations:row.proofTermEvidence?.unmarked.length||0}))}
 mkdirSync('build',{recursive:true})
 writeFileSync(resolve('build/proof-term-coverage.json'),JSON.stringify(report,null,2)+'\n')
+writeFileSync(resolve('build/strict-negative-nonproof-classification.json'),JSON.stringify(classification,null,2)+'\n')
 console.log(JSON.stringify(report,null,2))

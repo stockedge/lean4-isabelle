@@ -5,12 +5,19 @@ const sha=value=>createHash('sha256').update(value).digest('hex')
 const markerText=accepted=>`(* PROOF_TERM_ACCEPT ${JSON.stringify(accepted.name)} ${accepted.lemma} line ${accepted.line} *)`
 
 export function sourceMarkerMatches({marker,candidates,sourceText}){
-  const [line,kind]=candidates.find(([candidateLine])=>candidateLine===marker.line)||[]
+  const matching=candidates.filter(([candidateLine])=>candidateLine===marker.line)
+  if(matching.length!==1)return false
+  const [line,kind]=matching[0]
   if(line!==marker.line||!kind)return false
   if(kind==='example')return true
   const sourceLine=sourceText.split(/\r?\n/)[marker.line-1]||''
   const declared=sourceLine.match(/^\s*(?:@\[.*?\]\s*)?(?:(?:private|public|protected|noncomputable|partial|unsafe)\s+)*(?:theorem|lemma)\s+([^\s({:]+)/)?.[1]
   return !!declared&&(marker.name===declared||marker.name.endsWith(`.${declared}`))
+}
+
+export function proofHoleMarkerMatches({marker,evidence}){
+  return marker?.reason==='proof-hole'&&typeof evidence?.declarationName==='string'&&
+    marker.name===evidence.declarationName
 }
 
 function assertEmittedProofGrammar(block){
@@ -71,18 +78,20 @@ export function findCheckedReplay({accepted,parts,readTheory,sessions}){
 export function assertCompleteCoverage(report){
   assert.equal(report.scope,'all','full-coverage gate requires all scope')
   const counts=['inventoryCandidates','selectedCandidates','exactProofTermsAccepted','exactProofTermsRejected',
-    'unmarkedSourceDeclarations','exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates',
-    'acceptedProofTermsNotIsabelleChecked']
+    'verifiedNonProofRejections','unclassifiedRejections','unmarkedSourceDeclarations',
+    'exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates','acceptedProofTermsNotIsabelleChecked']
   for(const key of counts)assert.ok(Number.isSafeInteger(report[key])&&report[key]>=0,`missing or invalid coverage count: ${key}`)
   assert.equal(report.selectedCandidates,report.inventoryCandidates,'survey did not measure every inventory candidate')
   assert.equal(report.exactProofTermsAccepted+report.exactProofTermsRejected+
-    report.unmarkedSourceDeclarations+report.unclassifiedInventoryCandidates,report.inventoryCandidates,
-    'strict proof-term accounting does not equal the pinned inventory')
+    report.unmarkedSourceDeclarations,report.inventoryCandidates,
+    'strict proof-term outcomes do not equal the pinned inventory')
   assert.ok(report.exactProofTermsIsabelleChecked>0,'full coverage requires at least one Isabelle-checked proof term')
-  assert.equal(report.exactProofTermsRejected,0,'rejected proof terms lack an independently verified non-proof classification')
+  assert.equal(report.exactProofTermsRejected,report.verifiedNonProofRejections,
+    'rejected proof terms lack an independently verified non-proof classification')
+  assert.equal(report.unclassifiedRejections,0,'unsupported rejections remain unclassified')
   assert.equal(report.unclassifiedInventoryCandidates,0,'some candidates have no strict result')
   assert.equal(report.unmarkedSourceDeclarations,0,'some declarations have no accept or reject marker')
   assert.equal(report.acceptedProofTermsNotIsabelleChecked,0,'accepted proof terms lack Isabelle replay')
-  assert.equal(report.exactProofTermsIsabelleChecked,report.inventoryCandidates,
-    'not every inventory proof term was Isabelle checked')
+  assert.equal(report.exactProofTermsIsabelleChecked+report.verifiedNonProofRejections,report.inventoryCandidates,
+    'not every inventory candidate has checked proof or independent non-proof evidence')
 }

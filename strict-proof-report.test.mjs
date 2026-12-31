@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,findCheckedReplay} from './strict-proof-evidence.mjs'
+import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches} from './strict-proof-evidence.mjs'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const accepted={name:'identity',line:7,lemma:'l0'}
@@ -15,6 +15,18 @@ test('strict report requires a source-line marker tied to the pinned inventory',
   assertAcceptedEvidence({accepted:bound,sourceCandidates:[[7,'theorem']],sourceText,block})
   assert.throws(()=>assertAcceptedEvidence({accepted:bound,sourceCandidates:[[7,'theorem']],
     sourceText:sourceText.replace('theorem identity','theorem other'),block}),/pinned source inventory/)
+})
+
+test('same-line inventory candidates are ambiguous and receive no marker credit',()=>{
+  assert.equal(sourceMarkerMatches({marker:accepted,candidates:[[7,'theorem'],[7,'example']],sourceText}),false)
+  assert.equal(sourceMarkerMatches({marker:accepted,candidates:[[7,'theorem']],sourceText}),true)
+})
+
+test('sorryAx classification requires the exact proof-hole rejection marker',()=>{
+  const evidence={declarationName:'identity'}
+  assert.equal(proofHoleMarkerMatches({marker:{name:'identity',reason:'proof-hole'},evidence}),true)
+  assert.equal(proofHoleMarkerMatches({marker:{name:'identity',reason:'axiom-dependency'},evidence}),false)
+  assert.equal(proofHoleMarkerMatches({marker:{name:'other',reason:'proof-hole'},evidence}),false)
 })
 
 test('strict report rejects a missing or detached acceptance marker',()=>{
@@ -81,16 +93,17 @@ test('strict report rejects a mismatched pinned inventory hash',()=>{
 })
 
 test('full-scope gate separates complete measurement from complete coverage',()=>{
-  const full={scope:'all',inventoryCandidates:2,selectedCandidates:2,exactProofTermsAccepted:2,
-    exactProofTermsRejected:0,unclassifiedInventoryCandidates:0,unmarkedSourceDeclarations:0,
-    exactProofTermsIsabelleChecked:2,acceptedProofTermsNotIsabelleChecked:0}
+  const full={scope:'all',inventoryCandidates:2,selectedCandidates:2,exactProofTermsAccepted:1,
+    exactProofTermsRejected:1,verifiedNonProofRejections:1,unclassifiedRejections:0,
+    unclassifiedInventoryCandidates:0,unmarkedSourceDeclarations:0,
+    exactProofTermsIsabelleChecked:1,acceptedProofTermsNotIsabelleChecked:0}
   assert.doesNotThrow(()=>assertCompleteCoverage(full))
   assert.throws(()=>assertCompleteCoverage({...full,acceptedProofTermsNotIsabelleChecked:1}),/lack Isabelle replay/)
-  assert.throws(()=>assertCompleteCoverage({...full,unclassifiedInventoryCandidates:1}),/accounting does not equal/)
+  assert.throws(()=>assertCompleteCoverage({...full,unclassifiedInventoryCandidates:1}),/some candidates have no strict result/)
   assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsAccepted:0,exactProofTermsRejected:2,
-    exactProofTermsIsabelleChecked:0}),/at least one Isabelle-checked/)
-  assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsAccepted:1,exactProofTermsRejected:1,
-    exactProofTermsIsabelleChecked:1}),/rejected proof terms lack an independently verified/)
+    verifiedNonProofRejections:2,exactProofTermsIsabelleChecked:0}),/at least one Isabelle-checked/)
+  assert.throws(()=>assertCompleteCoverage({...full,verifiedNonProofRejections:0,unclassifiedRejections:1,
+    unclassifiedInventoryCandidates:1}),/rejected proof terms lack an independently verified/)
   assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsRejected:undefined}),/missing or invalid coverage count/)
   assert.throws(()=>assertCompleteCoverage({...full,scope:'focused'}),/requires all scope/)
 })
