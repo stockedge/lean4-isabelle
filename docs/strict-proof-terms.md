@@ -33,6 +33,15 @@ helper. Unsupported terms must be rejected rather than routed through the
 legacy generic proof fallback. These checks are regression coverage for this
 finite fixture, not a completeness claim for Lean proofs.
 
+The separate full-coverage gate is stricter than a completed measurement. It
+requires every accepted proof-term marker to have an independently validated
+source-term certificate, and requires every such certificate to be replayed by
+Isabelle. The certificate accepted and Isabelle-checked counts must match the
+proof-term accepted and Isabelle-checked counts, with zero unchecked
+certificates. Missing certificate fields fail closed; an empty inventory also
+fails the positive checked-proof requirement. Focused certificate runs remain
+finite regression evidence and do not satisfy full-inventory coverage.
+
 ## Official full-scope measurement
 
 Run [53026962621](https://github.com/stockedge/lean4-isabelle/actions/runs/53026962621),

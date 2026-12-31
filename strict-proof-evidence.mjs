@@ -239,7 +239,9 @@ export function assertCompleteCoverage(report){
   assert.equal(report.scope,'all','full-coverage gate requires all scope')
   const counts=['inventoryCandidates','selectedCandidates','exactProofTermsAccepted','exactProofTermsRejected',
     'unmatchedStrictMarkers','verifiedNonProofRejections','unclassifiedRejections','unmarkedSourceDeclarations',
-    'exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates','acceptedProofTermsNotIsabelleChecked']
+    'exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates','acceptedProofTermsNotIsabelleChecked',
+    'sourceTermCertificatesAccepted','sourceTermCertificatesIsabelleChecked',
+    'sourceTermCertificatesNotIsabelleChecked']
   for(const key of counts)assert.ok(Number.isSafeInteger(report[key])&&report[key]>=0,`missing or invalid coverage count: ${key}`)
   assert.equal(report.selectedCandidates,report.inventoryCandidates,'survey did not measure every inventory candidate')
   assert.equal(report.exactProofTermsAccepted+report.exactProofTermsRejected+
@@ -253,6 +255,15 @@ export function assertCompleteCoverage(report){
   assert.equal(report.unclassifiedInventoryCandidates,0,'some candidates have no strict result')
   assert.equal(report.unmarkedSourceDeclarations,0,'some declarations have no accept or reject marker')
   assert.equal(report.acceptedProofTermsNotIsabelleChecked,0,'accepted proof terms lack Isabelle replay')
+  assert.equal(report.sourceTermCertificatesAreSubset,true,'source-term certificate accounting is not marked as a subset')
+  assert.equal(report.sourceTermCertificatesAccepted,report.exactProofTermsAccepted,
+    'not every accepted proof term has a source-term certificate')
+  assert.equal(report.sourceTermCertificatesIsabelleChecked,report.exactProofTermsIsabelleChecked,
+    'source-term certificate replay count differs from checked proof-term count')
+  assert.equal(report.sourceTermCertificatesIsabelleChecked,report.sourceTermCertificatesAccepted,
+    'accepted source-term certificates lack Isabelle replay')
+  assert.equal(report.sourceTermCertificatesNotIsabelleChecked,0,
+    'accepted source-term certificates lack Isabelle replay')
   assert.equal(report.exactProofTermsIsabelleChecked+report.verifiedNonProofRejections,report.inventoryCandidates,
     'not every inventory candidate has checked proof or independent non-proof evidence')
 }
