@@ -85,6 +85,28 @@ test('strict grammar accepts named implication and equality facts, then rejects 
     sourceCandidates:[[7,'theorem']],sourceText,block:forged}),/unrecognized strict emitted proof command/)
 })
 
+test('strict grammar allows one leading Let_def conversion only before an exact child proof',()=>{
+  const valid=`lemma l0: "P"
+${marker}
+  proof -
+    show "P"
+      unfolding Let_def
+      by (rule TrueI)
+  qed
+`
+  assert.doesNotThrow(()=>assertAcceptedEvidence({accepted:{...bound,bodySha256:sha(valid)},
+    sourceCandidates:[[7,'theorem']],sourceText,block:valid}))
+  for(const proof of [
+    `proof -\n  have strict_eq_premise: "P"\n    unfolding Let_def\n    by (rule H0)\nqed`,
+    `proof -\n  show "P"\n    unfolding Let_def\n    by simp\nqed`,
+    `proof -\n  show "P"\n    unfolding Let_def\n    by (rule TrueI)\n  show "P"\n    unfolding Let_def\n    by (rule TrueI)\nqed`
+  ]){
+    const forged=`lemma l0: "P"\n${marker}\n  ${proof.replace(/\n/g,'\n  ')}\n`
+    assert.throws(()=>assertAcceptedEvidence({accepted:{...bound,bodySha256:sha(forged)},
+      sourceCandidates:[[7,'theorem']],sourceText,block:forged}),/Let_def|unrecognized strict emitted proof command|generic Isabelle fallback/)
+  }
+})
+
 test('strict report binds acceptance to a checked part and completed session',()=>{
   const part={name:'Part',status:'batch-checked'}
   const theory=readTheory()
