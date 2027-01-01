@@ -12,7 +12,7 @@ export function classifyStrictAxiomDependency(name){
 export function summarizeStrictAxiomDependencies(markers){
   const summary={markerCounts:{'axiom-dependency':0,'axiom-use-mismatch':0},categories:{}}
   for(const category of categories)summary.categories[category]={references:0,
-    byReason:{'axiom-dependency':0,'axiom-use-mismatch':0},names:{}}
+    byReason:{'axiom-dependency':0,'axiom-use-mismatch':0},names:new Map()}
   for(const marker of markers){
     if(!marker||!auditedReasons.has(marker.reason))continue
     summary.markerCounts[marker.reason]++
@@ -20,21 +20,22 @@ export function summarizeStrictAxiomDependencies(markers){
       summary.categories.unknown.references++
       summary.categories.unknown.byReason[marker.reason]++
       const key=Array.isArray(marker.deps)?'<empty dependency list>':'<missing dependency list>'
-      summary.categories.unknown.names[key]=(summary.categories.unknown.names[key]||0)+1
+      const names=summary.categories.unknown.names
+      names.set(key,(names.get(key)||0)+1)
       continue
     }
     for(const name of marker.deps){
       const category=classifyStrictAxiomDependency(name)
-      const key=typeof name==='string'&&name.length?name:'<invalid dependency name>'
+      const key=typeof name==='string'&&name.trim().length?name:'<invalid dependency name>'
       const bucket=summary.categories[category]
       bucket.references++
       bucket.byReason[marker.reason]++
-      bucket.names[key]=(bucket.names[key]||0)+1
+      bucket.names.set(key,(bucket.names.get(key)||0)+1)
     }
   }
   for(const category of categories){
     summary.categories[category].names=Object.fromEntries(
-      Object.entries(summary.categories[category].names).sort(([left],[right])=>left<right?-1:left>right?1:0))
+      [...summary.categories[category].names].sort(([left],[right])=>left<right?-1:left>right?1:0))
   }
   return summary
 }

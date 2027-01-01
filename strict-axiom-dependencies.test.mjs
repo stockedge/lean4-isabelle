@@ -32,3 +32,13 @@ test('origin summary preserves each raw axiom name and rejects no marker kinds',
     byReason:{'axiom-dependency':1,'axiom-use-mismatch':1},
     names:{'<empty dependency list>':1,'<missing dependency list>':1}})
 })
+
+test('prototype property axiom names are counted as ordinary names',()=>{
+  const summary=summarizeStrictAxiomDependencies([{reason:'axiom-dependency',
+    deps:['constructor','__proto__','toString','   ']}])
+  assert.deepEqual(summary.categories.custom.names,Object.fromEntries([
+    ['constructor',1],['__proto__',1],['toString',1]]))
+  assert.deepEqual(summary.categories.unknown.names,{'<invalid dependency name>':1})
+  assert.equal(summary.categories.custom.references,3)
+  assert.equal(summary.categories.unknown.references,1)
+})
