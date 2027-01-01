@@ -8506,7 +8506,7 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
   | .dependency name argumentProofs proof =>
       #[name] ++ argumentProofs.flatMap strictCertDependencies ++ strictCertDependencies proof
   | .falseElim _ proof => strictCertDependencies proof
-  | .id proof => strictCertDependencies proof
+  | .id proof => #[``id] ++ strictCertDependencies proof
   | .lam body => strictCertDependencies body
   | .app _ function argument => strictCertDependencies function ++ strictCertDependencies argument
   | .andIntro left right => strictCertDependencies left ++ strictCertDependencies right
@@ -9383,12 +9383,12 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
       if head.isConstOf ``id then
         unless strictConstExact head ``id [Level.zero] && args.size == 2 do
           return .error "id wrapper has unsupported universe or application shape"
-        unless args[1]!.isFVar do
-          return .error "id wrapper must contain one direct local proof reference"
+        unless strictIdentityBodyCertified env do
+          return .error "id declaration body/type differs from its exact identity shape"
         let argumentType ← Meta.inferType args[1]!
-        unless ← Meta.isDefEq args[0]! argumentType do
+        unless args[0]!.consumeMData == argumentType.consumeMData do
           return .error "id wrapper type argument differs from its exact proof argument"
-        unless ← Meta.isDefEq argumentType goal do
+        unless argumentType.consumeMData == goal.consumeMData do
           return .error "id wrapper proof differs from its exact goal"
         let argument ← strictCertProof? env context goal args[1]! dependencyStack
         match argument with
@@ -10299,7 +10299,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     !strictConstExact (mkConst ``And.left [Level.zero]) ``And.left &&
     !strictConstExact (mkConst ``False.elim [Level.succ .zero]) ``False.elim [Level.zero] &&
     !strictConstExact (mkConst ``id [Level.succ .zero]) ``id [Level.zero]
-  let malformedIdWrapperRejected ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
+  let nestedIdWrapperAccepted ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
     Meta.withLocalDecl `h .default p fun h => do
       let context : Array StrictProofBinder := #[
         { fvarId := p.fvarId!, valueName := "x0", proofName := none },
@@ -10308,8 +10308,10 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
         #[p, mkAppN (mkConst ``id [Level.zero]) #[p, mkFVar h.fvarId!]]
       try
         let result ← strictCertProof? env context p nested
-        pure (match result with | .error _ => true | .ok _ => false)
-      catch _ => pure true
+        pure (match result with
+          | .ok (.id (.id (.hyp 0))) => true
+          | _ => false)
+      catch _ => pure false
   let malformedPremise ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
     Meta.withLocalDecl `Q .default (mkSort .zero) fun q => do
       Meta.withLocalDecl `h .default p fun h => do
@@ -10408,7 +10410,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     malformedNatNumeralRejected && malformedNestedReflRejected && reducibleReflRejected &&
     partialEqSymmDiagnosticSafe && gtLtMutationSafe && idMutationSafe && trivialMutationSafe &&
     malformedCertAndRejected && malformedCertAppRejected && malformedCertSlotRejected &&
-    malformedUniverseHeadsRejected && malformedIdWrapperRejected && exactNatReflPositive &&
+    malformedUniverseHeadsRejected && nestedIdWrapperAccepted && exactNatReflPositive &&
     exactRflAliasPositive && malformedRflAliasRejected &&
     exactCanonicalNatReflPositive && malformedNatReflUniverseRejected && malformedComputedNatReflRejected)
 
