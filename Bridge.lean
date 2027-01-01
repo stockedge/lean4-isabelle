@@ -7322,7 +7322,7 @@ private partial def strictProofAxiomUses : Expr → Array Name
       | some name =>
           if name == ``propext && args.size == 3 then #[``propext]
           else if name == ``of_eq_true && args.size == 2 then
-            #[``propext] ++ strictProofAxiomUses args[1]!
+            strictProofAxiomUses args[1]!
           else if name == ``Eq.symm && args.size == 4 then strictProofAxiomUses args[3]!
           else if name == ``Eq.trans && args.size == 6 then
             strictProofAxiomUses args[4]! ++ strictProofAxiomUses args[5]!
