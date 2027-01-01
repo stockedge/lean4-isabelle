@@ -24,6 +24,18 @@ also checks each accepted theorem for oracle dependencies. This checks the
 supported proof-term translation and resulting proposition. It does not claim
 that Isabelle reconstructs the exact original Lean proof object.
 
+Source-term certificates add a separate structural check over serialized Lean
+types, values, and selected declaration dependencies. The checker reconstructs
+its formula and proof AST from those expressions and binds the generated
+Isabelle helper to the source theorem. Some declarations are handled through
+an explicit primitive mapping, and selected helper declarations use pinned
+structural or hash checks. The Lean exporter, imported Lean declaration
+environment, primitive mapping, Bridge code, serializer and checker remain in
+the trust boundary. Isabelle checks the generated HOL theorem and its oracle
+dependencies; it does not independently validate Lean imports or prove general
+semantic preservation. Certificate counts are a subset of replayed proof
+terms, not a separate addition to proof coverage.
+
 ## Source and rewritten-input provenance
 
 Each strict survey run records `sourceProvenanceSchema: "strict-source-input-v1"`
@@ -609,3 +621,33 @@ The archived report SHA-256 is
 
 The durable report is
 [`proof-term-coverage-53094997502.json`](../reports/proof-term-coverage-53094997502.json).
+
+### Full-scope measurement 26
+
+Run [53108985126](https://github.com/stockedge/lean4-isabelle/actions/runs/53108985126)
+used translator commit `7c43181cb1626e0c1a10c870700dd05d5ebe3e56` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shards
+completed. Isabelle replayed all 320 accepted strict proof terms and checked
+254 source-term certificates; the certificates are a subset of those replayed
+terms, leaving 66 accepted terms uncertified. Relative to measurement 25, the
+run gained two `SCAndIntro` certificates and one `SCOfEqTrue` certificate.
+It lost `tests/elab/rwa.lean:299` because the required exported `Eq.trans`
+declaration body was missing. This measurement's set is run-specific because
+Lean can select different proof forms.
+
+The run has four files with resource-error status. Its completeness gate failed
+because 20,655 candidates remain unclassified; the run does not establish full
+coverage. The report field `verifiedNonProofRejections` is 2,064, but this
+count is provisional and must not be described as an established number of
+non-proof declarations. The accompanying classification audit records 2,458
+`kernel-proof-hole-dependency` rows and zero `typed-non-proposition` or
+`official-negative-fixture` rows; the discrepancy is under audit. Preserve the
+report's exact metric name when referring to the 2,064 value.
+
+Follow-up workflows [53111018362](https://github.com/stockedge/lean4-isabelle/actions/runs/53111018362)
+and [53111018391](https://github.com/stockedge/lean4-isabelle/actions/runs/53111018391)
+passed. The archived report has SHA-256
+`349ef70c7489f424018f86f52102f55e8598f8ccfcbb273c29fe5903ccd0b910`.
+
+The durable report is
+[`proof-term-coverage-53108985126.json`](../reports/proof-term-coverage-53108985126.json).
