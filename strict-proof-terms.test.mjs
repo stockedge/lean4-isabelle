@@ -15,6 +15,11 @@ const selected = [
   'strict_eq_symm',
   'strict_eq_refl_local',
   'strict_eq_refl_explicit',
+  'strict_cert_refl_nat_zero',
+  'strict_cert_refl_nat_succ',
+  'strict_cert_refl_nat_ofNat',
+  'strict_cert_refl_nat_variable',
+  'strict_reject_cert_refl_nat_computed',
   'strict_id_wrapper',
   'strict_reject_nested_id_wrapper',
   'strict_trivial_wrapper',
@@ -68,7 +73,9 @@ const certificatePlan=splitStrictProofTheory(theory)
 const expectedCertificateNames=[
   'strict_id_wrapper','strict_imp_elim','strict_same_type_second_slot','strict_cert_and_intro',
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
-  'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate'
+  'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
+  'strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero',
+  'strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
@@ -88,6 +95,13 @@ const nestedTrivialCertificate=certificatePlan.certificates.find(item=>item.name
 assert.ok(nestedTrivialCertificate,'trivial nested in a data lambda and conjunction must be certified')
 assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
 assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
+for(const name of ['strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero',
+  'strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable']){
+  assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
+    `${name} must independently certify its exact Nat Eq.refl term`)
+}
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_reject_cert_refl_nat_computed')),
+  'computed Nat expressions must not be simplified into certificate literals')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_trivial_wrapper')),
   'the ordinary strict replay may accept `trivial` only through its separate exact dependency-body check')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_reject_nested_id_wrapper')),
@@ -114,7 +128,9 @@ assert.throws(()=>splitStrictProofTheory(theory.replace(falseMarker,falseMarker.
   'the independent parser must reject a False.elim certificate with a changed target')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
-  'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper', 'strict_trivial_nested_certificate',
+  'strict_eq_refl_explicit', 'strict_cert_refl_nat_zero', 'strict_cert_refl_nat_succ',
+  'strict_cert_refl_nat_ofNat', 'strict_cert_refl_nat_variable',
+  'strict_id_wrapper', 'strict_trivial_wrapper', 'strict_trivial_nested_certificate',
   'strict_reject_nested_id_wrapper',
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
@@ -122,15 +138,14 @@ const expectedAccepted = [
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
-  'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim',
-  'strict_id_wrapper', 'strict_trivial_wrapper'
+  'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
-  'strict_reject_of_eq_true_axiom'
+  'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -277,6 +292,17 @@ assert.match(theory, /strict_cert_bad_slot_rejected/)
 assert.match(theory, /strict_cert_bad_app_argument_rejected/)
 assert.match(theory, /strict_cert_bad_false_elim_rejected/)
 assert.match(theory, /strict_cert_bad_id_rejected/)
+assert.match(theory, /strict_cert_bad_nat_refl_rejected/)
+assert.match(theory, /SCNatZero/)
+assert.match(theory, /SCNatOfNat 7/)
+assert.match(theory, /SCNatSuccessor/)
+assert.match(theory, /SCNatVariable/)
+for(const name of ['strict_cert_refl_nat_zero','strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable']){
+  const marker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes(name))
+  assert.ok(marker,`${name} must emit a source-bound Nat certificate`)
+  assert.match(marker,/formula "SCNatEq /)
+  assert.match(marker,/proof "(?:SCLam \()?SCNatRefl /)
+}
 assert.match(theory, /SCTrueIntro/)
 assert.match(theory, /SCFalseElim \(SCAtom 0\) \(SCHyp 0\)/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)

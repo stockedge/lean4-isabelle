@@ -38,6 +38,64 @@ function namedApp(expr,name,arity,levels=[]){
   return args
 }
 
+const natType={kind:'const',name:'Nat',levels:[]}
+const natReflLevels=[{kind:'succ',of:{kind:'zero'}}]
+
+function natTermOf(context,rawExpr){
+  const expr=stripMetadata(rawExpr)
+  const index=bvarIndex(expr)
+  if(index!==undefined){
+    const position=context.length-1-index
+    if(position<0||context[position]?.kind!=='nat')
+      fail('Nat term references an out-of-range or non-Nat data binder')
+    const natIndex=context.slice(0,position+1).filter(item=>item.kind==='nat').length-1
+    return {kind:'variable',index:natIndex}
+  }
+  if(expr?.kind==='lit'&&expr.literalKind==='nat'&&typeof expr.value==='string'&&/^(0|[1-9][0-9]*)$/.test(expr.value))
+    return {kind:'literal',value:expr.value}
+  if(expr?.kind==='const'&&expr.name==='Nat.zero'&&stableJson(expr.levels)===stableJson([]))
+    return {kind:'zero'}
+  const successor=namedApp(expr,'Nat.succ',1)
+  if(successor)return {kind:'successor',term:natTermOf(context,successor[0])}
+  const ofNat=namedApp(expr,'OfNat.ofNat',3,[{kind:'zero'}])
+  if(ofNat){
+    if(stableJson(ofNat[0])!==stableJson(natType))fail('OfNat certificate carrier is not exactly Nat')
+    const numeral=stripMetadata(ofNat[1])
+    if(numeral?.kind!=='lit'||numeral.literalKind!=='nat'||typeof numeral.value!=='string'||!/^(0|[1-9][0-9]*)$/.test(numeral.value))
+      fail('OfNat certificate value is not one canonical natural literal')
+    const expectedInstance={kind:'app',function:{kind:'const',name:'instOfNatNat',levels:[]},argument:ofNat[1]}
+    if(stableJson(ofNat[2])!==stableJson(expectedInstance))
+      fail('OfNat certificate instance is not the exact canonical Nat instance')
+    return {kind:'ofNat',value:numeral.value}
+  }
+  const head=appParts(expr).head
+  if(head?.kind==='const'&&['Nat.succ','OfNat.ofNat'].includes(head.name))
+    fail('Nat constructor has an unsupported exact application or universe shape')
+  fail(`Nat term node ${expr?.kind??'missing'} is outside the exact literal/successor/OfNat fragment`)
+}
+
+function natTermText(term){
+  if(term.kind==='variable')return `SCNatVariable (${isabelleNat(term.index)})`
+  if(term.kind==='zero')return 'SCNatZero'
+  if(term.kind==='ofNat')return `SCNatOfNat ${term.value}`
+  if(term.kind==='literal')return `SCNatLiteral ${term.value}`
+  if(term.kind==='successor')return `SCNatSuccessor (${natTermText(term.term)})`
+  fail(`Nat certificate node ${term.kind} is unsupported`)
+}
+
+function natTermGoal(term,natNames,typed=false){
+  if(term.kind==='variable'){
+    if(!natNames[term.index])fail('Nat certificate variable has no source Nat binder')
+    return natNames[term.index]
+  }
+  if(term.kind==='zero')return typed?'(0::nat)':'0'
+  if(term.kind==='ofNat')return typed?`(${term.value}::nat)`:term.value
+  if(term.kind==='literal')return typed?`(${term.value}::nat)`:term.value
+  if(term.kind==='successor')return typed?
+    `(Suc ${natTermGoal(term.term,natNames,true)})`:`Suc (${natTermGoal(term.term,natNames,false)})`
+  fail(`Nat certificate node ${term.kind} is unsupported`)
+}
+
 function formulaOf(context,rawExpr){
   const expr=stripMetadata(rawExpr)
   const index=bvarIndex(expr)
@@ -49,6 +107,13 @@ function formulaOf(context,rawExpr){
     const atomIndex=context.slice(0,position+1).filter(item=>item.kind==='atom').length-1
     return {kind:'atom',index:atomIndex}
   }
+  const equality=namedApp(expr,'Eq',3,natReflLevels)
+  if(equality){
+    if(stableJson(equality[0])!==stableJson(natType))fail('certificate equality carrier is not exactly Nat')
+    return {kind:'natEq',left:natTermOf(context,equality[1]),right:natTermOf(context,equality[2])}
+  }
+  if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq')
+    fail('equality formula has an unsupported exact universe or application shape')
   if(expr?.kind==='const'&&Array.isArray(expr.levels)&&expr.levels.length===0){
     if(expr.name==='True')return {kind:'true'}
     if(expr.name==='False')return {kind:'false'}
@@ -60,13 +125,14 @@ function formulaOf(context,rawExpr){
   }
   const conjunction=namedApp(expr,'And',2)
   if(conjunction)return {kind:'and',left:formulaOf(context,conjunction[0]),right:formulaOf(context,conjunction[1])}
-  fail(`formula node ${expr?.kind??'missing'} is outside the atom/implication fragment`)
+  fail(`formula node ${expr?.kind??'missing'} is outside the atom/implication/Nat-equality fragment`)
 }
 
 function formulaText(formula){
   if(formula.kind==='atom')return `SCAtom ${isabelleNat(formula.index)}`
   if(formula.kind==='true')return 'SCTrue'
   if(formula.kind==='false')return 'SCFalse'
+  if(formula.kind==='natEq')return `SCNatEq (${natTermText(formula.left)}) (${natTermText(formula.right)})`
   return formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
 }
@@ -89,6 +155,7 @@ function proofText(proof){
   if(proof.kind==='trueIntro')return 'SCTrueIntro'
   if(proof.kind==='falseElim')return `SCFalseElim (${formulaText(proof.target)}) (${proofText(proof.proof)})`
   if(proof.kind==='id')return `SCId (${proofText(proof.proof)})`
+  if(proof.kind==='natRefl')return `SCNatRefl (${natTermText(proof.term)})`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
   if(proof.kind==='app')return `SCApp (${formulaText(proof.domain)}) (${proofText(proof.function)}) (${proofText(proof.argument)})`
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
@@ -117,6 +184,14 @@ function proofOf(context,rawExpr,trivialEnvironment=null){
     fail('False.elim has an unsupported universe level')
   const trueIntro=namedApp(expr,'True.intro',0)
   if(trueIntro)return {proof:{kind:'trueIntro'},formula:{kind:'true'},usesTrivial:false}
+  const eqRefl=namedApp(expr,'Eq.refl',2,natReflLevels)
+  if(eqRefl){
+    if(stableJson(eqRefl[0])!==stableJson(natType))fail('Eq.refl certificate carrier is not exactly Nat')
+    const term=natTermOf(context,eqRefl[1])
+    return {proof:{kind:'natRefl',term},formula:{kind:'natEq',left:term,right:term},usesTrivial:false}
+  }
+  if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.refl')
+    fail('Eq.refl has an unsupported exact universe or application shape')
   const falseElim=namedApp(expr,'False.elim',2,[{kind:'zero'}])
   if(falseElim){
     const target=formulaOf(context,falseElim[0])
@@ -169,30 +244,39 @@ function proofOf(context,rawExpr,trivialEnvironment=null){
   fail(`proof node ${expr?.kind??'missing'} is not a supported local proof or checked conjunction constructor`)
 }
 
-function formulaAsGoal(formula,dataNames){
-  if(formula.kind==='atom')return dataNames[formula.index]
+function formulaAsGoal(formula,propNames,natNames,typedNat=false){
+  if(formula.kind==='atom')return propNames[formula.index]
   if(formula.kind==='true')return 'True'
   if(formula.kind==='false')return 'False'
-  return formula.kind==='imp'?`(${formulaAsGoal(formula.left,dataNames)} \\<longrightarrow> ${formulaAsGoal(formula.right,dataNames)})`:
-    `(${formulaAsGoal(formula.left,dataNames)} \\<and> ${formulaAsGoal(formula.right,dataNames)})`
+  if(formula.kind==='natEq')return `(${natTermGoal(formula.left,natNames,typedNat)} = ${natTermGoal(formula.right,natNames,typedNat)})`
+  return formula.kind==='imp'?`(${formulaAsGoal(formula.left,propNames,natNames,typedNat)} \\<longrightarrow> ${formulaAsGoal(formula.right,propNames,natNames,typedNat)})`:
+    `(${formulaAsGoal(formula.left,propNames,natNames,typedNat)} \\<and> ${formulaAsGoal(formula.right,propNames,natNames,typedNat)})`
 }
 
-function goalFromExpr(context,rawExpr,dataNames){
+function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[]){
   const expr=stripMetadata(rawExpr)
-    if(expr?.kind==='forallE'){
+  if(expr?.kind==='forallE'){
     if(sortZero(stripMetadata(expr.domain))){
       const name=`x${dataNames.length}`
-      const rest=goalFromExpr([...context,{kind:'atom'}],expr.body,[...dataNames,name])
-      return {full:`(\\<forall>${name}::bool. ${rest.full})`,body:rest.body,names:rest.names}
+      const rest=goalFromExpr([...context,{kind:'atom'}],expr.body,[...dataNames,name],[...propNames,name],natNames)
+      return {full:`(\\<forall>${name}::bool. ${rest.full})`,body:rest.body,names:rest.names,
+        propNames:rest.propNames,natNames:rest.natNames}
+    }
+    if(stableJson(stripMetadata(expr.domain))===stableJson(natType)){
+      const name=`x${dataNames.length}`
+      const rest=goalFromExpr([...context,{kind:'nat'}],expr.body,[...dataNames,name],propNames,[...natNames,name])
+      return {full:`(\\<forall>${name}::nat. ${rest.full})`,body:rest.body,names:rest.names,
+        propNames:rest.propNames,natNames:rest.natNames}
     }
     const premise=formulaOf(context,expr.domain)
-    const left=formulaAsGoal(premise,dataNames)
-    const rest=goalFromExpr([...context,{kind:'proof'}],expr.body,dataNames)
-    return {full:`(${left} \\<longrightarrow> ${rest.full})`,body:rest.body,names:rest.names}
+    const left=formulaAsGoal(premise,propNames,natNames,true)
+    const rest=goalFromExpr([...context,{kind:'proof',formula:premise}],expr.body,dataNames,propNames,natNames)
+    return {full:`(${left} \\<longrightarrow> ${rest.full})`,body:rest.body,names:rest.names,
+      propNames:rest.propNames,natNames:rest.natNames}
   }
   const conclusion=formulaOf(context,expr)
-  const body=formulaAsGoal(conclusion,dataNames)
-  return {full:body,body,names:dataNames}
+  const body=formulaAsGoal(conclusion,propNames,natNames,true)
+  return {full:body,body,names:dataNames,propNames,natNames}
 }
 
 function stableJson(value){
@@ -212,6 +296,8 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvi
     if(stableJson(domain)!==stableJson(proofDomain))fail('source lambda domain differs from its declaration binder')
     if(sortZero(domain)){
       context.push({kind:'atom'})
+    }else if(stableJson(domain)===stableJson(natType)){
+      context.push({kind:'nat'})
     }else{
       const premise=formulaOf(context,domain)
       assumptions.push(premise)
@@ -234,7 +320,8 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvi
   for(const _premise of assumptions)proof={kind:'lam',body:proof}
   const goal=goalFromExpr([],typeRaw,[])
   return {formula:formulaText(formula),proof:proofText(proof),goalText:goal.full,
-    bodyGoalText:formulaAsGoal(formula,goal.names),dataNames:goal.names}
+    bodyGoalText:formulaAsGoal(formula,goal.propNames,goal.natNames),dataNames:goal.names,
+    propNames:goal.propNames,natNames:goal.natNames}
 }
 
 export function assertStrictSourceCertificate({typeRawJson,valueRawJson,trivialEnvRawJson='null',formula,proof}){
@@ -253,13 +340,14 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   proofTermMarker,typeRawJson,valueRawJson,trivialEnvRawJson='null',formula,proof}){
   const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,trivialEnvRawJson,formula,proof})
   const validName=`strict_cert_valid_${lemma}`
-  const valuation=`(\\<lambda>i. nth [${reconstructed.dataNames.join(', ')}] i)`
-  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: bool`).join('\n')
+  const valuation=`(\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i)`
+  const natValuation=`[${reconstructed.natNames.join(', ')}]`
+  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
   const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
   const proofBody=proofStart+`${fixed}\n`+
-    `  have ${validName}: "strict_cert_holds ${valuation} (${formula})"\n`+
+    `  have ${validName}: "strict_cert_holds ${valuation} ${natValuation} (${formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n`+
+    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
   const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
   const expected=`lemma ${lemma}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n${oracleGuard}`

@@ -14,6 +14,15 @@ constants and constructors are matched with exact universe arguments; the
 `False.elim` universe must be zero for a proposition-valued target.
 The `id` form must have universe zero and its argument must be one direct local
 proof reference whose type matches the exact `id` type argument.
+
+The exact Nat equality fragment accepts only `Eq.refl` at the Nat carrier with
+the canonical equality universe. Its endpoint is checked structurally against
+both source equality endpoints. Nat data terms are limited to typed source Nat
+binders, closed Nat literals, `Nat.zero`, `Nat.succ` of another supported term,
+and the exact canonical `OfNat.ofNat` application with `instOfNatNat`. Computed
+terms such as `n + 0`, aliases, and merely definitionally equal endpoints do
+not receive a certificate. The Isabelle checker represents Nat variables by
+typed Nat valuation slots and proves only syntactic reflexivity.
 The surface proof `trivial` is accepted by ordinary strict replay only when
 Lean's environment contains the exact non-polymorphic declaration with type
 `True` and body `True.intro`. The source-certificate checker does not rewrite a

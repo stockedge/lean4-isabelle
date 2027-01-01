@@ -31,6 +31,20 @@ theorem strict_trivial_wrapper : True := trivial
 theorem strict_trivial_nested_certificate (P : Prop) : True ∧ True :=
   And.intro trivial True.intro
 
+theorem strict_cert_refl_nat_zero : Nat.zero = Nat.zero := Eq.refl Nat.zero
+
+theorem strict_cert_refl_nat_succ (n : Nat) : Nat.succ n = Nat.succ n :=
+  Eq.refl (Nat.succ n)
+
+theorem strict_cert_refl_nat_ofNat :
+    OfNat.ofNat (α := Nat) 7 = OfNat.ofNat (α := Nat) 7 :=
+  Eq.refl (OfNat.ofNat (α := Nat) 7)
+
+theorem strict_cert_refl_nat_variable (n : Nat) : n = n := Eq.refl n
+
+theorem strict_reject_cert_refl_nat_computed (n : Nat) : Nat.add n 0 = Nat.add n 0 :=
+  Eq.refl (Nat.add n 0)
+
 theorem strict_iff_propext_intro (P Q : Prop) (hPQ : P → Q) (hQP : Q → P) : P = Q :=
   propext (Iff.intro hPQ hQP)
 
