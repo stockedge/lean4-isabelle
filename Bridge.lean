@@ -7347,6 +7347,62 @@ private def strictOfEqTrueSignatureCertified (env : Environment) : Bool :=
         | _ => false
   | _ => false
 
+private def strictEqTrueSignatureCertified (env : Environment) : Bool :=
+  match env.find? ``eq_true with
+  | some (.thmInfo info) =>
+      info.levelParams.isEmpty &&
+        match info.type.consumeMData with
+        | .forallE _ propositionDomain premiseRest _ =>
+            propositionDomain.consumeMData == mkSort .zero &&
+              match premiseRest.consumeMData with
+              | .forallE _ premiseDomain result _ =>
+                  premiseDomain.consumeMData == .bvar 0 &&
+                    result.consumeMData == mkApp3 (mkConst ``Eq [Level.succ .zero])
+                      (mkSort .zero) (.bvar 1) (mkConst ``True)
+              | _ => false
+        | _ => false
+  | _ => false
+
+private def strictEqSelfBodyCertified (env : Environment) : Bool :=
+  match env.find? ``eq_self with
+  | some (.thmInfo info) =>
+      if info.levelParams.length != 1 then false else
+        let level := Level.param info.levelParams[0]!
+        match info.type.consumeMData, info.value.consumeMData with
+        | .forallE _ typeDomain typeRest _, .lam _ valueDomain valueRest _ =>
+            if typeDomain.consumeMData != .sort level || valueDomain.consumeMData != .sort level then
+              false
+            else
+              match typeRest.consumeMData, valueRest.consumeMData with
+              | .forallE _ typeArgDomain typeResult _, .lam _ valueArgDomain value _ =>
+                  let expectedInner := mkApp3 (mkConst ``Eq [level]) (.bvar 1) (.bvar 0) (.bvar 0)
+                  let expectedResult := mkApp3 (mkConst ``Eq [Level.succ .zero])
+                    (mkSort .zero) expectedInner (mkConst ``True)
+                  if typeArgDomain.consumeMData != .bvar 0 ||
+                      valueArgDomain.consumeMData != .bvar 0 ||
+                      typeResult.consumeMData != expectedResult then false else
+                    let bodyArgs := value.getAppArgs
+                    let eqTrueHeadCertified := match value.getAppFn with
+                      | .const eqTrueHead eqTrueLevels => eqTrueHead == ``eq_true &&
+                          eqTrueLevels.isEmpty && strictEqTrueSignatureCertified env
+                      | _ => false
+                    if !value.isAppOfArity ``eq_true 2 || !eqTrueHeadCertified ||
+                        bodyArgs[0]!.consumeMData != expectedInner then
+                      false
+                    else
+                      let refl := bodyArgs[1]!
+                      if !refl.isAppOfArity ``Eq.refl 2 then false else
+                        match refl.getAppFn with
+                        | .const reflHead reflLevels =>
+                            let reflArgs := refl.getAppArgs
+                            reflHead == ``Eq.refl && reflLevels == [level] &&
+                              reflArgs[0]!.consumeMData == .bvar 1 &&
+                              reflArgs[1]!.consumeMData == .bvar 0
+                        | _ => false
+              | _, _ => false
+        | _, _ => false
+  | _ => false
+
 private def strictUniqueNames (names : Array Name) : Array Name :=
   names.foldl (fun found name => if found.contains name then found else found.push name) #[]
 
@@ -7361,6 +7417,7 @@ private partial def strictProofAxiomUses : Expr → Array Name
           if name == ``propext && args.size == 3 then #[``propext]
           else if name == ``of_eq_true && args.size == 2 then
             strictProofAxiomUses args[1]!
+          else if name == ``eq_self && args.size == 2 then #[``propext]
           else if name == ``Eq.symm && args.size == 4 then strictProofAxiomUses args[3]!
           else if name == ``Eq.trans && args.size == 6 then
             strictProofAxiomUses args[4]! ++ strictProofAxiomUses args[5]!
@@ -7766,6 +7823,39 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless iffType.consumeMData == iffGoal.consumeMData do
           return .error "propext premise is not the exact endpoint equivalence"
         return ← strictProofTermBody env ds iffGoal args[2]! context
+      if proof.isAppOfArity ``eq_self 2 then
+        let .const head levels := proof.getAppFn
+          | return .error "eq_self application has no exact constant head"
+        unless head == ``eq_self && strictEqSelfBodyCertified env do
+          return .error "eq_self declaration body is not the exact eq_true reflexivity proof"
+        let args := proof.getAppArgs
+        let alphaType ← Meta.inferType args[0]!
+        let .sort level := alphaType.consumeMData
+          | return .error "eq_self carrier is not a type"
+        unless levels == [level] do
+          return .error "eq_self universe does not match its exact carrier"
+        let expectedInner := mkApp3 (mkConst ``Eq [level]) args[0]! args[1]! args[1]!
+        let expectedGoal := mkApp3 (mkConst ``Eq [Level.succ .zero])
+          (mkSort .zero) expectedInner (mkConst ``True)
+        unless goal.consumeMData == expectedGoal.consumeMData do
+          return .error "eq_self does not prove the exact equality-to-True goal"
+        let proofType ← Meta.inferType proof
+        unless proofType.consumeMData == goal.consumeMData do
+          return .error "eq_self proof type differs from its exact goal"
+        let child ← strictProofTermBody env ds expectedInner
+          (mkApp2 (mkConst ``Eq.refl [level]) args[0]! args[1]!) context
+        match child with
+        | .error error => return .error error
+        | .ok childBody =>
+            let premiseText ← match strictProofEmit expectedInner context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported eq_self reflexivity premise"
+            let goalText ← match strictProofEmit goal context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported eq_self goal"
+            return .ok ("proof -\n  have strict_eq_self_premise: \"" ++ premiseText ++ "\"\n" ++
+              strictIndent childBody 4 ++ "\n  show \"" ++ goalText ++
+              "\" by (rule eqTrueI[OF strict_eq_self_premise])\nqed")
       if proof.isAppOfArity ``of_eq_true 2 then
         let .const head levels := proof.getAppFn
           | return .error "of_eq_true application has no exact constant head"
