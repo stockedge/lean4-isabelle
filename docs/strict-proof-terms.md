@@ -24,6 +24,105 @@ also checks each accepted theorem for oracle dependencies. This checks the
 supported proof-term translation and resulting proposition. It does not claim
 that Isabelle reconstructs the exact original Lean proof object.
 
+## Source and rewritten-input provenance
+
+Each strict survey run records `sourceProvenanceSchema: "strict-source-input-v1"`
+and the manifest path `source-input-provenance.jsonl` in
+`build/proof-term-survey/survey/run-metadata.json`. The newline-delimited
+manifest has one row for every selected inventory file, including rows that
+did not produce a Lean input. The inventory adds `sourceSha256` for every
+source file; this hashes the raw file blob at the pinned upstream commit.
+
+Every manifest row contains `schema`, `upstreamFile`, `upstreamCommit`,
+`inventorySha256`, `rawUpstreamSha256`, `rawUpstreamByteLength`,
+`inputStatus`, `inputReason`, `rewrittenCandidates`, `inputArtifact`,
+`rewrittenInputSha256`, and `rewrittenInputByteLength`. Hashes are lowercase
+SHA-256 hex strings. `inventorySha256` covers the exact `build/inventory.json`
+bytes. For `inputStatus: "created"`, `inputReason` is null, the candidate
+list records the reachable source declarations as `[line, kind]` pairs, and
+`inputArtifact` names the stored `source-input-<inventory-index>.lean` file.
+The artifact contains the exact bytes written to the Lean translator input.
+The row records those bytes’ hash and byte length, and the result row’s
+`proofTermEvidence.sourceProvenance` must equal the manifest row.
+
+For `inputStatus: "not-created"`, the artifact path and rewritten-input hash
+and length are null, and the candidate list is empty. The only recognized
+reasons are `negative-suite`, `official-elab-uncovered`,
+`unreachable-after-exit`, and `verif-build-error`. Such a row must not have
+strict proof-term evidence. A successful or otherwise unexplained row without
+an input artifact fails report validation.
+
+`audit.mjs`, strict survey generation, and strict report verification read
+source bytes from the upstream Git commit, not from the checked-out working
+tree. The reader parses NUL-delimited `git ls-tree` output, resolves blobs in
+one `git cat-file --batch` call, and addresses the blobs by object ID. This
+preserves literal spaces in repository paths and avoids per-file Git
+processes. For the inventory’s known tracked Lean symlink aliases, it reads
+the pinned target file bytes, matching the established fixture-reader
+semantics. On report rebuild, the checker verifies the raw Git source hash and
+byte length against both inventory and manifest, recomputes the reachable
+candidate list from the pinned inventory and `#exit` position, regenerates
+the deterministic rewritten Lean input, and compares its exact bytes, hash,
+and length with the archived input. It also requires the stored rewritten
+input artifact set to match the manifest exactly.
+
+These checks bind proof evidence to the pinned source and the precise Lean
+input bytes. They do not attest that CI ran the translator or Lean frontend;
+the run metadata, translator, Lean elaborator, and generated strict evidence
+remain part of the trust boundary. Isabelle’s existing replay and oracle
+checks remain separate and are still required for proof credit. Provenance
+does not add proof credit, make unsupported terms pass, or establish complete
+inventory coverage. Non-strict survey artifacts do not use this schema.
+
+### Reproducing report verification
+
+Use the same translator commit recorded in the artifact’s `sourceCommit` and
+the same upstream commit recorded in `upstreamCommit`. Keep Git metadata and
+the full commit tree available for both checkouts; an exported source archive
+does not supply the Git objects used by the provenance verifier.
+
+```sh
+git clone https://github.com/stockedge/lean4-isabelle.git lean4-isabelle
+cd lean4-isabelle
+git checkout --detach "$TRANSLATOR_COMMIT"
+
+git clone --no-checkout https://github.com/leanprover/lean4.git upstream
+git -C upstream fetch origin "$UPSTREAM_COMMIT"
+git -C upstream checkout --detach "$UPSTREAM_COMMIT"
+
+node --test strict-proof-report.test.mjs
+node audit.mjs upstream
+```
+
+Extract each survey artifact so its contents are under
+`build/proof-term-artifacts/proof-term-survey-N/` (with `inventory.json` and
+`proof-term-survey/survey/` at that artifact root), then run:
+
+```sh
+GITHUB_SHA="$TRANSLATOR_COMMIT" GITHUB_RUN_ID="$WORKFLOW_RUN_ID" \
+  node strict-proof-report.mjs build/proof-term-artifacts all
+```
+
+Use `focused` instead of `all` for a one-artifact focused run. Locally,
+`STRICT_UPSTREAM_ROOT` may point the report to the pinned upstream Git
+checkout; CI uses the default `upstream` directory. The report verifies the
+artifact inventory against a fresh audit, matches source and run metadata,
+checks strict markers and stored theories, and validates the existing
+Isabelle session and oracle evidence. The Node regression suite also rejects
+missing schema or manifest rows, removed proof evidence, altered rewritten
+input bytes, and input bytes that differ from the deterministic pinned-source
+rewrite. The provenance checks do not replace full-scope accounting or the
+separate complete-coverage gate.
+
+The provenance-only tamper probe was also run against the downloaded focused
+`proof-term-survey-0` artifact from run
+[53077974692](https://github.com/stockedge/lean4-isabelle/actions/runs/53077974692).
+The original manifest and rewritten input passed; removing that file’s
+manifest row, changing a byte in its archived Lean input, and removing the
+schema each failed validation. This probe exercises the provenance checks on
+real downloaded files; it is not a claim that this historical artifact passes
+the full strict-theory report for the later translator revisions.
+
 For the `trivial` source term, the certificate marker retains the raw source
 constant and the exported environment entry. The independent source-term
 validator accepts this one conversion only when the entry has the exact name
