@@ -122,3 +122,43 @@ test('rejects changed conjunction slots and projection endpoints in raw certific
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongEndpoint.type,valueRaw:wrongEndpoint.value}),
     /exact declaration conclusion type/)
 })
+
+test('reconstructs exact True introduction and False elimination certificates',()=>{
+  const trueType=constExpr('True')
+  const trueValue=constExpr('True.intro')
+  const truth=reconstructStrictSourceCertificate({typeRaw:trueType,valueRaw:trueValue})
+  assert.deepEqual(truth,{formula:'SCTrue',proof:'SCTrueIntro',goalText:'True',
+    bodyGoalText:'True',dataNames:[]})
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(trueType),valueRawJson:JSON.stringify(trueValue),
+    formula:'SCTrue',proof:'SCTrueIntro'})
+
+  const falseElimType=forall('P',sortProp,forall('h',constExpr('False'),bvar(1)))
+  const falseElimValue=lam('P',sortProp,lam('h',constExpr('False'),
+    apps({kind:'const',name:'False.elim',levels:[{kind:'zero'}]},bvar(1),bvar(0))))
+  const eliminated=reconstructStrictSourceCertificate({typeRaw:falseElimType,valueRaw:falseElimValue})
+  assert.deepEqual(eliminated,{formula:'SCImp (SCFalse) (SCAtom 0)',
+    proof:'SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))',
+    goalText:'(\\<forall>x0::bool. (False \\<longrightarrow> x0))',
+    bodyGoalText:'(False \\<longrightarrow> x0)',dataNames:['x0']})
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(falseElimType),
+    valueRawJson:JSON.stringify(falseElimValue),formula:eliminated.formula,proof:eliminated.proof})
+})
+
+test('rejects False elimination with wrong universes, premise, or target',()=>{
+  const falseElimType=forall('P',sortProp,forall('h',constExpr('False'),bvar(1)))
+  const falseElim=(levels,target,premise)=>lam('P',sortProp,lam('h',constExpr('False'),
+    apps({kind:'const',name:'False.elim',levels},target,premise)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:falseElimType,
+    valueRaw:falseElim([],bvar(1),bvar(0))}),/False\.elim has an unsupported universe level/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:falseElimType,
+    valueRaw:falseElim([{kind:'succ',of:{kind:'zero'}}],bvar(1),bvar(0))}),/False\.elim/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:falseElimType,
+    valueRaw:falseElim([{kind:'zero'}],bvar(0),bvar(0))}),/proof binder as an atom/)
+  const wrongPremiseType=forall('P',sortProp,forall('h',bvar(0),bvar(1)))
+  const wrongPremiseValue=lam('P',sortProp,lam('h',bvar(0),
+    falseElim([{kind:'zero'}],bvar(1),bvar(0)).body.body))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongPremiseType,
+    valueRaw:wrongPremiseValue}),/False\.elim argument is not an exact False proof/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
+    valueRaw:{kind:'const',name:'True.intro',levels:[{kind:'zero'}]}}),/not a supported local proof/)
+})

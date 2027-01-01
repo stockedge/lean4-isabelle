@@ -2,13 +2,116 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {renderStrictProofPart,splitStrictProofTheory} from './strict-proof-split.mjs'
 import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
+import {reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
 
-const preamble="datatype strict_cert_formula = SCAtom nat | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula\ndatatype strict_cert_proof = SCHyp nat | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\nfun strict_cert_check :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n  \"strict_cert_check G (SCHyp n) A = (n < length G \\<and> nth G n = A)\"\n| \"strict_cert_check G (SCLam p) (SCImp A B) = strict_cert_check (A # G) p B\"\n| \"strict_cert_check G (SCLam p) (SCAnd A B) = False\"\n| \"strict_cert_check G (SCApp A f x) B = (strict_cert_check G f (SCImp A B) \\<and> strict_cert_check G x A)\"\n| \"strict_cert_check G (SCAndIntro p q) (SCAnd A B) = (strict_cert_check G p A \\<and> strict_cert_check G q B)\"\n| \"strict_cert_check G (SCAndIntro p q) A = False\"\n| \"strict_cert_check G (SCAndLeft A B p) C = (C = A \\<and> strict_cert_check G p (SCAnd A B))\"\n| \"strict_cert_check G (SCAndRight A B p) C = (C = B \\<and> strict_cert_check G p (SCAnd A B))\"\n| \"strict_cert_check G (SCLam p) A = False\"\ninductive strict_cert_typing :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n  strict_cert_hyp: \"n < length G \\<Longrightarrow> nth G n = A \\<Longrightarrow> strict_cert_typing G (SCHyp n) A\"\n| strict_cert_lam: \"strict_cert_typing (A # G) p B \\<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)\"\n| strict_cert_app: \"strict_cert_typing G f (SCImp A B) \\<Longrightarrow> strict_cert_typing G x A \\<Longrightarrow> strict_cert_typing G (SCApp A f x) B\"\n| strict_cert_and: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G q B \\<Longrightarrow> strict_cert_typing G (SCAndIntro p q) (SCAnd A B)\"\n| strict_cert_and_left: \"strict_cert_typing G p (SCAnd A B) \\<Longrightarrow> strict_cert_typing G (SCAndLeft A B p) A\"\n| strict_cert_and_right: \"strict_cert_typing G p (SCAnd A B) \\<Longrightarrow> strict_cert_typing G (SCAndRight A B p) B\"\nlemma strict_cert_check_sound: \"strict_cert_check G p A \\<Longrightarrow> strict_cert_typing G p A\"\nproof (induction p arbitrary: G A)\n  case (SCHyp n)\n  then show ?case by (auto intro: strict_cert_typing.strict_cert_hyp)\nnext\n  case (SCLam p)\n  then show ?case\n  proof (cases A)\n    case (SCAtom n)\n    then show ?thesis using SCLam.prems by simp\n  next\n    case (SCAnd B C)\n    then show ?thesis using SCLam.prems by simp\n  next\n    case (SCImp B C)\n    have body: \"strict_cert_typing (B # G) p C\"\n      using SCLam.IH[of \"B # G\" C] SCLam.prems SCImp by simp\n    show ?thesis using strict_cert_typing.strict_cert_lam[OF body] SCImp by simp\n  qed\nnext\n  case (SCApp A f x)\n  then show ?case by (auto intro: strict_cert_typing.strict_cert_app)\nnext\n  case (SCAndIntro p q)\n  show ?case\n  proof (cases A)\n    case (SCAtom n)\n    then show ?thesis using SCAndIntro.prems by simp\n  next\n    case (SCImp B C)\n    then show ?thesis using SCAndIntro.prems by simp\n  next\n    case (SCAnd B C)\n    have left: \"strict_cert_typing G p B\"\n      using SCAndIntro.IH(1)[of G B] SCAndIntro.prems SCAnd by simp\n    have right: \"strict_cert_typing G q C\"\n      using SCAndIntro.IH(2)[of G C] SCAndIntro.prems SCAnd by simp\n    show ?thesis using strict_cert_typing.strict_cert_and[OF left right] SCAnd by simp\n  qed\nnext\n  case (SCAndLeft A B p)\n  then show ?case by (auto intro: strict_cert_typing.strict_cert_and_left)\nnext\n  case (SCAndRight A B p)\n  then show ?case by (auto intro: strict_cert_typing.strict_cert_and_right)\nqed\nlemma strict_cert_bad_slot_rejected: \"\\<not> strict_cert_check [] (SCHyp 2) (SCAtom 0)\" by simp\nlemma strict_cert_bad_app_argument_rejected: \"\\<not> strict_cert_check [SCAtom 0, SCImp (SCAtom 1) (SCAtom 0)] (SCApp (SCAtom 1) (SCHyp 1) (SCHyp 0)) (SCAtom 0)\" by simp\nfun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n  \"strict_cert_holds r (SCAtom n) = r n\"\n| \"strict_cert_holds r (SCImp A B) = (strict_cert_holds r A \\<longrightarrow> strict_cert_holds r B)\"\n| \"strict_cert_holds r (SCAnd A B) = (strict_cert_holds r A \\<and> strict_cert_holds r B)\"\nlemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\<in> set G. strict_cert_holds r B) \\<Longrightarrow> strict_cert_holds r A\"\n  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem)\nlemma strict_cert_sound: \"strict_cert_check [] p A \\<Longrightarrow> strict_cert_holds r A\"\n  using strict_cert_typing_sound[OF strict_cert_check_sound] by simp\n"
+const preamble=String.raw`datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula
+datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof
+fun strict_cert_check :: "strict_cert_formula list \<Rightarrow> strict_cert_proof \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
+  "strict_cert_check G (SCHyp n) A = (n < length G \<and> nth G n = A)"
+| "strict_cert_check G SCTrueIntro A = (A = SCTrue)"
+| "strict_cert_check G (SCFalseElim A p) B = (A = B \<and> strict_cert_check G p SCFalse)"
+| "strict_cert_check G (SCLam p) (SCImp A B) = strict_cert_check (A # G) p B"
+| "strict_cert_check G (SCLam p) (SCAnd A B) = False"
+| "strict_cert_check G (SCApp A f x) B = (strict_cert_check G f (SCImp A B) \<and> strict_cert_check G x A)"
+| "strict_cert_check G (SCAndIntro p q) (SCAnd A B) = (strict_cert_check G p A \<and> strict_cert_check G q B)"
+| "strict_cert_check G (SCAndIntro p q) A = False"
+| "strict_cert_check G (SCAndLeft A B p) C = (C = A \<and> strict_cert_check G p (SCAnd A B))"
+| "strict_cert_check G (SCAndRight A B p) C = (C = B \<and> strict_cert_check G p (SCAnd A B))"
+| "strict_cert_check G (SCLam p) A = False"
+inductive strict_cert_typing :: "strict_cert_formula list \<Rightarrow> strict_cert_proof \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
+  strict_cert_hyp: "n < length G \<Longrightarrow> nth G n = A \<Longrightarrow> strict_cert_typing G (SCHyp n) A"
+| strict_cert_true: "strict_cert_typing G SCTrueIntro SCTrue"
+| strict_cert_false_elim: "strict_cert_typing G p SCFalse \<Longrightarrow> strict_cert_typing G (SCFalseElim A p) A"
+| strict_cert_lam: "strict_cert_typing (A # G) p B \<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)"
+| strict_cert_app: "strict_cert_typing G f (SCImp A B) \<Longrightarrow> strict_cert_typing G x A \<Longrightarrow> strict_cert_typing G (SCApp A f x) B"
+| strict_cert_and: "strict_cert_typing G p A \<Longrightarrow> strict_cert_typing G q B \<Longrightarrow> strict_cert_typing G (SCAndIntro p q) (SCAnd A B)"
+| strict_cert_and_left: "strict_cert_typing G p (SCAnd A B) \<Longrightarrow> strict_cert_typing G (SCAndLeft A B p) A"
+| strict_cert_and_right: "strict_cert_typing G p (SCAnd A B) \<Longrightarrow> strict_cert_typing G (SCAndRight A B p) B"
+lemma strict_cert_check_sound: "strict_cert_check G p A \<Longrightarrow> strict_cert_typing G p A"
+proof (induction p arbitrary: G A)
+  case (SCHyp n)
+  then show ?case by (auto intro: strict_cert_typing.strict_cert_hyp)
+next
+  case SCTrueIntro
+  then show ?case by (auto intro: strict_cert_typing.strict_cert_true)
+next
+  case (SCFalseElim A p)
+  then show ?case by (auto intro: strict_cert_typing.strict_cert_false_elim)
+next
+  case (SCLam p)
+  then show ?case
+  proof (cases A)
+    case (SCAtom n)
+    then show ?thesis using SCLam.prems by simp
+  next
+    case SCTrue
+    then show ?thesis using SCLam.prems by simp
+  next
+    case SCFalse
+    then show ?thesis using SCLam.prems by simp
+  next
+    case (SCAnd B C)
+    then show ?thesis using SCLam.prems by simp
+  next
+    case (SCImp B C)
+    have body: "strict_cert_typing (B # G) p C"
+      using SCLam.IH[of "B # G" C] SCLam.prems SCImp by simp
+    show ?thesis using strict_cert_typing.strict_cert_lam[OF body] SCImp by simp
+  qed
+next
+  case (SCApp A f x)
+  then show ?case by (auto intro: strict_cert_typing.strict_cert_app)
+next
+  case (SCAndIntro p q)
+  show ?case
+  proof (cases A)
+    case (SCAtom n)
+    then show ?thesis using SCAndIntro.prems by simp
+  next
+    case SCTrue
+    then show ?thesis using SCAndIntro.prems by simp
+  next
+    case SCFalse
+    then show ?thesis using SCAndIntro.prems by simp
+  next
+    case (SCImp B C)
+    then show ?thesis using SCAndIntro.prems by simp
+  next
+    case (SCAnd B C)
+    have left: "strict_cert_typing G p B"
+      using SCAndIntro.IH(1)[of G B] SCAndIntro.prems SCAnd by simp
+    have right: "strict_cert_typing G q C"
+      using SCAndIntro.IH(2)[of G C] SCAndIntro.prems SCAnd by simp
+    show ?thesis using strict_cert_typing.strict_cert_and[OF left right] SCAnd by simp
+  qed
+next
+  case (SCAndLeft A B p)
+  then show ?case by (auto intro: strict_cert_typing.strict_cert_and_left)
+next
+  case (SCAndRight A B p)
+  then show ?case by (auto intro: strict_cert_typing.strict_cert_and_right)
+qed
+lemma strict_cert_bad_slot_rejected: "\<not> strict_cert_check [] (SCHyp 2) (SCAtom 0)" by simp
+lemma strict_cert_bad_app_argument_rejected: "\<not> strict_cert_check [SCAtom 0, SCImp (SCAtom 1) (SCAtom 0)] (SCApp (SCAtom 1) (SCHyp 1) (SCHyp 0)) (SCAtom 0)" by simp
+lemma strict_cert_bad_false_elim_rejected: "\<not> strict_cert_check [SCFalse] (SCFalseElim (SCAtom 0) (SCHyp 0)) (SCAtom 1)" by simp
+fun strict_cert_holds :: "(nat \<Rightarrow> bool) \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
+  "strict_cert_holds r (SCAtom n) = r n"
+| "strict_cert_holds r (SCImp A B) = (strict_cert_holds r A \<longrightarrow> strict_cert_holds r B)"
+| "strict_cert_holds r (SCAnd A B) = (strict_cert_holds r A \<and> strict_cert_holds r B)"
+| "strict_cert_holds r SCTrue = True"
+| "strict_cert_holds r SCFalse = False"
+lemma strict_cert_typing_sound: "strict_cert_typing G p A \<Longrightarrow> (\<forall>B \<in> set G. strict_cert_holds r B) \<Longrightarrow> strict_cert_holds r A"
+  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem)
+lemma strict_cert_sound: "strict_cert_check [] p A \<Longrightarrow> strict_cert_holds r A"
+  using strict_cert_typing_sound[OF strict_cert_check_sound] by simp
+`
 
 const rawSort={kind:'sort',level:{kind:'zero'}}
+const rawConst=name=>({kind:'const',name,levels:[]})
 const rawBvar=index=>({kind:'bvar',index:String(index)})
 const rawForall=(name,domain,body)=>({kind:'forallE',name,binderInfo:'default',domain,body})
 const rawLam=(name,domain,body)=>({kind:'lam',name,binderInfo:'default',domain,body})
+const rawApps=(fn,...args)=>args.reduce((functionExpr,argument)=>({kind:'app',function:functionExpr,argument}),fn)
 const typeRawJson=JSON.stringify(rawForall('P',rawSort,rawForall('h',rawBvar(0),rawBvar(1))))
 const valueRawJson=JSON.stringify(rawLam('P',rawSort,rawLam('h',rawBvar(0),rawBvar(0))))
 const formula='SCImp (SCAtom 0) (SCAtom 0)'
@@ -35,6 +138,45 @@ lemma l2: "True"
   by simp
 end
 `
+
+function sourceCertificateBlock({id,name,line,typeRaw,valueRaw}){
+  const typeRawJson=JSON.stringify(typeRaw),valueRawJson=JSON.stringify(valueRaw)
+  const reconstructed=reconstructStrictSourceCertificate({typeRaw,valueRaw})
+  const checker=`strict_cert_checked_${id}`
+  const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${id} line ${line} *)`
+  const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${id} checker ${checker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} formula ${JSON.stringify(reconstructed.formula)} proof ${JSON.stringify(reconstructed.proof)} *)`
+  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: bool`).join('\n')
+  const proofStart=reconstructed.dataNames.length?'proof (rule allI)+\n':'proof -\n'
+  const proofBody=proofStart+`${fixed}\n`+
+    `  have strict_cert_valid_${id}: "strict_cert_holds (\\<lambda>i. nth [${reconstructed.dataNames.join(', ')}] i) (${reconstructed.formula})"\n`+
+    `    by (rule strict_cert_sound[OF ${checker}])\n`+
+    `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n`+
+    `  show "${reconstructed.bodyGoalText}" using strict_cert_valid_${id} .\nqed`
+  const checkerLemma=`lemma ${checker}: "strict_cert_check [] (${reconstructed.proof}) (${reconstructed.formula})"\n  by (simp add: strict_cert_check.simps)\n`
+  const lemma=`lemma ${id}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n`+
+    `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${id} ${checker}}) then () else error "oracle dependency: ${id}"\\<close>\n`
+  return checkerLemma+lemma
+}
+
+test('splitter independently binds True and False source certificate blocks',()=>{
+  const trueType=rawConst('True'),trueValue=rawConst('True.intro')
+  const falseType=rawForall('P',rawSort,rawForall('h',rawConst('False'),rawBvar(1)))
+  const falseValue=rawLam('P',rawSort,rawLam('h',rawConst('False'),
+    rawApps({kind:'const',name:'False.elim',levels:[{kind:'zero'}]},rawBvar(1),rawBvar(0))))
+  const checkedTheory=`theory TruthCertificate imports Main begin\n${preamble}`+
+    sourceCertificateBlock({id:'l0',name:'truth',line:1,typeRaw:trueType,valueRaw:trueValue})+
+    sourceCertificateBlock({id:'l1',name:'false_elim',line:2,typeRaw:falseType,valueRaw:falseValue})+'end\n'
+  const plan=splitStrictProofTheory(checkedTheory)
+  assert.deepEqual(plan.certificates.map(item=>item.name),['truth','false_elim'])
+  const tampered=checkedTheory.replace('proof "SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))"',
+    'proof "SCLam (SCFalseElim (SCAtom 1) (SCHyp 0))"')
+  assert.throws(()=>splitStrictProofTheory(tampered),/does not match|differs|certificate/)
+  const malformedFalseValue=structuredClone(falseValue)
+  malformedFalseValue.body.body.function.function.levels=[{kind:'succ',of:{kind:'zero'}}]
+  const malformedUniverse=checkedTheory.replace(JSON.stringify(JSON.stringify(falseValue)),
+    JSON.stringify(JSON.stringify(malformedFalseValue)))
+  assert.throws(()=>splitStrictProofTheory(malformedUniverse),/False\.elim has an unsupported universe level/)
+})
 
 test('split theories keep each certificate checker and shared preamble with its source lemma',()=>{
   const plan=splitStrictProofTheory(theory)

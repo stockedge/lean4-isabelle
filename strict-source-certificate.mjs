@@ -25,9 +25,9 @@ function appParts(expr){
   return {head,args}
 }
 
-function namedApp(expr,name,arity){
+function namedApp(expr,name,arity,levels=[]){
   const {head,args}=appParts(expr)
-  if(head?.kind!=='const'||head.name!==name||!Array.isArray(head.levels)||head.levels.length!==0||args.length!==arity)
+  if(head?.kind!=='const'||head.name!==name||stableJson(head.levels)!==stableJson(levels)||args.length!==arity)
     return undefined
   return args
 }
@@ -43,6 +43,10 @@ function formulaOf(context,rawExpr){
     const atomIndex=context.slice(0,position+1).filter(item=>item.kind==='atom').length-1
     return {kind:'atom',index:atomIndex}
   }
+  if(expr?.kind==='const'&&Array.isArray(expr.levels)&&expr.levels.length===0){
+    if(expr.name==='True')return {kind:'true'}
+    if(expr.name==='False')return {kind:'false'}
+  }
   if(expr?.kind==='forallE'){
     const left=formulaOf(context,expr.domain)
     const right=formulaOf([...context,{kind:'proof',formula:left}],expr.body)
@@ -54,13 +58,17 @@ function formulaOf(context,rawExpr){
 }
 
 function formulaText(formula){
-  return formula.kind==='atom'?`SCAtom ${formula.index}`:
-    formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
+  if(formula.kind==='atom')return `SCAtom ${formula.index}`
+  if(formula.kind==='true')return 'SCTrue'
+  if(formula.kind==='false')return 'SCFalse'
+  return formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
 }
 
 function proofText(proof){
   if(proof.kind==='hyp')return `SCHyp ${proof.index}`
+  if(proof.kind==='trueIntro')return 'SCTrueIntro'
+  if(proof.kind==='falseElim')return `SCFalseElim (${formulaText(proof.target)}) (${proofText(proof.proof)})`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
   if(proof.kind==='app')return `SCApp (${formulaText(proof.domain)}) (${proofText(proof.function)}) (${proofText(proof.argument)})`
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
@@ -77,6 +85,19 @@ function proofOf(context,rawExpr){
     if(position<0||context[position]?.kind!=='proof')fail('proof references an out-of-range or non-proof binder')
     const proofIndex=context.slice(position+1).filter(item=>item.kind==='proof').length
     return {proof:{kind:'hyp',index:proofIndex},formula:context[position].formula}
+  }
+  const expressionHead=appParts(expr).head
+  if(expressionHead?.kind==='const'&&expressionHead.name==='False.elim'&&
+      stableJson(expressionHead.levels)!==stableJson([{kind:'zero'}]))
+    fail('False.elim has an unsupported universe level')
+  const trueIntro=namedApp(expr,'True.intro',0)
+  if(trueIntro)return {proof:{kind:'trueIntro'},formula:{kind:'true'}}
+  const falseElim=namedApp(expr,'False.elim',2,[{kind:'zero'}])
+  if(falseElim){
+    const target=formulaOf(context,falseElim[0])
+    const contradiction=proofOf(context,falseElim[1])
+    if(contradiction.formula?.kind!=='false')fail('False.elim argument is not an exact False proof')
+    return {proof:{kind:'falseElim',target,proof:contradiction.proof},formula:target}
   }
   const intro=namedApp(expr,'And.intro',4)
   if(intro){
@@ -107,8 +128,10 @@ function proofOf(context,rawExpr){
 }
 
 function formulaAsGoal(formula,dataNames){
-  return formula.kind==='atom'?dataNames[formula.index]:
-    formula.kind==='imp'?`(${formulaAsGoal(formula.left,dataNames)} \\<longrightarrow> ${formulaAsGoal(formula.right,dataNames)})`:
+  if(formula.kind==='atom')return dataNames[formula.index]
+  if(formula.kind==='true')return 'True'
+  if(formula.kind==='false')return 'False'
+  return formula.kind==='imp'?`(${formulaAsGoal(formula.left,dataNames)} \\<longrightarrow> ${formulaAsGoal(formula.right,dataNames)})`:
     `(${formulaAsGoal(formula.left,dataNames)} \\<and> ${formulaAsGoal(formula.right,dataNames)})`
 }
 
@@ -186,7 +209,8 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const validName=`strict_cert_valid_${lemma}`
   const valuation=`(\\<lambda>i. nth [${reconstructed.dataNames.join(', ')}] i)`
   const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: bool`).join('\n')
-  const proofBody=`proof (rule allI)+\n${fixed}\n`+
+  const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
+  const proofBody=proofStart+`${fixed}\n`+
     `  have ${validName}: "strict_cert_holds ${valuation} (${formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
     `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n`+

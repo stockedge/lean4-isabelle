@@ -60,11 +60,15 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
-assert.equal(certificatePlan.certificates.length,5,
+assert.equal(certificatePlan.certificates.length,7,
   'generated source certificates must independently reconstruct from their raw Lean expressions')
 for(const name of ['strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)
+}
+for(const name of ['strict_cert_true_intro','strict_cert_false_elim']){
+  assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
+    `${name} must independently reconstruct from its raw Lean expressions`)
 }
 const andIntroMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_and_intro'))
 assert.ok(andIntroMarker,'generated conjunction introduction certificate marker must exist')
@@ -75,6 +79,15 @@ assert.notEqual(alteredAndIntroMarker,andIntroMarker,
 assert.throws(()=>splitStrictProofTheory(theory.replace(andIntroMarker,alteredAndIntroMarker)),
   /does not match|differs|certificate/,
   'the independent parser must reject a coordinated same-typed conjunction slot swap')
+const trueMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_true_intro'))
+assert.ok(trueMarker,'generated True.intro certificate marker must exist')
+assert.match(trueMarker,/formula "SCTrue" proof "SCTrueIntro"/)
+const falseMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_false_elim'))
+assert.ok(falseMarker,'generated False.elim certificate marker must exist')
+assert.match(falseMarker,/formula "SCImp \(SCFalse\) \(SCAtom 0\)" proof "SCLam \(SCFalseElim \(SCAtom 0\) \(SCHyp 0\)\)"/)
+assert.throws(()=>splitStrictProofTheory(theory.replace(falseMarker,falseMarker.replace('SCFalseElim (SCAtom 0) (SCHyp 0)','SCFalseElim (SCAtom 1) (SCHyp 0)'))),
+  /does not match|differs|certificate/,
+  'the independent parser must reject a False.elim certificate with a changed target')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
