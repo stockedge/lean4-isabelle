@@ -8278,10 +8278,17 @@ private def strictCertDependenciesJsonField (env : Environment) (sourceEnv? : Op
   return strictJsonString (Json.arr evidence).compress
 
 private def strictPreludeBodyAvailable (env sourceEnv : Environment) (name : Name) : Bool := Id.run do
-  let some (.axiomInfo publicDecl) := env.find? name | return false
   let some (.thmInfo declaration) := sourceEnv.find? name | return false
-  if publicDecl.levelParams != declaration.levelParams ||
-      publicDecl.type.consumeMData != declaration.type.consumeMData then return false
+  let visibleDeclarationMatches := match env.find? name with
+    | some (.axiomInfo publicDecl) =>
+        publicDecl.levelParams == declaration.levelParams &&
+          publicDecl.type.consumeMData == declaration.type.consumeMData
+    | some (.thmInfo publicDecl) =>
+        publicDecl.levelParams == declaration.levelParams &&
+          publicDecl.type.consumeMData == declaration.type.consumeMData &&
+          publicDecl.value.consumeMData == declaration.value.consumeMData
+    | _ => false
+  unless visibleDeclarationMatches do return false
   let some visibleModuleIdx := env.getModuleIdxFor? name | return false
   let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | return false
   let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | return false

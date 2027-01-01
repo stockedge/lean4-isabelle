@@ -103,6 +103,7 @@ export function splitStrictProofTheory(sourceTheory){
         throw Error(`source certificate checker proof differs from the exact executable predicate for ${id}`)
       certificates.push({name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,formula,proof,
+        dependencyEnvRawJson:JSON.parse(JSON.parse(dependencyEnvRawJson)),
         markerSha256:createHash('sha256').update(certificateMarkers[0]).digest('hex'),
         checkedBlockSha256:createHash('sha256').update(checker.text+certificateSourceBlock).digest('hex')})
       blocks[index]=checker.text+blocks[index]
