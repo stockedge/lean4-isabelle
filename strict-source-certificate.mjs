@@ -309,7 +309,10 @@ function certifiedSourceDependency(evidence,name){
     const equality=appExpr(constant('Eq',[succZero]),sortZero,bvar(0),constant('True'))
     const type=binder('forallE','p','implicit',sortZero,
       binder('forallE','h','default',equality,bvar(1)))
-    return entry.kind==='theorem'&&entry.levelParams.length===0&&stableJson(entry.type)===stableJson(type)
+    const expectedHash='9fd8896e6589cf37c7cc7039e00a986754b662b18c0c1794ca9facc7d338c039'
+    return entry.kind==='theorem'&&entry.levelParams.length===0&&
+      sameRawDeclarationExpr(entry.type,type)&&
+      createHash('sha256').update(stableJson(entry)).digest('hex')===expectedHash
   }
   const exactHashes={
     'Eq.symm':'515398b751e09782c630a4df798bd34541e8b1e7d1c1b4e2dc52cd50506847fe',

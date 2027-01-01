@@ -1,0 +1,265 @@
+{
+  "kind": "theorem",
+  "levelParams": [],
+  "name": "of_eq_true",
+  "type": {
+    "binderInfo": "implicit",
+    "body": {
+      "binderInfo": "default",
+      "body": {
+        "index": "1",
+        "kind": "bvar"
+      },
+      "domain": {
+        "argument": {
+          "kind": "const",
+          "levels": [],
+          "name": "True"
+        },
+        "function": {
+          "argument": {
+            "index": "0",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "kind": "sort",
+              "level": {
+                "kind": "zero"
+              }
+            },
+            "function": {
+              "kind": "const",
+              "levels": [
+                {
+                  "kind": "succ",
+                  "of": {
+                    "kind": "zero"
+                  }
+                }
+              ],
+              "name": "Eq"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "kind": "app"
+      },
+      "kind": "forallE",
+      "name": "h"
+    },
+    "domain": {
+      "kind": "sort",
+      "level": {
+        "kind": "zero"
+      }
+    },
+    "kind": "forallE",
+    "name": "p"
+  },
+  "value": {
+    "binderInfo": "implicit",
+    "body": {
+      "binderInfo": "default",
+      "body": {
+        "argument": {
+          "argument": {
+            "index": "0",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "kind": "const",
+              "levels": [],
+              "name": "True"
+            },
+            "function": {
+              "argument": {
+                "index": "1",
+                "kind": "bvar"
+              },
+              "function": {
+                "argument": {
+                  "kind": "sort",
+                  "level": {
+                    "kind": "zero"
+                  }
+                },
+                "function": {
+                  "kind": "const",
+                  "levels": [
+                    {
+                      "kind": "succ",
+                      "of": {
+                        "kind": "zero"
+                      }
+                    }
+                  ],
+                  "name": "Eq.symm"
+                },
+                "kind": "app"
+              },
+              "kind": "app"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "function": {
+          "argument": {
+            "index": "1",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "kind": "const",
+              "levels": [],
+              "name": "trivial"
+            },
+            "function": {
+              "argument": {
+                "binderInfo": "default",
+                "body": {
+                  "binderInfo": "default",
+                  "body": {
+                    "index": "1",
+                    "kind": "bvar"
+                  },
+                  "domain": {
+                    "argument": {
+                      "index": "0",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "argument": {
+                        "kind": "const",
+                        "levels": [],
+                        "name": "True"
+                      },
+                      "function": {
+                        "argument": {
+                          "kind": "sort",
+                          "level": {
+                            "kind": "zero"
+                          }
+                        },
+                        "function": {
+                          "kind": "const",
+                          "levels": [
+                            {
+                              "kind": "succ",
+                              "of": {
+                                "kind": "zero"
+                              }
+                            }
+                          ],
+                          "name": "Eq"
+                        },
+                        "kind": "app"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "kind": "lam",
+                  "name": "h._@.Init.SimpLemmas.3252497304._hygCtx._hyg.16"
+                },
+                "domain": {
+                  "kind": "sort",
+                  "level": {
+                    "kind": "zero"
+                  }
+                },
+                "kind": "lam",
+                "name": "x._@.Init.SimpLemmas.3252497304._hygCtx._hyg.15"
+              },
+              "function": {
+                "argument": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "True"
+                },
+                "function": {
+                  "argument": {
+                    "kind": "sort",
+                    "level": {
+                      "kind": "zero"
+                    }
+                  },
+                  "function": {
+                    "kind": "const",
+                    "levels": [
+                      {
+                        "kind": "zero"
+                      },
+                      {
+                        "kind": "succ",
+                        "of": {
+                          "kind": "zero"
+                        }
+                      }
+                    ],
+                    "name": "Eq.rec"
+                  },
+                  "kind": "app"
+                },
+                "kind": "app"
+              },
+              "kind": "app"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "kind": "app"
+      },
+      "domain": {
+        "argument": {
+          "kind": "const",
+          "levels": [],
+          "name": "True"
+        },
+        "function": {
+          "argument": {
+            "index": "0",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "kind": "sort",
+              "level": {
+                "kind": "zero"
+              }
+            },
+            "function": {
+              "kind": "const",
+              "levels": [
+                {
+                  "kind": "succ",
+                  "of": {
+                    "kind": "zero"
+                  }
+                }
+              ],
+              "name": "Eq"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "kind": "app"
+      },
+      "kind": "lam",
+      "name": "h"
+    },
+    "domain": {
+      "kind": "sort",
+      "level": {
+        "kind": "zero"
+      }
+    },
+    "kind": "lam",
+    "name": "p"
+  }
+}

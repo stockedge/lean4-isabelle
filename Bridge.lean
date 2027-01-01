@@ -8365,7 +8365,7 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
   | .trivial => #[``trivial]
   | .rflNatRefl _ => #[``rfl]
   | .eqSelf proof => strictCertDependencies proof ++ #[``eq_self, ``eq_true, ``propext, ``trivial]
-  | .ofEqTrue proof => strictCertDependencies proof ++ #[``of_eq_true]
+  | .ofEqTrue proof => strictCertDependencies proof ++ #[``of_eq_true, ``Eq.symm, ``trivial]
   | .dependency name argumentProofs proof =>
       #[name] ++ argumentProofs.flatMap strictCertDependencies ++ strictCertDependencies proof
   | .falseElim _ proof => strictCertDependencies proof

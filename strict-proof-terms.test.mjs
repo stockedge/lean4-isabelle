@@ -383,7 +383,7 @@ const dependencyToken=eqSelfMarker.match(/dependency-env-raw-json ("(?:\\.|[^"\\
 assert.ok(dependencyToken,'the certificate must bind transitive source declaration evidence')
 const dependencyEvidence=JSON.parse(JSON.parse(dependencyToken[1]))
 assert.deepEqual(dependencyEvidence.map(entry=>entry.name),
-  ['eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
+  ['Eq.symm','eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
   'the exact proof chain must include all transitive declarations and its axiom')
 const replaceDependencyEvidence=(entries)=>eqSelfMarker.replace(dependencyToken[1],JSON.stringify(JSON.stringify(entries)))
 assert.throws(()=>splitStrictProofTheory(theory.replace(eqSelfMarker,

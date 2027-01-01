@@ -219,7 +219,7 @@ assert.equal(simpAllCertificate.formula,
   'SCNatEq (SCNatOfNat 1) (SCNatOfNat 1)',
   'the reflexivity premise must conclude the exact source equality')
 assert.deepEqual(JSON.parse(simpAllCertificate.dependencyEnvRawJson).map(entry=>entry.name),
-  ['eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
+  ['Eq.symm','eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
   'the wrapper certificate must retain its exact transitive declaration closure')
 for (const marker of equalityMarkers.accepted) assertEmittedProofGrammar(equalityBlockFor(marker))
 const arbitraryAxiom = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_arbitrary'))

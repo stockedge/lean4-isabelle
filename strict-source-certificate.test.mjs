@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs'
 import {assertStrictSourceCertificate,reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
 
 const equalityDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-source-dependency-fixture.json',import.meta.url),'utf8'))
+const ofEqTrueDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-of-eq-true-dependency-fixture.json',import.meta.url),'utf8'))
+const ofEqTrueShardCertificate=JSON.parse(readFileSync(new URL('./strict-of-eq-true-shard-fixture.json',import.meta.url),'utf8'))
 
 const sortProp={kind:'sort',level:{kind:'zero'}}
 const bvar=index=>({kind:'bvar',index:String(index)})
@@ -474,6 +476,7 @@ test('rejects swapped Eq.symm endpoints, wrong Eq.trans middle terms, and exactn
 })
 
 test('reconstructs of_eq_true (eq_self n) only with exact transitive declaration bodies',()=>{
+  assertStrictSourceCertificate(ofEqTrueShardCertificate)
   const zero={kind:'zero'},succZero={kind:'succ',of:zero}
   const c=(name,levels=[])=>({kind:'const',name,levels})
   const app3=(head,a,b,d)=>apps(head,a,b,d)
@@ -508,27 +511,27 @@ test('reconstructs of_eq_true (eq_self n) only with exact transitive declaration
       app3(c('Eq',[{kind:'param',name:'u_1'}]),bvar1,bvar0,bvar0),
       apps(c('rfl',[{kind:'param',name:'u_1'}]),bvar1,bvar0)),'default'),'implicit')
   const eqSelf={name:'eq_self',kind:'theorem',levelParams:['u_1'],type:eqSelfType,value:eqSelfValue}
-  const ofEqTrue={name:'of_eq_true',kind:'theorem',levelParams:[],
-    type:forall('p',sort0,forall('h',apps(c('Eq',[succZero]),sort0,bvar0,c('True')),bvar1,'default'),'implicit'),
-    value:lam('p',sort0,lam('h',apps(c('Eq',[succZero]),sort0,bvar0,c('True')),bvar0,'default'),'implicit')}
-  const deps=[eqSelf,eqTrue,ofEqTrue,propext,rfl,trivial]
+  const ofEqTrue=ofEqTrueDeclarationEvidence
+  const eqSymmDecl=equalityDeclarationEvidence.find(entry=>entry.name==='Eq.symm')
+  const deps=[eqSymmDecl,eqSelf,eqTrue,ofEqTrue,propext,rfl,trivial]
   const result=reconstructStrictSourceCertificate({typeRaw:natEqOne,valueRaw:value,dependencyEvidence:deps})
   assert.equal(result.proof,'SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 1)))')
   const renamedEqTrue=structuredClone(eqTrue)
   renamedEqTrue.value.body.body.argument.argument.name='privateTrueIntroBinder'
   renamedEqTrue.value.body.body.argument.function.argument.name='privateReflexivityBinder'
   const renamedResult=reconstructStrictSourceCertificate({typeRaw:natEqOne,valueRaw:value,
-    dependencyEvidence:[eqSelf,renamedEqTrue,ofEqTrue,propext,rfl,trivial]})
+    dependencyEvidence:[eqSymmDecl,eqSelf,renamedEqTrue,ofEqTrue,propext,rfl,trivial]})
   assert.equal(renamedResult.proof,result.proof,
     'alpha-renamed exported binders must preserve the same de Bruijn-bound declaration structure')
-  for(const [name,mutate] of [
-    ['propext',entry=>entry.type.body.body.body.domain={kind:'const',name:'False',levels:[]}],
-    ['eq_true',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
-    ['eq_self',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
-    ['of_eq_true',entry=>entry.type.body.body=bvar(0)]
+  for(const [name,lookupName,mutate] of [
+    ['propext','propext',entry=>entry.type.body.body.body.domain={kind:'const',name:'False',levels:[]}],
+    ['eq_true','eq_true',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
+    ['eq_self','eq_self',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
+    ['of_eq_true body','of_eq_true',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
+    ['of_eq_true type','of_eq_true',entry=>entry.type.body.body=bvar(0)]
   ]){
     const changed=structuredClone(deps)
-    mutate(changed.find(entry=>entry.name===name))
+    mutate(changed.find(entry=>entry.name===lookupName))
     assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEqOne,valueRaw:value,dependencyEvidence:changed}),
       /exact exported transitive declaration evidence/,
       `tampered ${name} evidence must fail closed`)
