@@ -562,9 +562,14 @@ files have resource-error status. Only the completeness gate failed; full
 coverage remains incomplete. The 219 certificates are a subset of the 314
 replayed proofs.
 
-The archived report was copied byte-for-byte from
-`../coverage-strict26/proof-term-coverage.json` and has SHA-256
+The uploaded `proof-term-coverage.json` artifact from run 53091810539 was
+archived byte-for-byte and has SHA-256
 `a72bee13ab830b63ffed89c43cd42a8b5759b5eb140c11bf73345e48ae13c19c`.
+
+Compared with measurement 23, this run observed 16 additional `SCNatRefl`
+certificates and zero certificate losses. Lean's `first_par` can choose
+different proof shapes between runs, so this observed gain is run-specific.
+Four files have resource-error status; shard 10 session 0 timed out.
 
 After this run, the module replay harness was fixed to pass the full generated
 theory into the acceptance-evidence check. The certificate audit also added
@@ -572,7 +577,7 @@ negative tests for forged Nat OfNat instances, universes, carriers, and numeral
 payloads. Focused module-harness CI runs
 [53092850268](https://github.com/stockedge/lean4-isabelle/actions/runs/53092850268)
 and [53092850264](https://github.com/stockedge/lean4-isabelle/actions/runs/53092850264)
-are pending; no result is claimed for them here.
+passed.
 
 The durable report is
 [`proof-term-coverage-53091810539.json`](../reports/proof-term-coverage-53091810539.json).
