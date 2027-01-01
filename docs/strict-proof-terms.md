@@ -818,6 +818,49 @@ SHA-256 is
 The durable report is
 [`proof-term-coverage-53148007832.json`](../reports/proof-term-coverage-53148007832.json).
 
+### Full-scope measurement 31
+
+Run [53210143000](https://github.com/stockedge/lean4-isabelle/actions/runs/53210143000)
+used translator commit `6ed81df6cfbe4e56bbcc007335cdf0eba6e0ef30` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 survey
+shards completed. Isabelle replayed all 390 accepted strict proof terms and
+checked 364 source-term certificates, a subset of those replays; 26 accepted
+terms remain uncertified. Compared with measurement 30, it gained 71 accepted
+proof-term keys and 84 source-term certificate keys, with no accepted keys lost
+when matched by file, source line, and declaration name.
+
+The added certificate cases cover `Eq.mpr` over proposition equality, exact
+closed Nat addition normalization, Bool equality reflexivity, and typed let
+conversion. These remain specific to the checked certificate fragment: closed
+addition operands are required, Bool uses its own value semantics, and let
+conversion checks the exact source binder and value. This does not extend the
+checker to general arithmetic, proposition equality, Bool proofs, or arbitrary
+let reduction.
+
+`tests/elab/extract_lets.lean` has 39 accepted proof terms, all 39 with checked
+source-term certificates, out of 51 candidates. Four files had resource-error
+status. The report records 20,562 unclassified inventory candidates, 2,070
+verified kernel-proof-hole rejections, 17 verified typed-non-proposition
+rejections, and zero verified official-negative-fixture rejections. All shard
+work completed; the only failed gate was completeness, because the survey does
+not account for every candidate.
+
+Focused strict runs
+[53210129068](https://github.com/stockedge/lean4-isabelle/actions/runs/53210129068)
+and
+[53210136695](https://github.com/stockedge/lean4-isabelle/actions/runs/53210136695)
+passed. The source exporter, pinned Lean declaration payloads, primitive
+mapping, Bridge, and certificate checker remain in the trust boundary. These
+measurements check only the supported proof-term fragment and do not establish
+complete Lean proof-term coverage or general semantic preservation.
+
+The archived report matches the supplied CI artifact byte-for-byte. Its
+SHA-256 is
+`FCE69E359EBF20A2458520CE8FB3B6A32000F6A243E1AD51A071E47E267626F2`.
+
+The durable report is
+[`proof-term-coverage-53210143000.json`](../reports/proof-term-coverage-53210143000.json).
+
 Strict rejection diagnostics preserve marker counts separately from dependency
 reference counts. A marker count counts each source-theory-backed rejection
 marker occurrence; it is not a distinct-declaration count. A dependency
