@@ -343,3 +343,33 @@ change the archived full-scope counts.
 
 The durable report is
 [`proof-term-coverage-53072320502.json`](../reports/proof-term-coverage-53072320502.json).
+
+### Full-scope measurement 19
+
+Run [53080320331](https://github.com/stockedge/lean4-isabelle/actions/runs/53080320331),
+at translator commit `d84e7192297e6a24843f9fbda77396016383e5c6`, selected all
+23,039 candidates. The independent rebuild report records 314 accepted strict
+proof terms, all replayed by Isabelle; 19,916 rejections; 2,070 independently
+validated non-proof classifications; 2,809 candidates without strict markers;
+177 unmatched markers; and 20,655 unresolved candidates. The overall strict
+coverage gate remains incomplete.
+
+It checked 171 source-term certificates, up from 134 in measurement 15, with
+all 171 replayed. The new certificates include 36 `SCTrueIntro` conversions
+from exact `trivial` environment declarations and one conjunction proof whose
+`trivial` leaf is nested under `And.intro`. The other 143 accepted proof terms
+still lack certificates. The accepted proof-term set remains the same 314
+source keys as measurement 15.
+
+The workflow's 20 measurements passed, but CI aggregation is still queued. The
+report below is an independent rebuild for that run; no byte-for-byte equality
+claim with the pending CI aggregate is made yet. Focused CI runs 53077390361
+and 53077397783 exposed the stale certificate count and omitted environment
+evidence for a nested `trivial` proof. The follow-up gathers that evidence from
+the structurally validated proof tree and rejects evidence present only in a
+type or metadata. These focused failures do not change the archived report's
+counts.
+
+The durable independent report is
+[`proof-term-coverage-53080320331.json`](../reports/proof-term-coverage-53080320331.json),
+SHA-256 `a8c43636efa4a46763ec184cfed2ec0e3d9696ac0379803e4f5922ae9fdc250e`.
