@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {resolve} from 'node:path'
+import {regexCandidates} from './declaration-audit.mjs'
+import {rewriteSurveyExamples} from './survey-provenance.mjs'
+import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {sourceMarkerMatches} from './strict-proof-evidence.mjs'
+import {assertStrictSourceCertificate} from './strict-source-certificate.mjs'
+
+const upstream=process.env.UPSTREAM_ROOT
+assert.ok(upstream,'UPSTREAM_ROOT must point at the pinned Lean checkout')
+const cases=[
+  {file:'tests/elab/qed_macro.lean',line:46,stem:'OfficialQedMacroNatSymm'},
+  {file:'tests/elab/symm.lean',line:10,stem:'OfficialSymmNatSymm'}
+]
+const outDir='build/strict-nat-symm-certificate-replay'
+mkdirSync(outDir,{recursive:true})
+const theories=[]
+for(const item of cases){
+  const sourcePath=resolve(upstream,item.file)
+  const source=readFileSync(sourcePath,'utf8')
+  const candidates=regexCandidates(source).map(({line,kind})=>[line,kind])
+  assert.ok(candidates.some(([line,kind])=>line===item.line&&kind==='example'),
+    `${item.file}:${item.line} is no longer the selected example`)
+  const inputPath=resolve(outDir,`${item.stem}.lean`)
+  const theoryPath=resolve(outDir,`${item.stem}.thy`)
+  const linesPath=resolve(outDir,`${item.stem}.csv`)
+  writeFileSync(inputPath,rewriteSurveyExamples(source,candidates))
+  writeFileSync(linesPath,String(item.line))
+  execFileSync('lean',['--run','Bridge.lean','--survey-strict-proof-terms',inputPath,theoryPath,linesPath],
+    {encoding:'utf8',env:process.env})
+  const theory=readFileSync(theoryPath,'utf8')
+  const markers=parseStrictProofMarkers(theory)
+  assert.equal(markers.accepted.length,1,`${item.file}:${item.line} must be accepted exactly once`)
+  const accepted=markers.accepted[0]
+  assert.equal(accepted.line,item.line)
+  assert.equal(sourceMarkerMatches({marker:accepted,candidates,sourceText:source}),true,
+    `${item.file}:${item.line} acceptance must match its pinned source declaration`)
+  const certificateLines=theory.split(/\r?\n/).filter(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT'))
+  assert.equal(certificateLines.length,1,`${item.file}:${item.line} must export one source certificate`)
+  const certificateLine=certificateLines[0]
+  assert.match(certificateLine,new RegExp(`line ${item.line} lemma ${accepted.lemma} checker strict_cert_checked_${accepted.lemma}`))
+  const field=(name)=>{
+    const match=certificateLine.match(new RegExp(` ${name} (.*?)(?= (?:type-raw-json|value-raw-json|dependency-env-raw-json|formula|proof) | \\*\\))`))
+    assert.ok(match,`${item.file}:${item.line} certificate is missing ${name}`)
+    return match[1]
+  }
+  const typeRawJson=JSON.parse(field('type-raw-json')),valueRawJson=JSON.parse(field('value-raw-json'))
+  const dependencyEnvRawJson=JSON.parse(field('dependency-env-raw-json'))
+  const dependencyEvidence=JSON.parse(dependencyEnvRawJson)
+  const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson,
+    formula:JSON.parse(field('formula')),proof:JSON.parse(field('proof'))})
+  const dependencyNames=dependencyEvidence.map(entry=>entry.name)
+  assert.ok(dependencyNames.includes('Eq.symm'),`${item.file}:${item.line} must pin Eq.symm evidence`)
+  assert.ok(dependencyNames.includes('id'),`${item.file}:${item.line} must pin the exact id declaration`)
+  assert.match(theory,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${accepted.lemma} strict_cert_checked_${accepted.lemma}\\}`))
+  const renamed=theory.replace(/^theory Replay /m,`theory ${item.stem} `)
+  assert.notEqual(renamed,theory)
+  writeFileSync(theoryPath,renamed)
+  theories.push(item.stem)
+  console.log(`PASS ${item.file}:${item.line} ${accepted.lemma}: ${reconstructed.proof}`)
+}
+
+writeFileSync(resolve(outDir,'ROOT'),`session StrictNatSymmCertificateReplay = HOL +\n  options [quick_and_dirty = false]\n  theories ${theories.join(' ')}\n`)
+const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=480','-D',outDir],
+  {encoding:'utf8',shell:process.platform==='win32',env:{...process.env,
+    _JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
+writeFileSync(resolve(outDir,'isabelle.log'),replayLog)
+assert.match(replayLog,/Finished StrictNatSymmCertificateReplay\b/)
+console.log('PASS clean Isabelle replay for both original Nat Eq.symm certificates')
