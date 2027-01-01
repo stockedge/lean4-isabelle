@@ -114,6 +114,7 @@ const expectedCertificateNames=[
   'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
   'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
   'strict_cert_let_nat','strict_cert_let_prop',
+  'strict_let_true_intro',
   'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three',
   'strict_simp_all_eq_true',
   'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four','namespaceTheorem',
@@ -196,6 +197,21 @@ for(const name of ['strict_cert_let_nat','strict_cert_let_prop']){
   assert.equal(JSON.parse(JSON.stringify(rawType)).body.kind,'letE',
     `${name} letE payload must survive a JSON round trip`)
 }
+const letTrueCertificate=certificatePlan.certificates.find(item=>
+  item.name.endsWith('.strict_let_true_intro'))
+assert.ok(letTrueCertificate,'strict_let_true_intro must receive its exact raw let certificate')
+assert.equal(letTrueCertificate.formula,'SCTrue')
+assert.equal(letTrueCertificate.proof,'SCTrueIntro')
+const letTrueMarker=theory.split(/\r?\n/).find(line=>
+  line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('StrictProofTermEquality.strict_let_true_intro'))
+const letTrueMarkerMatch=letTrueMarker?.match(/SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line \d+ lemma l\d+ checker strict_cert_checked_l\d+ expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*")/)
+assert.ok(letTrueMarkerMatch,'strict_let_true_intro must retain both exact raw Expr JSON payloads')
+const letTrueRawType=JSON.parse(JSON.parse(letTrueMarkerMatch[2]))
+const letTrueRawValue=JSON.parse(JSON.parse(letTrueMarkerMatch[3]))
+assert.equal(letTrueRawType.kind,'letE')
+assert.equal(letTrueRawType.domain.name,'Nat')
+assert.equal(letTrueRawType.body.name,'True')
+assert.equal(letTrueRawValue.name,'True.intro')
 for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
   const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
   assert.deepEqual(certificate?.dependencyEnvRawJson.map(entry=>entry.name),['rfl'],
