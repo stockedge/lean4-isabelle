@@ -300,7 +300,12 @@ assert.match(theory, /strict_cert_bad_false_elim_rejected/)
 assert.match(theory, /strict_cert_bad_id_rejected/)
 assert.match(theory, /strict_cert_bad_nat_refl_rejected/)
 assert.match(theory, /SCNatZero/)
-assert.match(theory, /SCNatLiteral 5/)
+const natLiteralCertificate=certificatePlan.certificates.find(item=>
+  item.name.endsWith('.strict_cert_refl_nat_literal'))
+assert.ok(natLiteralCertificate,'Nat literal must have an independently parsed source certificate')
+assert.equal(natLiteralCertificate.formula,'SCNatEq (SCNatOfNat 5) (SCNatOfNat 5)')
+assert.equal(natLiteralCertificate.proof,'SCNatRefl (SCNatOfNat 5)')
+assert.match(theory, /SCNatRefl \(SCNatOfNat 5\)/)
 assert.match(theory, /SCNatSuccessor/)
 assert.match(theory, /SCNatVariable/)
 for(const name of ['strict_cert_refl_nat_zero','strict_cert_refl_nat_succ','strict_cert_refl_nat_literal','strict_cert_refl_nat_variable']){
