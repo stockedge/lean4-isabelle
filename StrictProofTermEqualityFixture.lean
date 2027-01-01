@@ -38,6 +38,10 @@ axiom strict_forbidden_forward (P Q : Prop) : P → Q
 theorem strict_reject_propext_arbitrary (P Q : Prop) (hQP : Q → P) : P = Q :=
   propext (Iff.intro (strict_forbidden_forward P Q) hQP)
 
+theorem strict_reject_propext_dropped (P Q : Prop) (h : P ↔ Q) : P = P :=
+  let ignored := propext h
+  rfl
+
 theorem strict_reject_eq_mp_data (a : Nat) : True :=
   let transported := Eq.mp (Eq.refl Nat) a
   True.intro

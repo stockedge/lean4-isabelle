@@ -88,7 +88,7 @@ for (const [, id] of accepted) {
   assert.equal(generated.split(oracleGuard).length - 1, 1, `missing or duplicate oracle guard for ${id}`)
 }
 writeFileSync(theory, generated)
-writeFileSync(`${outDir}ROOT`, 'session StrictProofTermReplayAudit = HOL + theories Replay\n')
+writeFileSync(`${outDir}ROOT`, 'session StrictProofTermReplayAudit_EqTransport_d97234d = HOL + theories Replay\n')
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', outDir
 ], { stdio: 'inherit', shell: process.platform === 'win32', env: {
@@ -106,7 +106,7 @@ const equalityNames = [
   'strict_iff_propext_intro', 'strict_iff_propext_assumption',
   'strict_iff_mp', 'strict_iff_mpr', 'strict_eq_mp_prop', 'strict_eq_mpr_prop',
   'strict_eq_mp_propext', 'strict_eq_mpr_propext',
-  'strict_reject_propext_arbitrary', 'strict_reject_eq_mp_data'
+  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data'
 ]
 const equalityLineFor = name => {
   const index = equalitySource.split(/\r?\n/).findIndex(line => line.startsWith(`theorem ${name} `))
@@ -127,7 +127,7 @@ assert.deepEqual(equalityMarkers.accepted.map(marker => marker.name.split('.').a
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext'
 ].sort())
 assert.deepEqual(equalityMarkers.rejected.map(marker => marker.name.split('.').at(-1)).sort(), [
-  'strict_reject_propext_arbitrary', 'strict_reject_eq_mp_data'
+  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data'
 ].sort())
 const introMarker = equalityMarkers.accepted.find(marker => marker.name.endsWith('.strict_iff_propext_intro'))
 assert.ok(introMarker)
@@ -151,12 +151,15 @@ assert.ok(equalityTheory.includes('iffD1[OF strict_eq_premise strict_eq_argument
 assert.ok(equalityTheory.includes('iffD2[OF strict_eq_premise strict_eq_argument]'))
 for (const marker of equalityMarkers.accepted) assertEmittedProofGrammar(equalityBlockFor(marker))
 const arbitraryAxiom = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_arbitrary'))
+const droppedPropext = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_dropped'))
 const unsupportedDataTransport = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_eq_mp_data'))
 assert.equal(arbitraryAxiom.reason, 'axiom-dependency')
 assert.ok(arbitraryAxiom.deps.includes('propext'))
 assert.ok(arbitraryAxiom.deps.includes('StrictProofTermEquality.strict_forbidden_forward'))
+assert.equal(droppedPropext.reason, 'axiom-use-mismatch')
+assert.deepEqual(droppedPropext.deps, ['propext'])
 assert.match(unsupportedDataTransport.reason, /^unsupported proof-term node: let/)
-writeFileSync(`${equalityDir}ROOT`, 'session StrictProofTermPropextReplay = HOL + theories Replay\n')
+writeFileSync(`${equalityDir}ROOT`, 'session StrictProofTermPropextReplay_EqTransport_d97234d = HOL + theories Replay\n')
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', equalityDir
 ], { stdio: 'inherit', shell: process.platform === 'win32', env: {

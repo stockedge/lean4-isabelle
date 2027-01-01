@@ -7293,37 +7293,40 @@ private def strictPropextSignatureCertified (env : Environment) : Bool :=
         | _ => false
   | _ => false
 
-private partial def strictProofUsesPropext : Expr → Bool
-  | .mdata _ body => strictProofUsesPropext body
-  | .lam _ _ body _ => strictProofUsesPropext body
+private def strictUniqueNames (names : Array Name) : Array Name :=
+  names.foldl (fun found name => if found.contains name then found else found.push name) #[]
+
+private partial def strictProofAxiomUses : Expr → Array Name
+  | .mdata _ body => strictProofAxiomUses body
+  | .lam _ _ body _ => strictProofAxiomUses body
   | .app fn arg =>
       let application := mkApp fn arg
       let args := application.getAppArgs
       match fn.getAppFn.constName? with
       | some name =>
-          if name == ``propext then true
-          else if name == ``Eq.symm && args.size == 4 then strictProofUsesPropext args[3]!
+          if name == ``propext && args.size == 3 then #[``propext]
+          else if name == ``Eq.symm && args.size == 4 then strictProofAxiomUses args[3]!
           else if name == ``Eq.trans && args.size == 6 then
-            strictProofUsesPropext args[4]! || strictProofUsesPropext args[5]!
-          else if name == ``congrArg && args.size == 6 then strictProofUsesPropext args[5]!
+            strictProofAxiomUses args[4]! ++ strictProofAxiomUses args[5]!
+          else if name == ``congrArg && args.size == 6 then strictProofAxiomUses args[5]!
           else if name == ``And.intro && args.size == 4 then
-            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
+            strictProofAxiomUses args[2]! ++ strictProofAxiomUses args[3]!
           else if (name == ``And.left || name == ``And.right) && args.size == 3 then
-            strictProofUsesPropext args[2]!
+            strictProofAxiomUses args[2]!
           else if (name == ``Or.inl || name == ``Or.inr) && args.size == 3 then
-            strictProofUsesPropext args[2]!
-          else if name == ``Exists.intro && args.size == 4 then strictProofUsesPropext args[3]!
-          else if name == ``False.elim && args.size == 2 then strictProofUsesPropext args[1]!
+            strictProofAxiomUses args[2]!
+          else if name == ``Exists.intro && args.size == 4 then strictProofAxiomUses args[3]!
+          else if name == ``False.elim && args.size == 2 then strictProofAxiomUses args[1]!
           else if name == ``Iff.intro && args.size == 4 then
-            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
+            strictProofAxiomUses args[2]! ++ strictProofAxiomUses args[3]!
           else if (name == ``Iff.mp || name == ``Iff.mpr) && args.size == 4 then
-            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
+            strictProofAxiomUses args[2]! ++ strictProofAxiomUses args[3]!
           else if (name == ``Eq.mp || name == ``Eq.mpr) && args.size == 4 then
-            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
-          else if name == ``id && args.size == 2 then strictProofUsesPropext args[1]!
-          else false
-      | none => strictProofUsesPropext arg
-  | _ => false
+            strictProofAxiomUses args[2]! ++ strictProofAxiomUses args[3]!
+          else if name == ``id && args.size == 2 then strictProofAxiomUses args[1]!
+          else #[]
+      | none => #[]
+  | _ => #[]
 
 private partial def strictDataHead? (env : Environment) : Expr → Option String
   | .mdata _ body => strictDataHead? env body
@@ -8205,10 +8208,14 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     if strictProofTerms then
       let nameText := strictJsonString n.toString
       let axs ← collectAxioms n
-      let propextOnly := axs.size == 1 && axs[0]! == ``propext &&
-        strictPropextSignatureCertified env && strictProofUsesPropext value
-      if value.hasSorry || (!axs.isEmpty && !propextOnly) then
-        let why := if value.hasSorry then "proof-hole" else "axiom-dependency"
+      let proofAxioms := strictUniqueNames (strictProofAxiomUses value)
+      let axiomUsesMatch := proofAxioms == strictUniqueNames axs
+      let onlyDeclaredPropext := axs.size == 1 && axs[0]! == ``propext && strictPropextSignatureCertified env
+      let propextOnly := onlyDeclaredPropext && proofAxioms == #[``propext]
+      if value.hasSorry || !axiomUsesMatch || (!axs.isEmpty && !propextOnly) then
+        let why := if value.hasSorry then "proof-hole"
+          else if !axs.isEmpty && !onlyDeclaredPropext then "axiom-dependency"
+          else "axiom-use-mismatch"
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
         continue
