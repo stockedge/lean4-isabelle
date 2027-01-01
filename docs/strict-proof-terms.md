@@ -659,3 +659,40 @@ passed. The archived report has SHA-256
 
 The durable report is
 [`proof-term-coverage-53108985126.json`](../reports/proof-term-coverage-53108985126.json).
+
+### Full-scope measurement 27
+
+Run [53118867886](https://github.com/stockedge/lean4-isabelle/actions/runs/53118867886)
+used translator commit `eb3908b9d4be1e7b9f89097fa0bca40f920e4d17` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shards
+completed, and Isabelle checked all 321 accepted proof terms. The run checked
+255 source-term certificates; these are a subset of the replayed terms, leaving
+66 accepted terms without a source-term certificate. Compared with measurement
+26, it gained the `SCNatTrans` certificate for `tests/elab/rwa.lean:299` and
+lost no accepted proof-term keys. The report hash matches the CI artifact
+byte-for-byte: SHA-256
+`6ab88bbeea539d2f6bcf6a40526bbc65d1a94a7ec25966bf7a7471abaf7f5a83`.
+
+Only the completeness gate failed. The run reports four resource-error files
+and 15 timeout log lines; 20,648 inventory candidates remain unclassified. It
+credits 2,070 verified kernel-proof-hole rejections, zero typed-non-proposition
+rejections, and zero official-negative-fixture rejections. The increase of six
+verified rejections from measurement 26 reflects proof-hole evidence
+precedence and exact marker matching. The independent audit's 2,458
+`kernel-proof-hole-dependency` rows are raw candidate classifications, not
+credited rejection evidence; lexical `sorry` text or an unsupported theorem
+does not receive non-proof credit. This audit provides no positive count for
+typed non-propositions or official negative fixtures.
+
+The recovered declaration checks bind serialized type/value expressions to
+exact exported declarations and validate private-import origin and module
+provenance. `propext` is admitted only with its exact proposition-extensionality
+type. The translated fragment and explicitly checked source declarations remain
+trust boundaries, so this partial measurement does not establish coverage of
+all Lean proof terms. Focused runs
+[53118860840](https://github.com/stockedge/lean4-isabelle/actions/runs/53118860840)
+and [53118860794](https://github.com/stockedge/lean4-isabelle/actions/runs/53118860794)
+passed.
+
+The durable report is
+[`proof-term-coverage-53118867886.json`](../reports/proof-term-coverage-53118867886.json).
