@@ -400,6 +400,32 @@ test('reconstructs Nat Eq.symm and Eq.trans only from exact premise endpoints',(
     dependencyEvidence:[publicSymm]}),/exact exported declaration type\/body evidence/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
     dependencyEvidence:[publicTrans]}),/exact exported declaration type\/body evidence/)
+  const recoverPreludeDeclaration=declaration=>({
+    ...structuredClone(declaration),kind:'recovered',sourceKind:declaration.kind,
+    sourceAxioms:declaration.kind==='definition'?[]:[declaration.name],publicKind:'axiom',
+    publicLevelParams:structuredClone(declaration.levelParams),publicType:structuredClone(declaration.type),
+    visibleOrigin:'Init.Prelude',sourceOrigin:'Init.Prelude',visibleModuleIndex:0,sourceModuleIndex:0,
+    sourceImportMode:'OLeanLevel.private',sourceVersion:'leanprover/lean4:v4.37.1',
+  })
+  const recoveredSymm=recoverPreludeDeclaration(symmEvidence[0])
+  const recoveredRfl=recoverPreludeDeclaration(symmEvidence[1])
+  const recoveredTrans=recoverPreludeDeclaration(transEvidence[0])
+  assert.equal(reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,
+    dependencyEvidence:[recoveredSymm,recoveredRfl]}).proof,symm.proof)
+  assert.equal(reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
+    dependencyEvidence:[recoveredTrans]}).proof,trans.proof)
+  for(const field of ['sourceOrigin','visibleOrigin','sourceVersion','sourceModuleIndex','publicType','sourceAxioms','value']){
+    const changed=structuredClone(recoveredTrans)
+    if(field==='sourceOrigin')changed[field]='SurveyInput'
+    else if(field==='visibleOrigin')changed[field]='ReplayInput'
+    else if(field==='sourceVersion')changed[field]='leanprover/lean4:untrusted'
+    else if(field==='sourceModuleIndex')changed[field]=1
+    else if(field==='publicType')changed[field]=constExpr('True')
+    else if(field==='sourceAxioms')changed[field]=['untrusted.assumption']
+    else changed[field].body.body.body.body.body.argument=constExpr('Eq.refl')
+    assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
+      dependencyEvidence:[changed]}),/exact exported declaration type\/body evidence/)
+  }
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue}),
     /Eq\.symm requires exact exported declaration type\/body evidence/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,

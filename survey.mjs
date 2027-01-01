@@ -16,6 +16,7 @@ import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} fr
 import {isLargeArithmeticSingleton} from './survey-large-arithmetic.mjs'
 import {sourceMarkerMatches} from './strict-proof-evidence.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {inspectInstalledLeanPrelude} from './strict-lean-source-provenance.mjs'
 import {splitStrictProofTheory,renderStrictProofPart} from './strict-proof-split.mjs'
 import {inspectOfficialElabCheckout,isTrustedOfficialElabFile} from './official-elab.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
@@ -23,6 +24,7 @@ import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExt
 const root = process.argv[2]
 const officialElabCheckout = inspectOfficialElabCheckout(root)
 const strictProofTerms=process.env.STRICT_PROOF_TERMS==='1'
+const leanSourceProvenance=strictProofTerms?inspectInstalledLeanPrelude():null
 const inventoryBytes=readFileSync('build/inventory.json')
 const inventory=JSON.parse(inventoryBytes.toString('utf8'))
 const {rows}=inventory
@@ -43,7 +45,8 @@ const runMetadata={schema:1,upstreamCommit:inventory.summary.commit,
   inventorySha256:createHash('sha256').update(inventoryBytes).digest('hex'),
   bridgeSha256:createHash('sha256').update(bridgeBytes).digest('hex'),shard,shardCount,shardLayout,
   ...(strictProofTerms?{proofMode:'exact-proof-term-v1',sourceProvenanceSchema:'strict-source-input-v1',
-    sourceProvenanceManifest:'source-input-provenance.jsonl',focusedFiles:strictFiles}:{})}
+    sourceProvenanceManifest:'source-input-provenance.jsonl',focusedFiles:strictFiles,
+    leanSourceProvenance}:{})}
 writeFileSync(base+'/run-metadata.json',JSON.stringify(runMetadata,null,2)+'\n')
 // Keep one frontend process per fixture. Only the translator is shared.
 // A full survey always rebuilds it from this checkout before processing inputs.

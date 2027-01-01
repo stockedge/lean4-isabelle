@@ -14,6 +14,7 @@ import {usesVerifLakeProject} from './verif-survey.mjs'
 import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {assertInstalledLeanPreludeProvenance} from './strict-lean-source-provenance.mjs'
 import {splitStrictProofTheory} from './strict-proof-split.mjs'
 
 const root=resolve(process.argv[2]||'')
@@ -55,6 +56,7 @@ for(const dir of dirs){
     `${dir}: missing strict source provenance schema`)
   assert.equal(meta.sourceProvenanceManifest,'source-input-provenance.jsonl',
     `${dir}: missing strict source provenance manifest`)
+  assertInstalledLeanPreludeProvenance(meta.leanSourceProvenance)
   assertInventoryBinding(meta,bytes)
   assert.match(meta.bridgeSha256,/^[a-f0-9]{64}$/)
   metadata.push(meta)
@@ -249,6 +251,13 @@ for(const row of rows){
   assert.deepEqual(evidence.sourceTermCertificates||[],certificatePlan.certificates,
     row.file+' source-term certificate artifact binding')
   for(const certificate of certificatePlan.certificates){
+    for(const dependency of certificate.dependencyEnvRawJson.filter(item=>item?.kind==='recovered')){
+      assert.equal(dependency.sourceVersion,row._metadata.leanSourceProvenance.toolchain,
+        row.file+' recovered declaration toolchain differs from runtime source inspection')
+      assert.equal(dependency.sourceOrigin,'Init.Prelude',row.file+' recovered declaration source origin')
+      assert.equal(dependency.sourceImportMode,'OLeanLevel.private',
+        row.file+' recovered declaration was not produced by private deterministic reimport')
+    }
     assert.ok(evidence.accepted.some(marker=>marker.name===certificate.name&&marker.line===certificate.line&&
       marker.lemma===certificate.lemma),row.file+' source certificate has no accepted strict proof-term marker')
   }

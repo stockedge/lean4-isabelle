@@ -8211,7 +8211,43 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
       strictCertDependencies leftProof ++ strictCertDependencies rightProof
   | .hyp _ | .trueIntro | .natRefl _ => #[]
 
-private def strictCertDependencyEvidence (env : Environment) (name : Name) : Option Json := do
+private def strictCertRecoveredDependencyEvidence (env : Environment)
+    (sourceEnv? : Option Environment) (name : Name) : Option Json := do
+  unless name == ``Eq.symm || name == ``Eq.trans || name == ``rfl do return none
+  let sourceEnv ← sourceEnv?
+  let some (.axiomInfo publicDecl) := env.find? name | return none
+  let sourceInfo ← sourceEnv.find? name
+  let (sourceKind, levelParams, type, value, sourceAxioms) ← match sourceInfo with
+    | .thmInfo declaration => pure ("theorem", declaration.levelParams, declaration.type, declaration.value,
+        declaration.all.toList.map Name.toString)
+    | .defnInfo declaration => pure ("definition", declaration.levelParams, declaration.type, declaration.value, [])
+    | _ => return none
+  unless publicDecl.levelParams == levelParams &&
+      publicDecl.type.consumeMData == type.consumeMData do return none
+  let some visibleModuleIdx := env.getModuleIdxFor? name | return none
+  let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | return none
+  let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | return none
+  let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | return none
+  unless visibleOrigin == `Init.Prelude && sourceOrigin == visibleOrigin do return none
+  return Json.mkObj [
+    ("name", Json.str name.toString), ("kind", Json.str "recovered"),
+    ("sourceKind", Json.str sourceKind),
+    ("sourceAxioms", toJson sourceAxioms),
+    ("levelParams", Json.arr (levelParams.toArray.map fun param => Json.str param.toString)),
+    ("type", strictCertExprJson type.consumeMData),
+    ("value", strictCertExprJson value.consumeMData),
+    ("publicKind", Json.str "axiom"),
+    ("publicLevelParams", Json.arr (publicDecl.levelParams.toArray.map fun param => Json.str param.toString)),
+    ("publicType", strictCertExprJson publicDecl.type.consumeMData),
+    ("visibleOrigin", Json.str visibleOrigin.toString),
+    ("sourceOrigin", Json.str sourceOrigin.toString),
+    ("visibleModuleIndex", toJson visibleModuleIdx.toNat),
+    ("sourceModuleIndex", toJson sourceModuleIdx.toNat),
+    ("sourceImportMode", Json.str "OLeanLevel.private"),
+    ("sourceVersion", Json.str "leanprover/lean4:v4.37.1")]
+
+private def strictCertDependencyEvidence (env : Environment) (sourceEnv? : Option Environment)
+    (name : Name) : Option Json := do
   let info ← env.find? name
   match info with
   | .thmInfo declaration =>
@@ -8226,26 +8262,39 @@ private def strictCertDependencyEvidence (env : Environment) (name : Name) : Opt
         ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
         ("type", strictCertExprJson declaration.type.consumeMData),
         ("value", strictCertExprJson declaration.value.consumeMData)]
+  | .axiomInfo _ => strictCertRecoveredDependencyEvidence env sourceEnv? name
   | _ => none
 
-private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
+private def strictCertDependenciesJsonField (env : Environment) (sourceEnv? : Option Environment)
+    (proof : StrictCertProof) : String := Id.run do
   let allNames := strictCertDependencies proof
   let hasSymmDefinition := allNames.contains ``Eq.symm &&
-    match env.find? ``Eq.symm with
+    match (sourceEnv?.getD env).find? ``Eq.symm with
     | some (.thmInfo declaration) => declaration.value.getUsedConstants.contains ``rfl
     | _ => false
   let allNames := if hasSymmDefinition then allNames.push ``rfl else allNames
   let names := #[``Eq.symm, ``Eq.trans, ``rfl, ``trivial].filter fun name => allNames.contains name
-  let evidence := names.filterMap (strictCertDependencyEvidence env)
+  let evidence := names.filterMap (strictCertDependencyEvidence env sourceEnv?)
   return strictJsonString (Json.arr evidence).compress
 
-private def strictProofHasVisibleEqBodies (env : Environment) (proof : Expr) : Bool := Id.run do
+private def strictPreludeBodyAvailable (env sourceEnv : Environment) (name : Name) : Bool := Id.run do
+  let some (.axiomInfo publicDecl) := env.find? name | return false
+  let some (.thmInfo declaration) := sourceEnv.find? name | return false
+  if publicDecl.levelParams != declaration.levelParams ||
+      publicDecl.type.consumeMData != declaration.type.consumeMData then return false
+  let some visibleModuleIdx := env.getModuleIdxFor? name | return false
+  let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | return false
+  let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | return false
+  let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | return false
+  return visibleOrigin == `Init.Prelude && sourceOrigin == visibleOrigin
+
+private def strictProofHasVisibleEqBodies (env : Environment) (sourceEnv? : Option Environment)
+    (proof : Expr) : Bool := Id.run do
   let constants := proof.getUsedConstants
   for name in #[``Eq.symm, ``Eq.trans] do
     if constants.contains name then
-      match env.find? name with
-      | some (.thmInfo _) => pure ()
-      | _ => return false
+      let some sourceEnv := sourceEnv? | return false
+      unless strictPreludeBodyAvailable env sourceEnv name do return false
   return true
 
 private def strictConstExact (expression : Expr) (name : Name)
@@ -9074,6 +9123,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     unless ← runMetaBounded 5000 (strictProofMutationCheck env {}) do
       throwError "strict proof mutation rejection self-check failed"
     out := out ++ "(* PROOF_TERM_SELFTEST_REJECT \"invalid-mutation\" \"source proof type mismatch\" *)\n"
+  let mut strictSourceEnv? : Option Environment := none
+  let mut strictSourceEnvAttempted := false
   let mut stringPosGetDefined := false
   let mut strictCertificateDefined := false
   let mut count := 0
@@ -9155,7 +9206,16 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       let axiomUsesMatch := proofAxioms == strictUniqueNames axs
       let onlyDeclaredPropext := axs.size == 1 && axs[0]! == ``propext && strictPropextSignatureCertified env
       let propextOnly := onlyDeclaredPropext && proofAxioms == #[``propext]
-      if !strictProofHasVisibleEqBodies env value then
+      let usesEqSymmOrTrans := value.getUsedConstants.contains ``Eq.symm ||
+        value.getUsedConstants.contains ``Eq.trans
+      if usesEqSymmOrTrans && !strictSourceEnvAttempted then
+        strictSourceEnvAttempted := true
+        try
+          let opts ← getOptions
+          let sourceEnv ← liftIO <| importModules env.header.imports opts env.header.trustLevel (level := .private)
+          strictSourceEnv? := some sourceEnv
+        catch _ => pure ()
+      if !strictProofHasVisibleEqBodies env strictSourceEnv? value then
         let why := "missing-exported-declaration-body"
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
@@ -9197,7 +9257,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
-          let dependencyEnv := strictCertDependenciesJsonField env certificate.proof
+          let dependencyEnv := strictCertDependenciesJsonField env strictSourceEnv? certificate.proof
           let formulaJson := strictJsonString formulaText
           let proofJson := strictJsonString proofTermText
           let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} dependency-env-raw-json {dependencyEnv} formula {formulaJson} proof {proofJson} *)"
@@ -9210,6 +9270,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           IO.println s!"SOURCE_TERM_CERTIFICATE_ACCEPT {n} {lemmaName}"
           count := count + 1
           continue
+      if usesEqSymmOrTrans then
+        let why := "equality-source-certificate-required"
+        out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+        IO.println s!"PROOF_TERM_REJECT {n} {why}"
+        continue
       let translated? ← attemptMetaBounded 5000
         (strictProofTermTranslation? env ds info.type value)
       match translated? with

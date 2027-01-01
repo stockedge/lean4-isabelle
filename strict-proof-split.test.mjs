@@ -154,6 +154,15 @@ lemma strict_cert_sound: "strict_cert_check [] p A \<Longrightarrow> strict_cert
 const bridgeSource=readFileSync(new URL('./Bridge.lean',import.meta.url),'utf8')
 assert.ok(bridgeSource.includes('\\\\<in> set G.'),
   'Bridge certificate preamble must retain the Isabelle set-membership symbol')
+assert.ok(bridgeSource.includes('importModules env.header.imports opts env.header.trustLevel (level := .private)'),
+  'strict declaration evidence must come from a deterministic private reimport of the same imports')
+assert.ok(bridgeSource.includes('equality-source-certificate-required'),
+  'Eq.symm/Eq.trans must reject when exact source evidence cannot produce a certificate')
+const certificateAttempt=bridgeSource.indexOf('if let some (.ok certificate) := certificate? then')
+const equalityFallbackGate=bridgeSource.indexOf('equality-source-certificate-required',certificateAttempt)
+const genericTranslation=bridgeSource.indexOf('let translated?',equalityFallbackGate)
+assert.ok(certificateAttempt>=0&&equalityFallbackGate>certificateAttempt&&genericTranslation>equalityFallbackGate,
+  'Eq.symm/Eq.trans certificate failure must reject before ordinary strict translation fallback')
 
 const rawSort={kind:'sort',level:{kind:'zero'}}
 const rawConst=name=>({kind:'const',name,levels:[]})

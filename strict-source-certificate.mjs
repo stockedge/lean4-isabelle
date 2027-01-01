@@ -215,14 +215,33 @@ function exactEqDeclarationShape(entry,name){
   return typeMatches&&valueMatches
 }
 
+const recoveredDeclarationKeys='kind,levelParams,name,publicKind,publicLevelParams,publicType,sourceAxioms,sourceImportMode,sourceKind,sourceModuleIndex,sourceOrigin,sourceVersion,type,value,visibleModuleIndex,visibleOrigin'
+function normalizeRecoveredDeclaration(entry,name){
+  if(entry.kind!=='recovered')return entry
+  if(Object.keys(entry).sort().join(',')!==recoveredDeclarationKeys)return null
+  if(!['Eq.symm','Eq.trans','rfl'].includes(name)||entry.sourceKind!=='theorem'&&entry.sourceKind!=='definition'||
+    entry.publicKind!=='axiom'||entry.visibleOrigin!=='Init.Prelude'||entry.sourceOrigin!=='Init.Prelude'||
+    entry.sourceImportMode!=='OLeanLevel.private'||
+    entry.sourceVersion!=='leanprover/lean4:v4.37.1'||
+    !Number.isSafeInteger(entry.visibleModuleIndex)||entry.visibleModuleIndex<0||
+    entry.sourceModuleIndex!==entry.visibleModuleIndex||
+    stableJson(entry.publicType)!==stableJson(entry.type)||
+    stableJson(entry.publicLevelParams)!==stableJson(entry.levelParams))return null
+  const expectedSourceAxioms=entry.sourceKind==='definition'?[]:[name]
+  if(stableJson(entry.sourceAxioms)!==stableJson(expectedSourceAxioms))return null
+  return {name:entry.name,kind:entry.sourceKind,levelParams:entry.levelParams,type:entry.type,value:entry.value}
+}
+
 function certifiedSourceDependency(evidence,name){
   if(!Array.isArray(evidence))return false
   const entry=evidence.find(item=>item?.name===name)
   if(!entry)return false
-  const entryKeys=Object.keys(entry).sort().join(',')
+  const sourceEntry=normalizeRecoveredDeclaration(entry,name)
+  if(!sourceEntry)return false
+  const entryKeys=Object.keys(sourceEntry).sort().join(',')
   if(entryKeys!=='kind,levelParams,name,type,value'&&entryKeys!=='kind,levelParams,name,type')return false
-  if(name==='trivial')return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&
-    exactConst(entry.type,'True')&&exactConst(entry.value,'True.intro')
+  if(name==='trivial')return sourceEntry.kind==='theorem'&&Array.isArray(sourceEntry.levelParams)&&sourceEntry.levelParams.length===0&&
+    exactConst(sourceEntry.type,'True')&&exactConst(sourceEntry.value,'True.intro')
   if(name==='rfl'){
     const level={kind:'param',name:'u'}
     const bvar=index=>({kind:'bvar',index:String(index)})
@@ -233,9 +252,9 @@ function certifiedSourceDependency(evidence,name){
     const reflValue=appExpr(constant('Eq.refl',[level]),bvar(1),bvar(0))
     const expectedType=binder('forallE','α',alphaSort,binder('forallE','a',bvar(0),eqType))
     const expectedValue=binder('lam','α',alphaSort,binder('lam','a',bvar(0),reflValue))
-    return entry.kind==='definition'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
-      entry.levelParams[0]==='u'&&stableJson(entry.type)===stableJson(expectedType)&&
-      stableJson(entry.value)===stableJson(expectedValue)
+    return sourceEntry.kind==='definition'&&Array.isArray(sourceEntry.levelParams)&&sourceEntry.levelParams.length===1&&
+      sourceEntry.levelParams[0]==='u'&&stableJson(sourceEntry.type)===stableJson(expectedType)&&
+      stableJson(sourceEntry.value)===stableJson(expectedValue)
   }
   // The hashes pin the exact exported entries; the structural matcher below also
   // checks their polymorphic equality-recursor schemas independently.
@@ -244,10 +263,10 @@ function certifiedSourceDependency(evidence,name){
     'Eq.trans':'590a57d99da455c6c8cbec95d4c8640d46e5cbc7b561c9c3f1ebd4178eae124c'
   }
   if(Object.hasOwn(exactHashes,name)){
-    if(!Array.isArray(entry.levelParams)||entry.levelParams.length!==1||entry.levelParams[0]!=='u'||
-      !exactEqDeclarationShape(entry,name))return false
-    return entry.kind==='theorem'&&entryKeys==='kind,levelParams,name,type,value'&&
-      createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
+    if(!Array.isArray(sourceEntry.levelParams)||sourceEntry.levelParams.length!==1||sourceEntry.levelParams[0]!=='u'||
+      !exactEqDeclarationShape(sourceEntry,name))return false
+    return sourceEntry.kind==='theorem'&&entryKeys==='kind,levelParams,name,type,value'&&
+      createHash('sha256').update(stableJson(sourceEntry)).digest('hex')===exactHashes[name]
   }
   return false
 }

@@ -5,6 +5,7 @@ import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,ass
   assertStrictInputProvenance,assertStrictInputProvenanceManifest,findCheckedReplay,
   proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
 import {rewriteSurveyExamples} from './survey-provenance.mjs'
+import {assertInstalledLeanPreludeProvenance,pinnedLeanPreludeSource} from './strict-lean-source-provenance.mjs'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const accepted={name:'identity',line:7,lemma:'l0'}
@@ -18,6 +19,17 @@ test('strict report requires a source-line marker tied to the pinned inventory',
   assertAcceptedEvidence({accepted:bound,sourceCandidates:[[7,'theorem']],sourceText,block})
   assert.throws(()=>assertAcceptedEvidence({accepted:bound,sourceCandidates:[[7,'theorem']],
     sourceText:sourceText.replace('theorem identity','theorem other'),block}),/pinned source inventory/)
+})
+
+test('runtime Lean source evidence distinguishes observed bytes from the pinned Prelude hash',()=>{
+  const provenance={schema:'installed-lean-source-v1',toolchain:pinnedLeanPreludeSource.toolchain,binaryVersion:'4.37.1',
+    sourcePath:pinnedLeanPreludeSource.sourcePath,observedSha256:pinnedLeanPreludeSource.sourceSha256,
+    pinnedSha256:pinnedLeanPreludeSource.sourceSha256,byteLength:1}
+  assert.equal(assertInstalledLeanPreludeProvenance(provenance),provenance)
+  assert.throws(()=>assertInstalledLeanPreludeProvenance({...provenance,observedSha256:'0'.repeat(64)}),
+    /installed Lean source bytes do not match/)
+  assert.throws(()=>assertInstalledLeanPreludeProvenance({...provenance,pinnedSha256:'0'.repeat(64)}),
+    /Expected values to be strictly equal/)
 })
 
 test('same-line inventory candidates are ambiguous and receive no marker credit',()=>{
