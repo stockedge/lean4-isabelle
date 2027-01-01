@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,
   assertStrictInputProvenance,assertStrictInputProvenanceManifest,findCheckedReplay,
-  proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
+  proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers,sourceTypeMarkersBacked} from './strict-proof-evidence.mjs'
 import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {assertInstalledLeanPreludeProvenance,pinnedLeanPreludeSource} from './strict-lean-source-provenance.mjs'
 
@@ -151,6 +151,29 @@ test('marker-mismatch rows without a stored source theory receive no rejection c
     {accepted:[],rejected:[marker]})
   assert.throws(()=>sourceTheoryBackedMarkers({evidence:{...valid,rejected:[]},sourceTheoryValid:true}),
     /projected rejects differ/)
+})
+
+test('source declaration type evidence must match stored theory markers, while invalid extras retain diagnostics',()=>{
+  const source=`\nexample : Nat := 1\n`
+  const valid={name:'SurveyExample1',line:2,exprSchema:'strict-raw-expr-v1',
+    declarationTypeRawJson:'{"kind":"const","name":"Nat","levels":[]}',
+    constantName:'Nat',constantTypeRawJson:'{"kind":"sort","level":{"kind":"succ","of":{"kind":"zero"}}}'}
+  const candidates=[[2,'example']]
+  const evidence={sourceTypes:[valid],issues:[]}
+  assert.deepEqual(sourceTypeMarkersBacked({evidence,theoryMarkers:{sourceTypes:[valid]},
+    sourceCandidates:candidates,sourceText:source}),{bound:[valid],unbound:[]})
+  assert.throws(()=>sourceTypeMarkersBacked({evidence,theoryMarkers:{sourceTypes:[]},
+    sourceCandidates:candidates,sourceText:source}),/differ from stored theory/)
+  const changed={...valid,declarationTypeRawJson:'{"kind":"const","name":"Bool","levels":[]}'}
+  assert.throws(()=>sourceTypeMarkersBacked({evidence,theoryMarkers:{sourceTypes:[changed]},
+    sourceCandidates:candidates,sourceText:source}),/differ from stored theory/)
+  const extra={...valid,name:'SurveyExample9',line:99}
+  const extraEvidence={sourceTypes:[],issues:['unbound source declaration type SurveyExample9 line 99']}
+  assert.deepEqual(sourceTypeMarkersBacked({evidence:extraEvidence,theoryMarkers:{sourceTypes:[extra]},
+    sourceCandidates:candidates,sourceText:source}),{bound:[],unbound:[extra]})
+  assert.throws(()=>sourceTypeMarkersBacked({evidence:{sourceTypes:[],issues:[]},
+    theoryMarkers:{sourceTypes:[extra]},sourceCandidates:candidates,sourceText:source}),
+    /without an explicit diagnostic/)
 })
 
 test('strict report rejects a missing or detached acceptance marker',()=>{

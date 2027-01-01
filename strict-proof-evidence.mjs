@@ -148,6 +148,29 @@ export function typedNonPropositionMarkerMatches({marker,evidence}){
     marker.name===evidence.declarationName
 }
 
+export function sourceTypeMarkersBacked({evidence,theoryMarkers,sourceCandidates,sourceText}){
+  const bound=evidence?.sourceTypes||[]
+  const actual=theoryMarkers?.sourceTypes||[]
+  const boundKeys=new Set()
+  for(const marker of bound){
+    const key=JSON.stringify(marker)
+    assert.ok(!boundKeys.has(key),'duplicate bound source declaration type marker')
+    boundKeys.add(key)
+  }
+  const sourceMatched=[],sourceUnmatched=[]
+  for(const marker of actual){
+    if(sourceMarkerMatches({marker,candidates:sourceCandidates,sourceText}))sourceMatched.push(marker)
+    else sourceUnmatched.push(marker)
+  }
+  assert.deepEqual(bound,sourceMatched,'bound source declaration type markers differ from stored theory')
+  for(const marker of sourceUnmatched){
+    const issue=`unbound source declaration type ${marker.name} line ${marker.line}`
+    assert.ok(evidence?.issues?.includes(issue),
+      `stored theory has an unbound source declaration type marker without an explicit diagnostic: ${marker.name}:${marker.line}`)
+  }
+  return {bound,unbound:sourceUnmatched}
+}
+
 export function sourceTheoryBackedMarkers({evidence,sourceTheoryValid}){
   if(!sourceTheoryValid)return {accepted:[],rejected:[]}
   assert.ok(evidence?.valid,'stored source theory has invalid strict marker binding')
