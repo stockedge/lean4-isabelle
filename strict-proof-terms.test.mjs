@@ -136,6 +136,10 @@ assert.equal(eqMprCertificate.proof,
 const eqMprCertificateLine=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&
   line.includes('strict_eq_mpr_prop'))
 assert.ok(eqMprCertificateLine,'Eq.mpr source certificate must include its frozen raw AST evidence')
+const eqMprCertificateMatch=eqMprCertificateLine.match(/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line \d+ lemma l\d+ checker strict_cert_checked_l\d+ expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") dependency-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u)
+assert.ok(eqMprCertificateMatch,'Eq.mpr raw marker must match the complete source-certificate grammar')
+assert.equal(JSON.parse(eqMprCertificateMatch[1]),'StrictProofTermEquality.strict_eq_mpr_prop',
+  'Eq.mpr raw marker must retain its exact namespaced Lean declaration')
 assert.throws(()=>splitStrictProofTheory(theory.replace(eqMprCertificateLine,
   eqMprCertificateLine.replace('SCPropMpr (SCAtom 0) (SCAtom (Suc 0))',
     'SCPropMpr (SCAtom (Suc 0)) (SCAtom 0)'))),/does not match|differs|certificate/,
