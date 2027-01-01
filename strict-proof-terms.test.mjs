@@ -77,7 +77,7 @@ const expectedCertificateNames=[
   'strict_id_wrapper','strict_imp_elim','strict_same_type_second_slot','strict_cert_and_intro',
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
-  'strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
+  'strict_eq_symm','strict_eq_trans','strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
   'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
