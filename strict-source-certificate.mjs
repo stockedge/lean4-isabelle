@@ -71,6 +71,19 @@ function formulaText(formula){
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
 }
 
+function exactConst(expr,name){
+  const value=stripMetadata(expr)
+  return value!==null&&typeof value==='object'&&Object.keys(value).sort().join(',')==='kind,levels,name'&&
+    value.kind==='const'&&value.name===name&&Array.isArray(value.levels)&&value.levels.length===0
+}
+
+function certifiedTrivialEnvironment(evidence){
+  return evidence!==null&&typeof evidence==='object'&&
+    Object.keys(evidence).sort().join(',')==='levelParams,name,type,value'&&
+    evidence.name==='trivial'&&Array.isArray(evidence.levelParams)&&evidence.levelParams.length===0&&
+    exactConst(evidence.type,'True')&&exactConst(evidence.value,'True.intro')
+}
+
 function proofText(proof){
   if(proof.kind==='hyp')return `SCHyp ${isabelleNat(proof.index)}`
   if(proof.kind==='trueIntro')return 'SCTrueIntro'
@@ -84,7 +97,7 @@ function proofText(proof){
   fail(`proof constructor ${proof.kind} is unsupported`)
 }
 
-function proofOf(context,rawExpr){
+function proofOf(context,rawExpr,trivialEnvironment=null){
   const expr=stripMetadata(rawExpr)
   const index=bvarIndex(expr)
   if(index!==undefined){
@@ -92,6 +105,11 @@ function proofOf(context,rawExpr){
     if(position<0||context[position]?.kind!=='proof')fail('proof references an out-of-range or non-proof binder')
     const proofIndex=context.slice(position+1).filter(item=>item.kind==='proof').length
     return {proof:{kind:'hyp',index:proofIndex},formula:context[position].formula}
+  }
+  if(exactConst(expr,'trivial')){
+    if(!certifiedTrivialEnvironment(trivialEnvironment))
+      fail('trivial requires exact exported declaration type/body evidence with no universe parameters')
+    return {proof:{kind:'trueIntro'},formula:{kind:'true'}}
   }
   const expressionHead=appParts(expr).head
   if(expressionHead?.kind==='const'&&expressionHead.name==='False.elim'&&
@@ -102,7 +120,7 @@ function proofOf(context,rawExpr){
   const falseElim=namedApp(expr,'False.elim',2,[{kind:'zero'}])
   if(falseElim){
     const target=formulaOf(context,falseElim[0])
-    const contradiction=proofOf(context,falseElim[1])
+    const contradiction=proofOf(context,falseElim[1],trivialEnvironment)
     if(contradiction.formula?.kind!=='false')fail('False.elim argument is not an exact False proof')
     return {proof:{kind:'falseElim',target,proof:contradiction.proof},formula:target}
   }
@@ -111,7 +129,7 @@ function proofOf(context,rawExpr){
     if(bvarIndex(stripMetadata(idWrapper[1]))===undefined)
       fail('id wrapper must contain one direct local proof reference')
     const declaredType=formulaOf(context,idWrapper[0])
-    const argument=proofOf(context,idWrapper[1])
+    const argument=proofOf(context,idWrapper[1],trivialEnvironment)
     if(stableJson(declaredType)!==stableJson(argument.formula))
       fail('id wrapper type argument differs from its exact proof argument')
     return {proof:{kind:'id',proof:argument.proof},formula:argument.formula}
@@ -122,7 +140,7 @@ function proofOf(context,rawExpr){
   const intro=namedApp(expr,'And.intro',4)
   if(intro){
     const left=formulaOf(context,intro[0]),right=formulaOf(context,intro[1])
-    const leftProof=proofOf(context,intro[2]),rightProof=proofOf(context,intro[3])
+    const leftProof=proofOf(context,intro[2],trivialEnvironment),rightProof=proofOf(context,intro[3],trivialEnvironment)
     if(stableJson(leftProof.formula)!==stableJson(left)||stableJson(rightProof.formula)!==stableJson(right))
       fail('conjunction introduction proofs do not match their exact component types')
     return {proof:{kind:'andIntro',left:leftProof.proof,right:rightProof.proof},formula:{kind:'and',left,right}}
@@ -132,14 +150,14 @@ function proofOf(context,rawExpr){
   if(leftProjection||rightProjection){
     const args=leftProjection||rightProjection
     const left=formulaOf(context,args[0]),right=formulaOf(context,args[1])
-    const pair=proofOf(context,args[2])
+    const pair=proofOf(context,args[2],trivialEnvironment)
     if(stableJson(pair.formula)!==stableJson({kind:'and',left,right}))
       fail('conjunction projection argument has a different exact pair type')
     const isLeft=Boolean(leftProjection)
     return {proof:{kind:isLeft?'andLeft':'andRight',left,right,proof:pair.proof},formula:isLeft?left:right}
   }
   if(expr?.kind==='app'){
-    const fn=proofOf(context,expr.function),argument=proofOf(context,expr.argument)
+    const fn=proofOf(context,expr.function,trivialEnvironment),argument=proofOf(context,expr.argument,trivialEnvironment)
     if(fn.formula?.kind!=='imp'||stableJson(fn.formula.left)!==stableJson(argument.formula))
       fail('proof application argument does not match the exact implication premise')
     return {proof:{kind:'app',domain:fn.formula.left,function:fn.proof,argument:argument.proof},formula:fn.formula.right}
@@ -179,7 +197,7 @@ function stableJson(value){
   return JSON.stringify(value)
 }
 
-export function reconstructStrictSourceCertificate({typeRaw,valueRaw}){
+export function reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvironment=null}){
   if(!typeRaw||!valueRaw||typeof typeRaw!=='object'||typeof valueRaw!=='object')
     fail('type/value must be raw Expr JSON objects')
   const context=[],assumptions=[]
@@ -203,7 +221,11 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw}){
   let formula=conclusionFormula
   for(const premise of assumptions.reverse())formula={kind:'imp',left:premise,right:formula}
 
-  const bodyProof=proofOf(context,value)
+  const sourceValue=stripMetadata(value)
+  const directTrivial=exactConst(sourceValue,'trivial')
+  if(trivialEnvironment!==null&&!directTrivial)
+    fail('trivial environment evidence is not bound to the exact source theorem value')
+  const bodyProof=proofOf(context,value,trivialEnvironment)
   if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula))
     fail('source proof term does not have the exact declaration conclusion type')
   let proof=bodyProof.proof
@@ -213,19 +235,21 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw}){
     bodyGoalText:formulaAsGoal(formula,goal.names),dataNames:goal.names}
 }
 
-export function assertStrictSourceCertificate({typeRawJson,valueRawJson,formula,proof}){
+export function assertStrictSourceCertificate({typeRawJson,valueRawJson,trivialEnvRawJson='null',formula,proof}){
   if(typeof typeRawJson!=='string'||typeof valueRawJson!=='string')
     fail('raw Expr payloads must be encoded as JSON strings')
+  if(typeof trivialEnvRawJson!=='string')fail('trivial declaration evidence must be an encoded JSON string')
+  const trivialEnvironment=JSON.parse(trivialEnvRawJson)
   const reconstructed=reconstructStrictSourceCertificate({
-    typeRaw:JSON.parse(typeRawJson),valueRaw:JSON.parse(valueRawJson)})
+    typeRaw:JSON.parse(typeRawJson),valueRaw:JSON.parse(valueRawJson),trivialEnvironment})
   if(reconstructed.formula!==formula||reconstructed.proof!==proof)
     throw Error('source certificate AST does not match the exact raw Lean type/value expressions')
   return reconstructed
 }
 
 export function assertStrictSourceCertificateBlock({block,name,line,lemma,checker,marker,
-  proofTermMarker,typeRawJson,valueRawJson,formula,proof}){
-  const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,formula,proof})
+  proofTermMarker,typeRawJson,valueRawJson,trivialEnvRawJson='null',formula,proof}){
+  const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,trivialEnvRawJson,formula,proof})
   const validName=`strict_cert_valid_${lemma}`
   const valuation=`(\\<lambda>i. nth [${reconstructed.dataNames.join(', ')}] i)`
   const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: bool`).join('\n')

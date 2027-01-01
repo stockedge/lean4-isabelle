@@ -74,8 +74,10 @@ for(const name of ['strict_cert_true_intro','strict_cert_false_elim']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently reconstruct from its raw Lean expressions`)
 }
-assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_trivial_wrapper')),
-  'the `trivial` theorem constant must not be rewritten to True.intro without its dependency body in the certificate')
+const trivialCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_trivial_wrapper'))
+assert.ok(trivialCertificate,'trivial must be certified only with its exact exported declaration body/type evidence')
+assert.equal(trivialCertificate.formula,'SCTrue')
+assert.equal(trivialCertificate.proof,'SCTrueIntro')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_trivial_wrapper')),
   'the ordinary strict replay may accept `trivial` only through its separate exact dependency-body check')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_reject_nested_id_wrapper')),
@@ -197,10 +199,10 @@ for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 9,
-  'only supported assumption, implication-elimination, conjunction, and truth proofs are certified')
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 10,
+  'only supported assumption, implication-elimination, conjunction, direct truth, and validated trivial proofs are certified')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
+const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") trivial-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
 assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,
   'same-type premise fixture must include independent source-term certificate evidence')
 const rawType = JSON.parse(JSON.parse(sourceCert[3]))

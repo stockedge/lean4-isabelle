@@ -4,7 +4,7 @@ import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
 const CERTIFICATE_PREAMBLE_SHA256='049809aa8478a9199727970edf90348d92b706f5cf604f9e5bbfdd1e73b894a4'
-const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
+const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") trivial-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
 
 function stripTrailingRejectMarkers(block){
   const lines=block.replace(/\r\n/g,'\n').trimEnd().split('\n')
@@ -67,7 +67,7 @@ export function splitStrictProofTheory(sourceTheory){
       if(certificateMarkers.length!==1)throw Error(`source certificate marker is not unique for ${id}`)
       const markerMatch=certificateMarkers[0].match(certificateMarkerPattern)
       if(!markerMatch)throw Error(`malformed source certificate marker for ${id}`)
-      const [,_nameJson,line,markerLemma,markerChecker,typeRawJson,valueRawJson,formulaJson,proofJson]=markerMatch
+      const [,_nameJson,line,markerLemma,markerChecker,typeRawJson,valueRawJson,trivialEnvRawJson,formulaJson,proofJson]=markerMatch
       const nameJson=blocks[index].match(/^\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"\\])*") (l\d+) line (\d+) \*\)$/m)
       if(!nameJson||nameJson[2]!==id||Number(nameJson[3])!==Number(line)||markerLemma!==id||markerChecker!==checker.checkerName)
         throw Error(`source certificate marker is detached from its accepted theorem ${id}`)
@@ -81,7 +81,8 @@ export function splitStrictProofTheory(sourceTheory){
       const proofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(JSON.parse(_nameJson))} ${id} line ${line} *)`
       assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,marker:certificateLine,proofTermMarker,
-        typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),formula,proof})
+        typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),
+        trivialEnvRawJson:JSON.parse(trivialEnvRawJson),formula,proof})
       const checkerStatement=withoutPreamble.match(new RegExp(`^lemma ${checker.checkerName}: "([^\\r\\n]*)"`,'m'))?.[1]
       if(!checkerStatement||checkerStatement!==`strict_cert_check [] (${proof}) (${formula})`)
         throw Error(`source certificate checker proposition differs from marker AST for ${id}`)

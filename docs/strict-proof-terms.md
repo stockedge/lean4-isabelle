@@ -24,6 +24,16 @@ also checks each accepted theorem for oracle dependencies. This checks the
 supported proof-term translation and resulting proposition. It does not claim
 that Isabelle reconstructs the exact original Lean proof object.
 
+For the `trivial` source term, the certificate marker retains the raw source
+constant and the exported environment entry. The independent source-term
+validator accepts this one conversion only when the entry has the exact name
+`trivial`, no universe parameters, type `True`, and body `True.intro`, with no
+additional fields in the raw constant expressions. It then derives `SCTrueIntro`
+for the HOL certificate while retaining the original raw `trivial` reference
+and declaration evidence in the artifact. This case does not assume an axiom
+named `trivial`; its remaining trust is the Lean elaborator/exporter that
+emitted the expression and environment entry, plus the structural validator.
+
 The fixture covers two declarations with the same proposition and different
 selected assumption slots, a supported introduction proof, an unrelated
 axiom, an axiom used by a proof, an unused fake proof passed through an

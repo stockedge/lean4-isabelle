@@ -131,7 +131,7 @@ ${preamble}lemma strict_cert_checked_l1: "strict_cert_check [] (${proof}) (${for
   by (simp add: strict_cert_check.simps)
 lemma l1: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
 (* PROOF_TERM_ACCEPT "strict_certificate" l1 line 2 *)
-(* SOURCE_TERM_CERTIFICATE_ACCEPT "strict_certificate" line 2 lemma l1 checker strict_cert_checked_l1 expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} formula ${JSON.stringify(formula)} proof ${JSON.stringify(proof)} *)
+(* SOURCE_TERM_CERTIFICATE_ACCEPT "strict_certificate" line 2 lemma l1 checker strict_cert_checked_l1 expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} trivial-env-raw-json ${JSON.stringify('null')} formula ${JSON.stringify(formula)} proof ${JSON.stringify(proof)} *)
 proof (rule allI)+
   fix x0 :: bool
   have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) (${formula})"
@@ -145,12 +145,13 @@ lemma l2: "True"
 end
 `
 
-function sourceCertificateBlock({id,name,line,typeRaw,valueRaw}){
+function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,trivialEnvironment=null}){
   const typeRawJson=JSON.stringify(typeRaw),valueRawJson=JSON.stringify(valueRaw)
-  const reconstructed=reconstructStrictSourceCertificate({typeRaw,valueRaw})
+  const trivialEnvJson=JSON.stringify(trivialEnvironment)
+  const reconstructed=reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvironment})
   const checker=`strict_cert_checked_${id}`
   const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${id} line ${line} *)`
-  const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${id} checker ${checker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} formula ${JSON.stringify(reconstructed.formula)} proof ${JSON.stringify(reconstructed.proof)} *)`
+  const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${id} checker ${checker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} trivial-env-raw-json ${JSON.stringify(trivialEnvJson)} formula ${JSON.stringify(reconstructed.formula)} proof ${JSON.stringify(reconstructed.proof)} *)`
   const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: bool`).join('\n')
   const proofStart=reconstructed.dataNames.length?'proof (rule allI)+\n':'proof -\n'
   const proofBody=proofStart+`${fixed}\n`+
@@ -172,12 +173,16 @@ test('splitter independently binds True, False, and direct id source certificate
   const identityType=rawForall('P',rawSort,rawForall('h',rawBvar(0),rawBvar(1)))
   const identityValue=rawLam('P',rawSort,rawLam('h',rawBvar(0),
     rawApps({kind:'const',name:'id',levels:[{kind:'zero'}]},rawBvar(1),rawBvar(0))))
+  const trivialType=rawConst('True'),trivialValue=rawConst('trivial')
+  const trivialEnvironment={name:'trivial',levelParams:[],type:rawConst('True'),value:rawConst('True.intro')}
   const checkedTheory=`theory TruthCertificate imports Main begin\n${preamble}`+
     sourceCertificateBlock({id:'l0',name:'truth',line:1,typeRaw:trueType,valueRaw:trueValue})+
     sourceCertificateBlock({id:'l1',name:'false_elim',line:2,typeRaw:falseType,valueRaw:falseValue})+
-    sourceCertificateBlock({id:'l2',name:'id_wrapper',line:3,typeRaw:identityType,valueRaw:identityValue})+'end\n'
+    sourceCertificateBlock({id:'l2',name:'id_wrapper',line:3,typeRaw:identityType,valueRaw:identityValue})+
+    sourceCertificateBlock({id:'l3',name:'trivial_wrapper',line:4,typeRaw:trivialType,valueRaw:trivialValue,
+      trivialEnvironment})+'end\n'
   const plan=splitStrictProofTheory(checkedTheory)
-  assert.deepEqual(plan.certificates.map(item=>item.name),['truth','false_elim','id_wrapper'])
+  assert.deepEqual(plan.certificates.map(item=>item.name),['truth','false_elim','id_wrapper','trivial_wrapper'])
   const tampered=checkedTheory.replace('proof "SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))"',
     'proof "SCLam (SCFalseElim (SCAtom 1) (SCHyp 0))"')
   assert.throws(()=>splitStrictProofTheory(tampered),/does not match|differs|certificate/)
@@ -189,6 +194,9 @@ test('splitter independently binds True, False, and direct id source certificate
   const malformedId=checkedTheory.replace('proof "SCLam (SCId (SCHyp 0))"',
     'proof "SCLam (SCId (SCHyp 1))"')
   assert.throws(()=>splitStrictProofTheory(malformedId),/does not match|differs|certificate/)
+  const forgedTrivial=checkedTheory.replace(JSON.stringify(JSON.stringify(trivialEnvironment)),
+    JSON.stringify(JSON.stringify({...trivialEnvironment,value:rawConst('False')})))
+  assert.throws(()=>splitStrictProofTheory(forgedTrivial),/exact exported declaration type\/body evidence/)
 })
 
 test('split theories keep each certificate checker and shared preamble with its source lemma',()=>{

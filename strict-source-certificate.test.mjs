@@ -174,7 +174,7 @@ test('rejects False elimination with wrong universes, premise, or target',()=>{
     valueRaw:{kind:'const',name:'True.intro',levels:[{kind:'zero'}]}}),/not a supported local proof/)
 })
 
-test('reconstructs exact direct id and True.intro while rejecting trivial aliases without body evidence',()=>{
+test('reconstructs exact direct id and True.intro, and validates trivial body evidence',()=>{
   const identityType=forall('P',sortProp,forall('h',bvar(0),bvar(1)))
   const identityValue=lam('P',sortProp,lam('h',bvar(0),
     apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))))
@@ -188,9 +188,31 @@ test('reconstructs exact direct id and True.intro while rejecting trivial aliase
 
   const trueIntro=reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:constExpr('True.intro')})
   assert.equal(trueIntro.proof,'SCTrueIntro')
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:constExpr('trivial')}),
-    /unsupported/,
-    'a raw reference to `trivial` needs separately validated dependency-body evidence')
+  const trivialType=constExpr('True')
+  const trivialValue=constExpr('trivial')
+  const trivialEnvironment={name:'trivial',levelParams:[],type:constExpr('True'),value:constExpr('True.intro')}
+  const trivial=reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trivialValue,
+    trivialEnvironment})
+  assert.equal(trivial.proof,'SCTrueIntro')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(trivialType),valueRawJson:JSON.stringify(trivialValue),
+    trivialEnvRawJson:JSON.stringify(trivialEnvironment),formula:trivial.formula,proof:trivial.proof})
+  for(const invalidEnvironment of [
+    {...trivialEnvironment,value:constExpr('False')},
+    {...trivialEnvironment,type:constExpr('False')},
+    {...trivialEnvironment,levelParams:['u']},
+    {...trivialEnvironment,name:'trivial_alias'},
+    {...trivialEnvironment,value:{kind:'const',name:'True.intro',levels:[{kind:'zero'}]}},
+    {...trivialEnvironment,value:{...constExpr('True.intro'),proof:'hidden dependency'}},
+    {...trivialEnvironment,type:{...constExpr('True'),proof:'hidden dependency'}}
+  ]){
+    assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trivialValue,
+      trivialEnvironment:invalidEnvironment}),/exact exported declaration type\/body evidence/)
+  }
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('False'),valueRaw:trivialValue,
+    trivialEnvironment}),/exact declaration conclusion type/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trueIntro,
+    trivialEnvironment}),/not bound to the exact source theorem value/,
+    'environment evidence cannot be attached to an unrelated source expression')
   const nested=structuredClone(identityValue)
   nested.body.body.argument=apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:nested}),

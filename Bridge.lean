@@ -7458,6 +7458,19 @@ private partial def strictCertExprJson : Expr → Json
 private def strictCertExprJsonField (expression : Expr) : String :=
   strictJsonString (strictCertExprJson expression).compress
 
+private def strictCertTrivialEnvJsonField (env : Environment) (proof : Expr) : String :=
+  if proof.consumeMData != mkConst ``trivial then strictJsonString "null" else
+  match env.find? ``trivial with
+  | some (.thmInfo info) =>
+      let levelParams := Json.arr (info.levelParams.toArray.map fun name => Json.str name.toString)
+      let evidence := Json.mkObj [
+        ("name", Json.str "trivial"),
+        ("levelParams", levelParams),
+        ("type", strictCertExprJson info.type.consumeMData),
+        ("value", strictCertExprJson info.value.consumeMData)]
+      strictJsonString evidence.compress
+  | _ => strictJsonString "null"
+
 private def strictProofRejectComment (env : Environment) (name reason : String) (line : Nat)
     (axioms : Array Name) (type proof : Expr) : String :=
   let dependencies := Json.arr (axioms.map fun ax => Json.str ax.toString)
@@ -8195,7 +8208,7 @@ private partial def strictCertFormula? (context : Array StrictProofBinder)
       if let .mdata _ body := expression then strictCertFormula? context body
       else return .error "proposition is outside the atom/implication/conjunction fragment"
 
-private partial def strictCertProof? (context : Array StrictProofBinder)
+private partial def strictCertProof? (env : Environment) (context : Array StrictProofBinder)
     (goal proof : Expr) : MetaM (Except String StrictCertProof) := do
   let actualType ← Meta.inferType proof
   unless ← Meta.isDefEq actualType goal do
@@ -8211,13 +8224,17 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
             if b.proofName.isSome then count + 1 else count) 0
           return .ok (.hyp slot)
       | none => return .error "proof reference is outside its exact binder context"
-  | .mdata _ body => strictCertProof? context goal body
+  | .mdata _ body => strictCertProof? env context goal body
   | _ =>
       let head := proof.getAppFn
       let args := proof.getAppArgs
       if strictConstExact head ``True.intro && args.isEmpty then
         unless goal.isConstOf ``True do
           return .error "True.intro has a non-True exact goal"
+        return .ok .trueIntro
+      if strictConstExact proof ``trivial then
+        unless strictTrivialApplication? env proof goal do
+          return .error "trivial declaration body/type differs from exact True.intro"
         return .ok .trueIntro
       if head.isConstOf ``id then
         unless strictConstExact head ``id [Level.zero] && args.size == 2 do
@@ -8229,7 +8246,7 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
           return .error "id wrapper type argument differs from its exact proof argument"
         unless ← Meta.isDefEq argumentType goal do
           return .error "id wrapper proof differs from its exact goal"
-        let argument ← strictCertProof? context goal args[1]!
+        let argument ← strictCertProof? env context goal args[1]!
         match argument with
         | .ok term => return .ok (.id term)
         | .error error => return .error error
@@ -8240,7 +8257,7 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
         let targetFormula ← strictCertFormula? context args[0]!
         match falseFormula, targetFormula with
         | .ok .false, .ok target =>
-            let contradiction ← strictCertProof? context (mkConst ``False) args[1]!
+            let contradiction ← strictCertProof? env context (mkConst ``False) args[1]!
             match contradiction with
             | .ok term => return .ok (.falseElim target term)
             | .error error => return .error error
@@ -8265,8 +8282,8 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
         let rightFormula ← strictCertFormula? context rightExpr
         match leftFormula, rightFormula with
         | .ok left, .ok right =>
-            let leftProof ← strictCertProof? context leftExpr args[2]!
-            let rightProof ← strictCertProof? context rightExpr args[3]!
+            let leftProof ← strictCertProof? env context leftExpr args[2]!
+            let rightProof ← strictCertProof? env context rightExpr args[3]!
             match leftProof, rightProof with
             | .ok leftTerm, .ok rightTerm => return .ok (.andIntro leftTerm rightTerm)
             | .error error, _ => return .error error
@@ -8283,7 +8300,7 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
         let premiseFormula ← strictCertFormula? context premiseExpr
         match leftFormula, rightFormula, premiseFormula with
         | .ok left, .ok right, .ok pair =>
-            let premise ← strictCertProof? context premiseExpr args[2]!
+            let premise ← strictCertProof? env context premiseExpr args[2]!
             match premise with
             | .error error => return .error error
             | .ok term =>
@@ -8312,15 +8329,15 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
             let expected := codomain.instantiate1 args[0]!
             unless ← Meta.isDefEq actualType expected do
               return .error "implication elimination result differs from its exact function codomain"
-            let functionTerm ← strictCertProof? context functionType functionExpr
-            let argumentTerm ← strictCertProof? context domain args[0]!
+            let functionTerm ← strictCertProof? env context functionType functionExpr
+            let argumentTerm ← strictCertProof? env context domain args[0]!
             match functionTerm, argumentTerm with
             | .ok function, .ok argument => return .ok (.app domainCertificate function argument)
             | .error error, _ => return .error error
             | _, .error error => return .error error
       return .error "source proof term is outside the exact implication/conjunction fragment"
 
-private partial def strictCertSource? (type proof : Expr)
+private partial def strictCertSource? (env : Environment) (type proof : Expr)
     (context : Array StrictProofBinder) (dataNames : Array String)
     (assumptions : Array StrictCertFormula) : MetaM (Except String StrictCertData) := do
   match type.consumeMData, proof.consumeMData with
@@ -8336,7 +8353,7 @@ private partial def strictCertSource? (type proof : Expr)
         if isData then
           let binder : StrictProofBinder := {
             fvarId := fvar.fvarId!, valueName := s!"x{dataNames.size}", proofName := none }
-          strictCertSource? (codomain.instantiate1 fvar) (proofBody.instantiate1 fvar)
+          strictCertSource? env (codomain.instantiate1 fvar) (proofBody.instantiate1 fvar)
             (context.push binder) (dataNames.push binder.valueName) assumptions
         else
           let premise ← strictCertFormula? context domain
@@ -8346,7 +8363,7 @@ private partial def strictCertSource? (type proof : Expr)
               let binder : StrictProofBinder := {
                 fvarId := fvar.fvarId!, valueName := "()",
                 proofName := some s!"H{assumptions.size}" }
-              strictCertSource? (codomain.instantiate1 fvar) (proofBody.instantiate1 fvar)
+              strictCertSource? env (codomain.instantiate1 fvar) (proofBody.instantiate1 fvar)
                 (context.push binder) dataNames (assumptions.push premiseFormula)
   | .forallE .., _ => return .error "source proof does not preserve declaration binder structure"
   | _, .lam .. => return .error "source proof has an extra lambda"
@@ -8357,7 +8374,7 @@ private partial def strictCertSource? (type proof : Expr)
       | .ok conclusionFormula =>
           let mut formula := conclusionFormula
           for premise in assumptions.reverse do formula := .imp premise formula
-          let sourceProof ← strictCertProof? context target source
+          let sourceProof ← strictCertProof? env context target source
           match sourceProof with
           | .error error => return .error error
           | .ok body =>
@@ -8528,7 +8545,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
           { fvarId := h.fvarId!, valueName := "()", proofName := some "H0" }]
         let proof := mkAppN (mkConst ``And.intro) #[p, q, mkFVar h.fvarId!, mkFVar h.fvarId!]
         try
-          let result ← strictCertProof? context (mkApp2 (mkConst ``And) p q) proof
+          let result ← strictCertProof? env context (mkApp2 (mkConst ``And) p q) proof
           pure (match result with | .error _ => true | .ok _ => false)
         catch _ => pure true
   let malformedCertAppRejected ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
@@ -8542,13 +8559,13 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
             { fvarId := hQ.fvarId!, valueName := "()", proofName := some "H1" }]
           let malformed := mkApp (mkFVar hImp.fvarId!) (mkFVar hQ.fvarId!)
           try
-            let result ← strictCertProof? context q malformed
+            let result ← strictCertProof? env context q malformed
             pure (match result with | .error _ => true | .ok _ => false)
           catch _ => pure true
   let malformedCertSlotRejected ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
     Meta.withLocalDecl `outside .default p fun outside => do
       try
-        let result ← strictCertProof? #[] p (mkFVar outside.fvarId!)
+        let result ← strictCertProof? env #[] p (mkFVar outside.fvarId!)
         pure (match result with | .error _ => true | .ok _ => false)
       catch _ => pure true
   let malformedUniverseHeadsRejected :=
@@ -8565,7 +8582,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
       let nested := mkAppN (mkConst ``id [Level.zero])
         #[p, mkAppN (mkConst ``id [Level.zero]) #[p, mkFVar h.fvarId!]]
       try
-        let result ← strictCertProof? context p nested
+        let result ← strictCertProof? env context p nested
         pure (match result with | .error _ => true | .ok _ => false)
       catch _ => pure true
   let malformedPremise ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
@@ -8768,7 +8785,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
         continue
       let certificate? ← attemptMetaBounded 5000 do
-        strictCertSource? info.type value #[] #[] #[]
+        strictCertSource? env info.type value #[] #[] #[]
       if let some (.ok certificate) := certificate? then
         if !strictCertificateDefined then
           out := out ++ strictCertIsabellePreamble
@@ -8796,9 +8813,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
+          let trivialEnv := strictCertTrivialEnvJsonField env value
           let formulaJson := strictJsonString formulaText
           let proofJson := strictJsonString proofTermText
-          let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} formula {formulaJson} proof {proofJson} *)"
+          let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} trivial-env-raw-json {trivialEnv} formula {formulaJson} proof {proofJson} *)"
           let proofComment := s!"(* PROOF_TERM_ACCEPT {nameText} {lemmaName} line {sourceLine} *)"
           out := out ++ checker ++ s!"lemma {lemmaName}: \"{goalText}\"\n{proofComment}\n{comment}\n{proof}\n"
           out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++ lemmaName ++
