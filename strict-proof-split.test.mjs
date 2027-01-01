@@ -37,7 +37,7 @@ lemma l1: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
 (* SOURCE_TERM_CERTIFICATE_ACCEPT "strict_certificate" line 2 lemma l1 checker strict_cert_checked_l1 expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} dependency-env-raw-json ${JSON.stringify('[]')} formula ${JSON.stringify(formula)} proof ${JSON.stringify(proof)} *)
 proof (rule allI)+
   fix x0 :: bool
-  have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) [] [] (${formula})"
+  have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) [] [] [] (${formula})"
     by (rule strict_cert_sound[OF strict_cert_checked_l1])
   note strict_cert_valid_l1 = strict_cert_valid_l1[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]
   show "(x0 \<longrightarrow> x0)" using strict_cert_valid_l1 .
@@ -55,10 +55,10 @@ function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,dependencyEvidenc
   const checker=`strict_cert_checked_${id}`
   const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${id} line ${line} *)`
   const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${id} checker ${checker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} dependency-env-raw-json ${JSON.stringify(dependencyEnvJson)} formula ${JSON.stringify(reconstructed.formula)} proof ${JSON.stringify(reconstructed.proof)} *)`
-  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.natNames.includes(value)?'nat':reconstructed.listNames.includes(value)?'nat list':'bool'}`).join('\n')
+  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.natNames.includes(value)?'nat':reconstructed.listNames.includes(value)?'nat list':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':'bool'}`).join('\n')
   const proofStart=reconstructed.dataNames.length?'proof (rule allI)+\n':'proof -\n'
   const proofBody=proofStart+`${fixed}\n`+
-    `  have strict_cert_valid_${id}: "strict_cert_holds (\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i) [${reconstructed.natNames.join(', ')}] [${reconstructed.listNames.join(', ')}] (${reconstructed.formula})"\n`+
+    `  have strict_cert_valid_${id}: "strict_cert_holds (\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i) [${reconstructed.natNames.join(', ')}] [${reconstructed.listNames.join(', ')}] [${reconstructed.arrayNames.join(', ')}] (${reconstructed.formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
     `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using strict_cert_valid_${id} .\nqed`
@@ -120,7 +120,7 @@ test('splitter independently binds True, False, and direct id source certificate
   assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
   assert.match(checkedTheory,/strict_cert_check \[\] \(SCNatRefl \(SCNatVariable \(0\)\)\) \(SCNatEq \(SCNatVariable \(0\)\) \(SCNatVariable \(0\)\)\)/)
   assert.match(checkedTheory,/fix x0 :: nat/)
-  assert.ok(checkedTheory.includes('strict_cert_holds (\\<lambda>i. nth [] i) [x0] []'),
+  assert.ok(checkedTheory.includes('strict_cert_holds (\\<lambda>i. nth [] i) [x0] [] []'),
     'Nat variables must be supplied through the typed Nat valuation')
   const tampered=checkedTheory.replace('proof "SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))"',
     'proof "SCLam (SCFalseElim (SCAtom 1) (SCHyp 0))"')
