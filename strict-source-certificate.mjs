@@ -175,6 +175,8 @@ function proofText(proof){
   if(proof.kind==='falseElim')return `SCFalseElim (${formulaText(proof.target)}) (${proofText(proof.proof)})`
   if(proof.kind==='id')return `SCId (${proofText(proof.proof)})`
   if(proof.kind==='natRefl')return `SCNatRefl (${natTermText(proof.term)})`
+  if(proof.kind==='natSymm')return `SCNatSymm (${natTermText(proof.left)}) (${natTermText(proof.right)}) (${proofText(proof.proof)})`
+  if(proof.kind==='natTrans')return `SCNatTrans (${natTermText(proof.left)}) (${natTermText(proof.middle)}) (${natTermText(proof.right)}) (${proofText(proof.leftProof)}) (${proofText(proof.rightProof)})`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
   if(proof.kind==='app')return `SCApp (${formulaText(proof.domain)}) (${proofText(proof.function)}) (${proofText(proof.argument)})`
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
@@ -221,6 +223,34 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='rfl')
     fail('rfl has an unsupported exact universe or application shape')
+  const eqSymm=namedApp(expr,'Eq.symm',4,natReflLevels)
+  if(eqSymm){
+    if(stableJson(eqSymm[0])!==stableJson(natType))fail('Eq.symm certificate carrier is not exactly Nat')
+    const left=natTermOf(context,eqSymm[1]),right=natTermOf(context,eqSymm[2])
+    const premise=proofOf(context,eqSymm[3],dependencyEvidence)
+    if(stableJson(premise.formula)!==stableJson({kind:'natEq',left,right}))
+      fail('Eq.symm premise does not match its exact Nat endpoints')
+    return {proof:{kind:'natSymm',left,right,proof:premise.proof},
+      formula:{kind:'natEq',left:right,right:left},dependencies:premise.dependencies}
+  }
+  if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.symm')
+    fail('Eq.symm has an unsupported exact universe or application shape')
+  const eqTrans=namedApp(expr,'Eq.trans',6,natReflLevels)
+  if(eqTrans){
+    if(stableJson(eqTrans[0])!==stableJson(natType))fail('Eq.trans certificate carrier is not exactly Nat')
+    const left=natTermOf(context,eqTrans[1]),middle=natTermOf(context,eqTrans[2]),right=natTermOf(context,eqTrans[3])
+    const leftPremise=proofOf(context,eqTrans[4],dependencyEvidence)
+    const rightPremise=proofOf(context,eqTrans[5],dependencyEvidence)
+    if(stableJson(leftPremise.formula)!==stableJson({kind:'natEq',left,right:middle}))
+      fail('Eq.trans first premise does not match its exact Nat endpoints and middle term')
+    if(stableJson(rightPremise.formula)!==stableJson({kind:'natEq',left:middle,right}))
+      fail('Eq.trans second premise does not match its exact Nat middle term and endpoint')
+    return {proof:{kind:'natTrans',left,middle,right,leftProof:leftPremise.proof,rightProof:rightPremise.proof},
+      formula:{kind:'natEq',left,right},
+      dependencies:[...new Set([...leftPremise.dependencies,...rightPremise.dependencies])]}
+  }
+  if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.trans')
+    fail('Eq.trans has an unsupported exact universe or application shape')
   const falseElim=namedApp(expr,'False.elim',2,[{kind:'zero'}])
   if(falseElim){
     const target=formulaOf(context,falseElim[0])

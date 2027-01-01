@@ -18,6 +18,8 @@ const selected = [
   'strict_cert_refl_nat_zero',
   'strict_cert_refl_nat_succ',
   'strict_cert_refl_nat_literal',
+  'strict_cert_nat_eq_symm',
+  'strict_cert_nat_eq_trans',
   'strict_cert_refl_nat_ofNat',
   'strict_cert_refl_nat_variable',
   'strict_reject_cert_refl_nat_computed',
@@ -76,7 +78,7 @@ const expectedCertificateNames=[
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
   'strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
-  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable'
+  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
@@ -97,10 +99,20 @@ assert.ok(nestedTrivialCertificate,'trivial nested in a data lambda and conjunct
 assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
 assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
 for(const name of ['strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
-  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable']){
+  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently certify its exact Nat Eq.refl term`)
 }
+const natSymmCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_nat_eq_symm'))
+assert.equal(natSymmCertificate?.formula,
+  'SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCNatEq (SCNatVariable ((Suc 0))) (SCNatVariable (0)))')
+assert.equal(natSymmCertificate?.proof,
+  'SCLam (SCNatSymm (SCNatVariable (0)) (SCNatVariable ((Suc 0))) (SCHyp 0))')
+const natTransCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_nat_eq_trans'))
+assert.equal(natTransCertificate?.formula,
+  'SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCImp (SCNatEq (SCNatVariable ((Suc 0))) (SCNatVariable ((Suc (Suc 0))))) (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc (Suc 0))))))')
+assert.equal(natTransCertificate?.proof,
+  'SCLam (SCLam (SCNatTrans (SCNatVariable (0)) (SCNatVariable ((Suc 0))) (SCNatVariable ((Suc (Suc 0)))) (SCHyp (Suc 0)) (SCHyp 0)))')
 assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_reject_cert_refl_nat_computed')),
   'computed Nat expressions must not be simplified into certificate literals')
 assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_cert_refl_nat_ofNat')),
@@ -141,7 +153,8 @@ const expectedAccepted = [
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
-  'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim'
+  'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim',
+  'strict_cert_nat_eq_symm', 'strict_cert_nat_eq_trans'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
