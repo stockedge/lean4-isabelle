@@ -16,6 +16,7 @@ const selected = [
   'strict_eq_refl_local',
   'strict_eq_refl_explicit',
   'strict_id_wrapper',
+  'strict_reject_nested_id_wrapper',
   'strict_trivial_wrapper',
   'strict_iff_propext_intro',
   'strict_iff_propext_assumption',
@@ -60,9 +61,9 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
-assert.equal(certificatePlan.certificates.length,7,
+assert.equal(certificatePlan.certificates.length,9,
   'generated source certificates must independently reconstruct from their raw Lean expressions')
-for(const name of ['strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right']){
+for(const name of ['strict_id_wrapper','strict_trivial_wrapper','strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)
 }
@@ -96,13 +97,14 @@ const expectedAccepted = [
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
-  'strict_cert_true_intro', 'strict_cert_false_elim'
+  'strict_cert_true_intro', 'strict_cert_false_elim', 'strict_id_wrapper', 'strict_trivial_wrapper'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
-  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data'
+  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
+  'strict_reject_nested_id_wrapper'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -244,6 +246,7 @@ assert.match(theory, /SCAndRight \(SCAtom 0\) \(SCAtom 1\) \(SCHyp 0\)/,
 assert.match(theory, /strict_cert_bad_slot_rejected/)
 assert.match(theory, /strict_cert_bad_app_argument_rejected/)
 assert.match(theory, /strict_cert_bad_false_elim_rejected/)
+assert.match(theory, /strict_cert_bad_id_rejected/)
 assert.match(theory, /SCTrueIntro/)
 assert.match(theory, /SCFalseElim \(SCAtom 0\) \(SCHyp 0\)/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)

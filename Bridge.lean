@@ -8080,6 +8080,7 @@ private inductive StrictCertProof where
   | hyp (index : Nat)
   | trueIntro
   | falseElim (target : StrictCertFormula) (proof : StrictCertProof)
+  | id (proof : StrictCertProof)
   | lam (body : StrictCertProof)
   | app (domain : StrictCertFormula) (function argument : StrictCertProof)
   | andIntro (left right : StrictCertProof)
@@ -8169,6 +8170,20 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
         unless goal.isConstOf ``True do
           return .error "True.intro has a non-True exact goal"
         return .ok .trueIntro
+      if head.isConstOf ``id then
+        unless strictConstExact head ``id [Level.zero] && args.size == 2 do
+          return .error "id wrapper has unsupported universe or application shape"
+        unless args[1]!.isFVar do
+          return .error "id wrapper must contain one direct local proof reference"
+        let argumentType ← Meta.inferType args[1]!
+        unless ← Meta.isDefEq args[0]! argumentType do
+          return .error "id wrapper type argument differs from its exact proof argument"
+        unless ← Meta.isDefEq argumentType goal do
+          return .error "id wrapper proof differs from its exact goal"
+        let argument ← strictCertProof? context goal args[1]!
+        match argument with
+        | .ok term => return .ok (.id term)
+        | .error error => return .error error
       if strictConstExact head ``False.elim [Level.zero] && args.size == 2 then
         unless ← Meta.isDefEq args[0]! goal do
           return .error "False.elim target differs from its exact goal"
@@ -8312,6 +8327,7 @@ private partial def strictCertProofText : StrictCertProof → String
   | .hyp index => s!"SCHyp {index}"
   | .trueIntro => "SCTrueIntro"
   | .falseElim target proof => s!"SCFalseElim ({strictCertFormulaText target}) ({strictCertProofText proof})"
+  | .id proof => s!"SCId ({strictCertProofText proof})"
   | .lam body => s!"SCLam ({strictCertProofText body})"
   | .app domain function argument =>
       s!"SCApp ({strictCertFormulaText domain}) ({strictCertProofText function}) ({strictCertProofText argument})"
@@ -8340,11 +8356,12 @@ private partial def strictCertGoalBodyText (dataNames : Array String) :
 
 private def strictCertIsabellePreamble : String :=
   "datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula\n" ++
-  "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
+  "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
   "fun strict_cert_check :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_check G (SCHyp n) A = (n < length G \\<and> nth G n = A)\"\n" ++
   "| \"strict_cert_check G SCTrueIntro A = (A = SCTrue)\"\n" ++
   "| \"strict_cert_check G (SCFalseElim A p) B = (A = B \\<and> strict_cert_check G p SCFalse)\"\n" ++
+  "| \"strict_cert_check G (SCId p) A = strict_cert_check G p A\"\n" ++
   "| \"strict_cert_check G (SCLam p) (SCImp A B) = strict_cert_check (A # G) p B\"\n" ++
   "| \"strict_cert_check G (SCLam p) (SCAnd A B) = False\"\n" ++
   "| \"strict_cert_check G (SCApp A f x) B = (strict_cert_check G f (SCImp A B) \\<and> strict_cert_check G x A)\"\n" ++
@@ -8357,6 +8374,7 @@ private def strictCertIsabellePreamble : String :=
   "  strict_cert_hyp: \"n < length G \\<Longrightarrow> nth G n = A \\<Longrightarrow> strict_cert_typing G (SCHyp n) A\"\n" ++
   "| strict_cert_true: \"strict_cert_typing G SCTrueIntro SCTrue\"\n" ++
   "| strict_cert_false_elim: \"strict_cert_typing G p SCFalse \\<Longrightarrow> strict_cert_typing G (SCFalseElim A p) A\"\n" ++
+  "| strict_cert_id: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G (SCId p) A\"\n" ++
   "| strict_cert_lam: \"strict_cert_typing (A # G) p B \\<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)\"\n" ++
   "| strict_cert_app: \"strict_cert_typing G f (SCImp A B) \\<Longrightarrow> strict_cert_typing G x A \\<Longrightarrow> strict_cert_typing G (SCApp A f x) B\"\n" ++
   "| strict_cert_and: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G q B \\<Longrightarrow> strict_cert_typing G (SCAndIntro p q) (SCAnd A B)\"\n" ++
@@ -8372,6 +8390,9 @@ private def strictCertIsabellePreamble : String :=
   "next\n" ++
   "  case (SCFalseElim A p)\n" ++
   "  then show ?case by (auto intro: strict_cert_typing.strict_cert_false_elim)\n" ++
+  "next\n" ++
+  "  case (SCId p)\n" ++
+  "  then show ?case by (auto intro: strict_cert_typing.strict_cert_id)\n" ++
   "next\n" ++
   "  case (SCLam p)\n" ++
   "  then show ?case\n" ++
@@ -8429,6 +8450,7 @@ private def strictCertIsabellePreamble : String :=
   "lemma strict_cert_bad_slot_rejected: \"\\<not> strict_cert_check [] (SCHyp 2) (SCAtom 0)\" by simp\n" ++
   "lemma strict_cert_bad_app_argument_rejected: \"\\<not> strict_cert_check [SCAtom 0, SCImp (SCAtom 1) (SCAtom 0)] (SCApp (SCAtom 1) (SCHyp 1) (SCHyp 0)) (SCAtom 0)\" by simp\n" ++
   "lemma strict_cert_bad_false_elim_rejected: \"\\<not> strict_cert_check [SCFalse] (SCFalseElim (SCAtom 0) (SCHyp 0)) (SCAtom 1)\" by simp\n" ++
+  "lemma strict_cert_bad_id_rejected: \"\\<not> strict_cert_check [] (SCId (SCHyp 0)) (SCAtom 0)\" by simp\n" ++
   "fun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_holds r (SCAtom n) = r n\"\n| \"strict_cert_holds r (SCImp A B) = (strict_cert_holds r A \\<longrightarrow> strict_cert_holds r B)\"\n| \"strict_cert_holds r (SCAnd A B) = (strict_cert_holds r A \\<and> strict_cert_holds r B)\"\n" ++
   "| \"strict_cert_holds r SCTrue = True\"\n| \"strict_cert_holds r SCFalse = False\"\n" ++
@@ -8481,7 +8503,19 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     !strictConstExact (mkConst ``True.intro [Level.zero]) ``True.intro &&
     !strictConstExact (mkConst ``And.intro [Level.zero]) ``And.intro &&
     !strictConstExact (mkConst ``And.left [Level.zero]) ``And.left &&
-    !strictConstExact (mkConst ``False.elim [Level.succ .zero]) ``False.elim [Level.zero]
+    !strictConstExact (mkConst ``False.elim [Level.succ .zero]) ``False.elim [Level.zero] &&
+    !strictConstExact (mkConst ``id [Level.succ .zero]) ``id [Level.zero]
+  let malformedIdWrapperRejected ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
+    Meta.withLocalDecl `h .default p fun h => do
+      let context : Array StrictProofBinder := #[
+        { fvarId := p.fvarId!, valueName := "x0", proofName := none },
+        { fvarId := h.fvarId!, valueName := "()", proofName := some "H0" }]
+      let nested := mkAppN (mkConst ``id [Level.zero])
+        #[p, mkAppN (mkConst ``id [Level.zero]) #[p, mkFVar h.fvarId!]]
+      try
+        let result ← strictCertProof? context p nested
+        pure (match result with | .error _ => true | .ok _ => false)
+      catch _ => pure true
   let malformedPremise ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
     Meta.withLocalDecl `Q .default (mkSort .zero) fun q => do
       Meta.withLocalDecl `h .default p fun h => do
@@ -8580,7 +8614,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     malformedNatNumeralRejected && malformedNestedReflRejected && reducibleReflRejected &&
     partialEqSymmDiagnosticSafe && gtLtMutationSafe && idMutationSafe && trivialMutationSafe &&
     malformedCertAndRejected && malformedCertAppRejected && malformedCertSlotRejected &&
-    malformedUniverseHeadsRejected)
+    malformedUniverseHeadsRejected && malformedIdWrapperRejected)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])

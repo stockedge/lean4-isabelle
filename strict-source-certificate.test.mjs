@@ -162,3 +162,32 @@ test('rejects False elimination with wrong universes, premise, or target',()=>{
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
     valueRaw:{kind:'const',name:'True.intro',levels:[{kind:'zero'}]}}),/not a supported local proof/)
 })
+
+test('reconstructs exact direct id and trivial aliases without accepting computed wrappers',()=>{
+  const identityType=forall('P',sortProp,forall('h',bvar(0),bvar(1)))
+  const identityValue=lam('P',sortProp,lam('h',bvar(0),
+    apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))))
+  const identity=reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:identityValue})
+  assert.deepEqual(identity,{formula:'SCImp (SCAtom 0) (SCAtom 0)',
+    proof:'SCLam (SCId (SCHyp 0))',
+    goalText:'(\\<forall>x0::bool. (x0 \\<longrightarrow> x0))',
+    bodyGoalText:'(x0 \\<longrightarrow> x0)',dataNames:['x0']})
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(identityType),valueRawJson:JSON.stringify(identityValue),
+    formula:identity.formula,proof:identity.proof})
+
+  const trivial=reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:constExpr('True.intro')})
+  assert.equal(trivial.proof,'SCTrueIntro')
+  const nested=structuredClone(identityValue)
+  nested.body.body.argument=apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:nested}),
+    /id wrapper must contain one direct local proof reference/)
+
+  const wrongTypeArgument=structuredClone(identityValue)
+  wrongTypeArgument.body.body.function.argument=bvar(0)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongTypeArgument}),
+    /proof binder as an atom/)
+  const wrongUniverse=structuredClone(identityValue)
+  wrongUniverse.body.body.function.function.levels=[{kind:'succ',of:{kind:'zero'}}]
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongUniverse}),
+    /id wrapper has unsupported universe or application shape/)
+})

@@ -5,11 +5,12 @@ import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 import {reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
 
 const preamble=String.raw`datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula
-datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof
+datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof
 fun strict_cert_check :: "strict_cert_formula list \<Rightarrow> strict_cert_proof \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
   "strict_cert_check G (SCHyp n) A = (n < length G \<and> nth G n = A)"
 | "strict_cert_check G SCTrueIntro A = (A = SCTrue)"
 | "strict_cert_check G (SCFalseElim A p) B = (A = B \<and> strict_cert_check G p SCFalse)"
+| "strict_cert_check G (SCId p) A = strict_cert_check G p A"
 | "strict_cert_check G (SCLam p) (SCImp A B) = strict_cert_check (A # G) p B"
 | "strict_cert_check G (SCLam p) (SCAnd A B) = False"
 | "strict_cert_check G (SCApp A f x) B = (strict_cert_check G f (SCImp A B) \<and> strict_cert_check G x A)"
@@ -22,6 +23,7 @@ inductive strict_cert_typing :: "strict_cert_formula list \<Rightarrow> strict_c
   strict_cert_hyp: "n < length G \<Longrightarrow> nth G n = A \<Longrightarrow> strict_cert_typing G (SCHyp n) A"
 | strict_cert_true: "strict_cert_typing G SCTrueIntro SCTrue"
 | strict_cert_false_elim: "strict_cert_typing G p SCFalse \<Longrightarrow> strict_cert_typing G (SCFalseElim A p) A"
+| strict_cert_id: "strict_cert_typing G p A \<Longrightarrow strict_cert_typing G (SCId p) A"
 | strict_cert_lam: "strict_cert_typing (A # G) p B \<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)"
 | strict_cert_app: "strict_cert_typing G f (SCImp A B) \<Longrightarrow> strict_cert_typing G x A \<Longrightarrow> strict_cert_typing G (SCApp A f x) B"
 | strict_cert_and: "strict_cert_typing G p A \<Longrightarrow> strict_cert_typing G q B \<Longrightarrow> strict_cert_typing G (SCAndIntro p q) (SCAnd A B)"
@@ -37,6 +39,9 @@ next
 next
   case (SCFalseElim A p)
   then show ?case by (auto intro: strict_cert_typing.strict_cert_false_elim)
+next
+  case (SCId p)
+  then show ?case by (auto intro: strict_cert_typing.strict_cert_id)
 next
   case (SCLam p)
   then show ?case
@@ -94,6 +99,7 @@ qed
 lemma strict_cert_bad_slot_rejected: "\<not> strict_cert_check [] (SCHyp 2) (SCAtom 0)" by simp
 lemma strict_cert_bad_app_argument_rejected: "\<not> strict_cert_check [SCAtom 0, SCImp (SCAtom 1) (SCAtom 0)] (SCApp (SCAtom 1) (SCHyp 1) (SCHyp 0)) (SCAtom 0)" by simp
 lemma strict_cert_bad_false_elim_rejected: "\<not> strict_cert_check [SCFalse] (SCFalseElim (SCAtom 0) (SCHyp 0)) (SCAtom 1)" by simp
+lemma strict_cert_bad_id_rejected: "\<not strict_cert_check [] (SCId (SCHyp 0)) (SCAtom 0)" by simp
 fun strict_cert_holds :: "(nat \<Rightarrow> bool) \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
   "strict_cert_holds r (SCAtom n) = r n"
 | "strict_cert_holds r (SCImp A B) = (strict_cert_holds r A \<longrightarrow> strict_cert_holds r B)"
@@ -158,16 +164,20 @@ function sourceCertificateBlock({id,name,line,typeRaw,valueRaw}){
   return checkerLemma+lemma
 }
 
-test('splitter independently binds True and False source certificate blocks',()=>{
+test('splitter independently binds True, False, and direct id source certificates',()=>{
   const trueType=rawConst('True'),trueValue=rawConst('True.intro')
   const falseType=rawForall('P',rawSort,rawForall('h',rawConst('False'),rawBvar(1)))
   const falseValue=rawLam('P',rawSort,rawLam('h',rawConst('False'),
     rawApps({kind:'const',name:'False.elim',levels:[{kind:'zero'}]},rawBvar(1),rawBvar(0))))
+  const identityType=rawForall('P',rawSort,rawForall('h',rawBvar(0),rawBvar(1)))
+  const identityValue=rawLam('P',rawSort,rawLam('h',rawBvar(0),
+    rawApps({kind:'const',name:'id',levels:[{kind:'zero'}]},rawBvar(1),rawBvar(0))))
   const checkedTheory=`theory TruthCertificate imports Main begin\n${preamble}`+
     sourceCertificateBlock({id:'l0',name:'truth',line:1,typeRaw:trueType,valueRaw:trueValue})+
-    sourceCertificateBlock({id:'l1',name:'false_elim',line:2,typeRaw:falseType,valueRaw:falseValue})+'end\n'
+    sourceCertificateBlock({id:'l1',name:'false_elim',line:2,typeRaw:falseType,valueRaw:falseValue})+
+    sourceCertificateBlock({id:'l2',name:'id_wrapper',line:3,typeRaw:identityType,valueRaw:identityValue})+'end\n'
   const plan=splitStrictProofTheory(checkedTheory)
-  assert.deepEqual(plan.certificates.map(item=>item.name),['truth','false_elim'])
+  assert.deepEqual(plan.certificates.map(item=>item.name),['truth','false_elim','id_wrapper'])
   const tampered=checkedTheory.replace('proof "SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))"',
     'proof "SCLam (SCFalseElim (SCAtom 1) (SCHyp 0))"')
   assert.throws(()=>splitStrictProofTheory(tampered),/does not match|differs|certificate/)
@@ -176,6 +186,9 @@ test('splitter independently binds True and False source certificate blocks',()=
   const malformedUniverse=checkedTheory.replace(JSON.stringify(JSON.stringify(falseValue)),
     JSON.stringify(JSON.stringify(malformedFalseValue)))
   assert.throws(()=>splitStrictProofTheory(malformedUniverse),/False\.elim has an unsupported universe level/)
+  const malformedId=checkedTheory.replace('proof "SCLam (SCId (SCHyp 0))"',
+    'proof "SCLam (SCId (SCHyp 1))"')
+  assert.throws(()=>splitStrictProofTheory(malformedId),/does not match|differs|certificate/)
 })
 
 test('split theories keep each certificate checker and shared preamble with its source lemma',()=>{
