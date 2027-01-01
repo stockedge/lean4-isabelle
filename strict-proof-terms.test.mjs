@@ -28,6 +28,7 @@ const selected = [
   'strict_eq_mp_propext',
   'strict_eq_mpr_propext',
   'strict_of_eq_true',
+  'strict_simp_all_eq_true',
   'strict_reject_propext_arbitrary',
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
@@ -119,6 +120,7 @@ const expectedAccepted = [
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_of_eq_true',
+  'strict_simp_all_eq_true',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
@@ -189,6 +191,12 @@ assert.ok(theory.includes('iffD1[OF strict_eq_premise strict_eq_argument]') &&
   'Eq.mp and Eq.mpr on propositions must replay the exact HOL equality and argument')
 assert.ok(theory.includes('eqTrueE[OF strict_of_eq_true_premise]'),
   'of_eq_true must replay the recursively translated proposition equality premise')
+const simpAllMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_simp_all_eq_true'))
+assert.ok(simpAllMarker,'the deterministic simp_all fixture must have an artifact-bound acceptance marker')
+const simpAllBlock=certificatePlan.blocks.find(block=>block.startsWith(`lemma ${simpAllMarker.lemma}:`))
+assert.ok(simpAllBlock,'the deterministic simp_all fixture must have a replay block')
+assert.ok(simpAllBlock.includes('eqTrueI[OF strict_eq_self_premise]'),
+  'eq_self must replay its certified eq_true reflexivity body without discharging the propext dependency')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
   'an unused Eq.mp data transport must remain unsupported')
