@@ -22,6 +22,17 @@ const selected = [
   'strict_cert_nat_eq_trans',
   'strict_cert_refl_nat_ofNat',
   'strict_cert_refl_nat_variable',
+  'strict_cert_refl_list_l',
+  'strict_cert_refl_list_l_prime',
+  'strict_cert_refl_list_subscript_one',
+  'strict_cert_refl_list_subscript_two',
+  'strict_cert_refl_list_subscript_five',
+  'strict_cert_refl_list_xs',
+  'strict_cert_refl_list_ps',
+  'strict_cert_refl_array_l',
+  'strict_cert_refl_array_l_prime',
+  'strict_cert_refl_array_eq_refl',
+  'strict_reject_refl_array_int',
   'strict_reject_cert_refl_nat_computed',
   'strict_id_wrapper',
   'strict_reject_nested_id_wrapper',
@@ -44,6 +55,7 @@ const selected = [
   'strict_reject_propext_arbitrary',
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
+  'strict_reject_binder_nat_add',
   'strict_eq_trans',
   'strict_eq_congr_succ',
   'strict_cert_and_intro',
@@ -89,6 +101,10 @@ const expectedCertificateNames=[
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
   'strict_eq_symm','strict_eq_trans','strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
   'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans',
+  'strict_cert_refl_list_l','strict_cert_refl_list_l_prime','strict_cert_refl_list_subscript_one',
+  'strict_cert_refl_list_subscript_two','strict_cert_refl_list_subscript_five','strict_cert_refl_list_xs',
+  'strict_cert_refl_list_ps',
+  'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
   'strict_simp_all_eq_true',
   'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four','namespaceTheorem',
   'strict_generated_proof_aux',
@@ -128,6 +144,34 @@ for(const name of ['strict_eq_refl_local','strict_eq_refl_explicit','strict_cert
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently certify its exact Nat Eq.refl term`)
 }
+for(const name of ['strict_cert_refl_list_l','strict_cert_refl_list_l_prime','strict_cert_refl_list_subscript_one',
+  'strict_cert_refl_list_subscript_two','strict_cert_refl_list_subscript_five','strict_cert_refl_list_xs','strict_cert_refl_list_ps']){
+  const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
+  assert.equal(certificate?.formula,'SCListEq (SCListVariable (0)) (SCListVariable (0))',
+    `${name} must preserve the exact List Nat equality carrier and source variable`)
+  assert.equal(certificate?.proof,'SCListRefl (SCListVariable (0))',
+    `${name} must certify the exact rfl source proof`)
+}
+for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl']){
+  const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
+  assert.equal(certificate?.formula,'SCArrayEq (SCArrayVariable (0)) (SCArrayVariable (0))',
+    `${name} must preserve the exact Array Nat carrier in its separate HOL type`)
+  assert.equal(certificate?.proof,'SCArrayRefl (SCArrayVariable (0))',
+    `${name} must certify only its exact Array Nat reflexivity proof`)
+  const block=certificatePlan.lemmaBlocks.get(certificate?.lemma)
+  assert.ok(block,`${name} must be paired with its exact source lemma block`)
+  assert.match(block,/strict_cert_array/,`${name} must retain its Array Nat source type`)
+  assert.doesNotMatch(block,/nat list/,`${name} must not be confused with List Nat`)
+}
+for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
+  const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
+  assert.deepEqual(certificate?.dependencyEnvRawJson.map(entry=>entry.name),['rfl'],
+    `${name} must preserve the used rfl dependency`)
+}
+const explicitArrayReflCertificate=certificatePlan.certificates.find(item=>
+  item.name.endsWith('.strict_cert_refl_array_eq_refl'))
+assert.deepEqual(explicitArrayReflCertificate?.dependencyEnvRawJson,[],
+  'direct Eq.refl must not acquire an unused rfl dependency')
 const natSymmCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_nat_eq_symm'))
 assert.equal(natSymmCertificate?.formula,
   'SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCNatEq (SCNatVariable ((Suc 0))) (SCNatVariable (0)))')
@@ -180,6 +224,10 @@ const expectedAccepted = [
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
   'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim',
+  'strict_cert_refl_list_l','strict_cert_refl_list_l_prime','strict_cert_refl_list_subscript_one',
+  'strict_cert_refl_list_subscript_two','strict_cert_refl_list_subscript_five','strict_cert_refl_list_xs',
+  'strict_cert_refl_list_ps',
+  'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
   'strict_cert_nat_eq_symm', 'strict_cert_nat_eq_trans'
 ]
 const expectedRejected = [
@@ -188,7 +236,8 @@ const expectedRejected = [
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
   'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed',
-  'strict_cert_refl_nat_ofNat', 'strict_reject_proof_hole_eq_trans'
+  'strict_reject_binder_nat_add',
+  'strict_cert_refl_nat_ofNat', 'strict_reject_proof_hole_eq_trans','strict_reject_refl_array_int'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -216,6 +265,9 @@ assert.deepEqual(axiomReject?.deps,['StrictProofTermEquality.strict_forbidden_eq
 const proofHoleReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_proof_hole_eq_trans'))
 assert.equal(proofHoleReject?.reason,'proof-hole',
   'sorryAx dependency must take precedence over an unavailable Eq.trans declaration body')
+const binderNatAddReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_binder_nat_add'))
+assert.equal(binderNatAddReject?.reason,'closed Nat addition normalization does not support binders',
+  'open Nat addition normalization must produce an explicit rejection marker')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_defeq_premise" "local proof reference requires unsupported definitional conversion"/,
   'local proof references must reject definitional conversions that Isabelle cannot replay')
@@ -277,7 +329,7 @@ for(const [suffix,n] of [
   for(const name of ['instAddNat','Nat.add','Nat.add._f','Nat.add.match_1'])
     assert.ok(dependencies.includes(name),`${suffix} must carry exact ${name} provenance`)
   const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-  assert.match(sourceBlock??'',/simp only: numeral_add/,
+  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps/,
     `${suffix} must state its explicit Nat numeral normalization witness`)
   assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
     `${suffix} must use its normalization witness to derive the exact source goal`)

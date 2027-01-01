@@ -67,6 +67,28 @@ theorem strict_cert_refl_nat_literal : (5 : Nat) = 5 := Eq.refl (5 : Nat)
 
 theorem strict_cert_refl_nat_variable (n : Nat) : n = n := Eq.refl n
 
+theorem strict_cert_refl_list_l (l : List Nat) : l = l := rfl
+
+theorem strict_cert_refl_list_l_prime (l' : List Nat) : l' = l' := rfl
+
+theorem strict_cert_refl_list_subscript_one (l₁ : List Nat) : l₁ = l₁ := rfl
+
+theorem strict_cert_refl_list_subscript_two (l₂ : List Nat) : l₂ = l₂ := rfl
+
+theorem strict_cert_refl_list_subscript_five (l₅ : List Nat) : l₅ = l₅ := rfl
+
+theorem strict_cert_refl_list_xs (xs : List Nat) : xs = xs := rfl
+
+theorem strict_cert_refl_list_ps (ps : List Nat) : ps = ps := rfl
+
+theorem strict_cert_refl_array_l (l : Array Nat) : l = l := rfl
+
+theorem strict_cert_refl_array_l_prime (l : Array Nat) : l = l := rfl
+
+theorem strict_cert_refl_array_eq_refl (l : Array Nat) : l = l := Eq.refl l
+
+theorem strict_reject_refl_array_int (xs : Array Int) : xs = xs := rfl
+
 theorem strict_reject_cert_refl_nat_computed (n : Nat) : Nat.add n 0 = Nat.add n 0 :=
   Eq.refl (Nat.add n 0)
 
@@ -93,6 +115,9 @@ theorem strict_of_eq_true (P : Prop) (h : P ↔ True) : P := of_eq_true (propext
 
 theorem strict_simp_all_eq_true : (1 : Nat) = 1 := by
   simp_all
+
+theorem strict_reject_binder_nat_add (P : Prop) (h : P) : (2 : Nat) + 2 = 4 := by
+  simp
 
 theorem strict_reprove_two_plus_two : 2 + 2 = 4 := by simp
 

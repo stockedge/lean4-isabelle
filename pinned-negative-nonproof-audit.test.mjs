@@ -5,6 +5,14 @@ import { buildPinnedNegativeNonproofAudit, proofHoleDependenciesFromNegativeInve
   explicitSorryTokenLines, PINNED_COMMIT } from './pinned-negative-nonproof-audit.mjs'
 
 function sha(text) { return createHash('sha256').update(text).digest('hex') }
+const sortOneJson = '{"kind":"sort","level":{"kind":"succ","of":{"kind":"zero"}}}'
+const sourceTypeEvidence = (file, type, source) => ({
+  file, line: 1, kind: 'example', upstreamCommit: PINNED_COMMIT,
+  candidateSourceSha256: sha(source), schema: 'pinned-explicit-example-result-v1',
+  declarationName: 'SurveyExample1', sourceTypeName: type, exprSchema: 'strict-raw-expr-v1',
+  declarationTypeRawJson: JSON.stringify({ kind: 'const', name: type, levels: [] }),
+  constantName: type, constantTypeRawJson: sortOneJson
+})
 
 test('lexical sorry hints ignore nested comments, strings, quoted syntax, and identifier names', () => {
   const source = [
@@ -35,12 +43,12 @@ function fixtureInputs() {
     summary: { commit: PINNED_COMMIT, all: { files: 7, withCandidates: 7, declarations: 7 } },
     rows: [
       { file: 'tests/elab/a.lean', candidates: [[1, 'theorem']] },
-      { file: 'tests/elab/b.lean', candidates: [[1, 'example']] },
+      { file: 'tests/elab/b.lean', sourceSha256: sha(sources.get('tests/elab/b.lean')), candidates: [[1, 'example']] },
       { file: 'tests/elab/c.lean', candidates: [[1, 'example']] },
       { file: 'tests/elab/d.lean', candidates: [[1, 'theorem']] },
       { file: 'tests/elab/e.lean', candidates: [[1, 'theorem']], status: 'unsupported' },
       { file: 'tests/elab/f.lean', candidates: [[1, 'theorem']] },
-      { file: 'tests/elab/g.lean', candidates: [[1, 'example']] }
+      { file: 'tests/elab/g.lean', sourceSha256: sha(sources.get('tests/elab/g.lean')), candidates: [[1, 'example']] }
     ]
   }
   const readSource = file => {
@@ -58,16 +66,8 @@ function fixtureInputs() {
     status: 'passed', expectedOutcome: 'failed', oracle: 'official-ctest'
   }]
   const typedNonPropositions = [
-    { file: 'tests/elab/b.lean', line: 1, kind: 'example',
-      upstreamCommit: PINNED_COMMIT,
-      candidateSourceSha256: sha(readSource('tests/elab/b.lean')),
-      isProposition: false, type: 'Nat', sort: 'Type', probe: 'Lean.Meta.inferType',
-      probeRunId: '52734356524', probeArtifactSha256: 'c'.repeat(64), declarationName: 'typedValue' },
-    { file: 'tests/elab/g.lean', line: 1, kind: 'example',
-      upstreamCommit: PINNED_COMMIT,
-      candidateSourceSha256: sha(readSource('tests/elab/g.lean')),
-      isProposition: false, type: 'Int', sort: 'Type', probe: 'Lean.Meta.inferType',
-      probeRunId: '52734356524', probeArtifactSha256: 'c'.repeat(64), declarationName: 'typedInt' }
+    sourceTypeEvidence('tests/elab/b.lean', 'Nat', sources.get('tests/elab/b.lean')),
+    sourceTypeEvidence('tests/elab/g.lean', 'Int', sources.get('tests/elab/g.lean'))
   ]
   const negativeInventory = {
     upstreamCommit: PINNED_COMMIT, surveyRunId: '52734356523', surveyArtifactSha256: 'a'.repeat(64),
@@ -101,6 +101,12 @@ test('classifies only proof-hole dependencies, pinned expected-failure fixtures,
   assert.equal(report.records.find(row => row.file.endsWith('/e.lean')).classification, 'unclassified',
     'an unsupported status does not become expected-negative evidence')
   assert.equal(report.records.find(row => row.file.endsWith('/f.lean')).classification, 'kernel-proof-hole-dependency')
+  const typed = report.records.find(row => row.file.endsWith('/b.lean')).evidence[0]
+  assert.equal(typed.declarationName, 'SurveyExample1')
+  assert.equal(typed.sourceTypeName, 'Nat')
+  assert.equal(typed.declarationTypeRawJson, '{"kind":"const","name":"Nat","levels":[]}')
+  assert.equal(typed.constantTypeRawJson, sortOneJson)
+  assert.equal(typed.probe, undefined, 'typed classification cannot rely on Lean.Meta.inferType')
 })
 
 test('classification digest is deterministic across evidence input ordering', () => {
@@ -147,11 +153,30 @@ test('rejects inventory count drift, duplicate keys, and unpinned inputs', () =>
 test('invalid or ambiguous evidence remains unclassified', () => {
   const inputs = fixtureInputs()
   inputs.negativeFixtures[0].fixtureSha256 = '0'.repeat(64)
-  inputs.typedNonPropositions[0].sort = 'Prop'
+  inputs.typedNonPropositions[0].declarationTypeRawJson = '{"kind":"const","name":"False","levels":[]}'
   const report = buildPinnedNegativeNonproofAudit({ upstreamCommit: PINNED_COMMIT, ...inputs })
   assert.equal(report.records.find(row => row.file.endsWith('/b.lean')).classification, 'unclassified')
   assert.match(report.records.find(row => row.file.endsWith('/c.lean')).independentReason, /hash does not match/)
   assert.equal(report.counts.unclassified, 5)
+})
+
+test('typed classification fails closed when Bridge raw AST or source binding is tampered', () => {
+  const mutations = [
+    evidence => { evidence.declarationName = 'SurveyExample2' },
+    evidence => { evidence.declarationTypeRawJson = '{"kind":"const","name":"Bool","levels":[]}' },
+    evidence => { evidence.constantName = 'Int' },
+    evidence => { evidence.constantTypeRawJson = '{"kind":"sort","level":{"kind":"zero"}}' },
+    evidence => { evidence.exprSchema = 'reprStr-v0' },
+    evidence => { evidence.candidateSourceSha256 = '0'.repeat(64) }
+  ]
+  for (const mutate of mutations) {
+    const inputs = fixtureInputs()
+    mutate(inputs.typedNonPropositions[0])
+    const report = buildPinnedNegativeNonproofAudit({ upstreamCommit: PINNED_COMMIT, ...inputs })
+    const record = report.records.find(row => row.file.endsWith('/b.lean'))
+    assert.equal(record.classification, 'unclassified')
+    assert.match(record.independentReason, /typed evidence rejected/)
+  }
 })
 
 test('stale candidate hashes and unsuccessful fixture status cannot classify a candidate', () => {

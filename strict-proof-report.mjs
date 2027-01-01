@@ -6,8 +6,8 @@ import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
 import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,assertStrictInputProvenance,
-  assertStrictInputProvenanceManifest,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches,
-  sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
+  assertStrictInputProvenanceManifest,findCheckedReplay,proofHoleMarkerMatches,typedNonPropositionMarkerMatches,sourceMarkerMatches,
+  sourceTheoryBackedMarkers,sourceTypeMarkersBacked} from './strict-proof-evidence.mjs'
 import {readPinnedFixturesBytes} from './fixture.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {usesVerifLakeProject} from './verif-survey.mjs'
@@ -101,7 +101,28 @@ const readSource=file=>{
 }
 const negativeInventory=readJson(resolve('reports/negative-inventory-52734356523.json'))
 const proofHoleDependencies=proofHoleDependenciesFromNegativeInventory({inventory,negativeInventory,readSource})
-const classification=buildPinnedNegativeNonproofAudit({inventory,upstreamCommit:pinned,readSource,proofHoleDependencies})
+const typedNonPropositions=[]
+const sourceTypeMarkerDiagnostics=[]
+for(const row of rows){
+  const inventoryRow=candidates.find(item=>item.file===row.file)
+  const sourceTypeMarkers=row.proofTermEvidence?.sourceTypes||[]
+  for(const marker of sourceTypeMarkers){
+    const candidate=inventoryRow?.candidates.find(([line])=>line===marker.line)
+    if(!candidate||!sourceMarkerMatches({marker,candidates:inventoryRow.candidates,sourceText:readSource(row.file)})){
+      sourceTypeMarkerDiagnostics.push({file:row.file,line:marker.line,name:marker.name,
+        reason:`unbound source declaration type ${marker.name} line ${marker.line}`})
+      continue
+    }
+    typedNonPropositions.push({file:row.file,line:marker.line,kind:candidate[1],
+      upstreamCommit:pinned,candidateSourceSha256:sha(readSource(row.file)),
+      schema:'pinned-explicit-example-result-v1',declarationName:marker.name,
+      sourceTypeName:marker.constantName,exprSchema:marker.exprSchema,
+      declarationTypeRawJson:marker.declarationTypeRawJson,constantName:marker.constantName,
+      constantTypeRawJson:marker.constantTypeRawJson})
+  }
+}
+const classification=buildPinnedNegativeNonproofAudit({inventory,upstreamCommit:pinned,readSource,
+  proofHoleDependencies,typedNonPropositions})
 const selectedFiles=scope==='all'?candidates.map(row=>row.file):metadata[0].focusedFiles
 assert.ok(Array.isArray(selectedFiles)&&selectedFiles.length>0,'missing focused scope')
 assert.equal(new Set(selectedFiles).size,selectedFiles.length,'duplicate focused scope file')
@@ -231,6 +252,7 @@ for(const row of rows){
   if(!theoryName){
     assert.equal(evidence.accepted.length,0,row.file+' accepted marker without theory')
     assert.equal(evidence.sourceTermCertificates?.length||0,0,row.file+' source certificate without theory')
+    assert.equal(evidence.sourceTypes?.length||0,0,row.file+' source type marker without theory')
     mappedRejectsWithoutStoredTheory+=evidence.rejected.length
     rawRejectMarkersWithoutStoredTheory+=evidence.markerRejects?.length||0
     continue
@@ -247,6 +269,10 @@ for(const row of rows){
   }
   assert.deepEqual(evidence.markerAccepts,markers.accepted,row.file+' proof-term accept markers')
   assert.deepEqual(evidence.markerRejects,markers.rejected,row.file+' proof-term reject markers')
+  const sourceTypeBinding=sourceTypeMarkersBacked({evidence,theoryMarkers:markers,
+    sourceCandidates:sourceRow.candidates,sourceText})
+  for(const marker of sourceTypeBinding.unbound)sourceTypeMarkerDiagnostics.push({file:row.file,
+    line:marker.line,name:marker.name,reason:`unbound source declaration type ${marker.name} line ${marker.line}`})
   assert.ok(evidence.valid,row.file+' invalid proof-term marker binding')
   const certificatePlan=splitStrictProofTheory(theory)
   assert.deepEqual(evidence.sourceTermCertificates||[],certificatePlan.certificates,
@@ -357,6 +383,7 @@ for(const candidate of classification.records){
   const acceptedMarker=acceptedMarkers[0]
   let rejectedMarker=rejectedMarkers[0]
   const proofHoleEvidence=candidate.evidence.find(item=>item.kind==='kernel-proof-hole-dependency')
+  const typedEvidence=candidate.evidence.find(item=>item.kind==='typed-non-proposition')
   if(acceptedMarker){
     accepted++
     assert.equal(candidate.classification,'unclassified',
@@ -366,6 +393,9 @@ for(const candidate of classification.records){
     rejected++
     if(candidate.classification==='kernel-proof-hole-dependency'&&
        !proofHoleMarkerMatches({marker:rejectedMarker,evidence:proofHoleEvidence}))
+      rejectedMarker=null
+    if(candidate.classification==='typed-non-proposition'&&
+       !typedNonPropositionMarkerMatches({marker:rejectedMarker,evidence:typedEvidence}))
       rejectedMarker=null
     if(rejectedMarker&&candidate.classification!=='unclassified'&&candidate.evidence.length>0){
       verifiedNonProofRejections++
@@ -394,6 +424,7 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmatchedStrictMarkers,
   sourceTermCertificatesAccepted,sourceTermCertificatesIsabelleChecked:checkedSourceTermCertificates,
   sourceTermCertificatesNotIsabelleChecked:sourceTermCertificatesAccepted-checkedSourceTermCertificates,
+  sourceTypeMarkerDiagnostics,
   sourceTermCertificatesAreSubset:true,
   strictRejectionDiagnostics:{markersWithStructuredTail:diagnosticMarkerCount,legacyMarkers:legacyMarkerCount,
     rawRejectMarkerCount:rawRejectedMarkers,rejectRecordsWithoutStoredTheory:mappedRejectsWithoutStoredTheory,
