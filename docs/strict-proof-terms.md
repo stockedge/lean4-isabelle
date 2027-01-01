@@ -33,6 +33,9 @@ for the HOL certificate while retaining the original raw `trivial` reference
 and declaration evidence in the artifact. This case does not assume an axiom
 named `trivial`; its remaining trust is the Lean elaborator/exporter that
 emitted the expression and environment entry, plus the structural validator.
+The bridge gathers this environment evidence only when the validated proof
+constructor tree contains a `trivial` proof leaf. It does not collect evidence
+from proposition types, binder metadata, or unused marker fields.
 
 The fixture covers two declarations with the same proposition and different
 selected assumption slots, a supported introduction proof, an unrelated

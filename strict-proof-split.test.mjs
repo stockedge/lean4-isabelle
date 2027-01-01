@@ -175,14 +175,23 @@ test('splitter independently binds True, False, and direct id source certificate
     rawApps({kind:'const',name:'id',levels:[{kind:'zero'}]},rawBvar(1),rawBvar(0))))
   const trivialType=rawConst('True'),trivialValue=rawConst('trivial')
   const trivialEnvironment={name:'trivial',levelParams:[],type:rawConst('True'),value:rawConst('True.intro')}
+  const nestedTrivialType=rawForall('P',rawSort,rawApps(rawConst('And'),rawConst('True'),rawConst('True')))
+  const nestedTrivialValue=rawLam('P',rawSort,rawApps({kind:'const',name:'And.intro',levels:[]},
+    rawConst('True'),rawConst('True'),rawConst('trivial'),rawConst('True.intro')))
   const checkedTheory=`theory TruthCertificate imports Main begin\n${preamble}`+
     sourceCertificateBlock({id:'l0',name:'truth',line:1,typeRaw:trueType,valueRaw:trueValue})+
     sourceCertificateBlock({id:'l1',name:'false_elim',line:2,typeRaw:falseType,valueRaw:falseValue})+
     sourceCertificateBlock({id:'l2',name:'id_wrapper',line:3,typeRaw:identityType,valueRaw:identityValue})+
     sourceCertificateBlock({id:'l3',name:'trivial_wrapper',line:4,typeRaw:trivialType,valueRaw:trivialValue,
-      trivialEnvironment})+'end\n'
+      trivialEnvironment})+
+    sourceCertificateBlock({id:'l4',name:'nested_trivial',line:5,typeRaw:nestedTrivialType,
+      valueRaw:nestedTrivialValue,trivialEnvironment})+'end\n'
   const plan=splitStrictProofTheory(checkedTheory)
-  assert.deepEqual(plan.certificates.map(item=>item.name),['truth','false_elim','id_wrapper','trivial_wrapper'])
+  assert.deepEqual(plan.certificates.map(item=>item.name),
+    ['truth','false_elim','id_wrapper','trivial_wrapper','nested_trivial'])
+  const nestedTrivialCertificate=plan.certificates.find(item=>item.name==='nested_trivial')
+  assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
+  assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
   const tampered=checkedTheory.replace('proof "SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))"',
     'proof "SCLam (SCFalseElim (SCAtom 1) (SCHyp 0))"')
   assert.throws(()=>splitStrictProofTheory(tampered),/does not match|differs|certificate/)

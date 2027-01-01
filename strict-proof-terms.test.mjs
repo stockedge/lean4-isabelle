@@ -18,6 +18,7 @@ const selected = [
   'strict_id_wrapper',
   'strict_reject_nested_id_wrapper',
   'strict_trivial_wrapper',
+  'strict_trivial_nested_certificate',
   'strict_iff_propext_intro',
   'strict_iff_propext_assumption',
   'strict_iff_mp',
@@ -64,8 +65,13 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
-assert.equal(certificatePlan.certificates.length,9,
-  'generated source certificates must independently reconstruct from their raw Lean expressions')
+const expectedCertificateNames=[
+  'strict_id_wrapper','strict_imp_elim','strict_same_type_second_slot','strict_cert_and_intro',
+  'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
+  'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate'
+].sort()
+assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
+  'only the exact supported source terms must receive independent certificates')
 for(const name of ['strict_id_wrapper','strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)
@@ -78,6 +84,10 @@ const trivialCertificate=certificatePlan.certificates.find(item=>item.name.endsW
 assert.ok(trivialCertificate,'trivial must be certified only with its exact exported declaration body/type evidence')
 assert.equal(trivialCertificate.formula,'SCTrue')
 assert.equal(trivialCertificate.proof,'SCTrueIntro')
+const nestedTrivialCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_trivial_nested_certificate'))
+assert.ok(nestedTrivialCertificate,'trivial nested in a data lambda and conjunction must be certified')
+assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
+assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_trivial_wrapper')),
   'the ordinary strict replay may accept `trivial` only through its separate exact dependency-body check')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_reject_nested_id_wrapper')),
@@ -104,7 +114,8 @@ assert.throws(()=>splitStrictProofTheory(theory.replace(falseMarker,falseMarker.
   'the independent parser must reject a False.elim certificate with a changed target')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
-  'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper', 'strict_reject_nested_id_wrapper',
+  'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper', 'strict_trivial_nested_certificate',
+  'strict_reject_nested_id_wrapper',
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_of_eq_true',
@@ -199,8 +210,8 @@ for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 10,
-  'only supported assumption, implication-elimination, conjunction, direct truth, and validated trivial proofs are certified')
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, certificatePlan.certificates.length,
+  'artifact marker count must exactly equal the independently reconstructed certificate set')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") trivial-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
 assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,

@@ -104,25 +104,26 @@ function proofOf(context,rawExpr,trivialEnvironment=null){
     const position=context.length-1-index
     if(position<0||context[position]?.kind!=='proof')fail('proof references an out-of-range or non-proof binder')
     const proofIndex=context.slice(position+1).filter(item=>item.kind==='proof').length
-    return {proof:{kind:'hyp',index:proofIndex},formula:context[position].formula}
+    return {proof:{kind:'hyp',index:proofIndex},formula:context[position].formula,usesTrivial:false}
   }
   if(exactConst(expr,'trivial')){
     if(!certifiedTrivialEnvironment(trivialEnvironment))
       fail('trivial requires exact exported declaration type/body evidence with no universe parameters')
-    return {proof:{kind:'trueIntro'},formula:{kind:'true'}}
+    return {proof:{kind:'trueIntro'},formula:{kind:'true'},usesTrivial:true}
   }
   const expressionHead=appParts(expr).head
   if(expressionHead?.kind==='const'&&expressionHead.name==='False.elim'&&
       stableJson(expressionHead.levels)!==stableJson([{kind:'zero'}]))
     fail('False.elim has an unsupported universe level')
   const trueIntro=namedApp(expr,'True.intro',0)
-  if(trueIntro)return {proof:{kind:'trueIntro'},formula:{kind:'true'}}
+  if(trueIntro)return {proof:{kind:'trueIntro'},formula:{kind:'true'},usesTrivial:false}
   const falseElim=namedApp(expr,'False.elim',2,[{kind:'zero'}])
   if(falseElim){
     const target=formulaOf(context,falseElim[0])
     const contradiction=proofOf(context,falseElim[1],trivialEnvironment)
     if(contradiction.formula?.kind!=='false')fail('False.elim argument is not an exact False proof')
-    return {proof:{kind:'falseElim',target,proof:contradiction.proof},formula:target}
+    return {proof:{kind:'falseElim',target,proof:contradiction.proof},formula:target,
+      usesTrivial:contradiction.usesTrivial}
   }
   const idWrapper=namedApp(expr,'id',2,[{kind:'zero'}])
   if(idWrapper){
@@ -132,7 +133,7 @@ function proofOf(context,rawExpr,trivialEnvironment=null){
     const argument=proofOf(context,idWrapper[1],trivialEnvironment)
     if(stableJson(declaredType)!==stableJson(argument.formula))
       fail('id wrapper type argument differs from its exact proof argument')
-    return {proof:{kind:'id',proof:argument.proof},formula:argument.formula}
+    return {proof:{kind:'id',proof:argument.proof},formula:argument.formula,usesTrivial:argument.usesTrivial}
   }
   const idHead=appParts(expr).head
   if(idHead?.kind==='const'&&idHead.name==='id')
@@ -143,7 +144,8 @@ function proofOf(context,rawExpr,trivialEnvironment=null){
     const leftProof=proofOf(context,intro[2],trivialEnvironment),rightProof=proofOf(context,intro[3],trivialEnvironment)
     if(stableJson(leftProof.formula)!==stableJson(left)||stableJson(rightProof.formula)!==stableJson(right))
       fail('conjunction introduction proofs do not match their exact component types')
-    return {proof:{kind:'andIntro',left:leftProof.proof,right:rightProof.proof},formula:{kind:'and',left,right}}
+    return {proof:{kind:'andIntro',left:leftProof.proof,right:rightProof.proof},formula:{kind:'and',left,right},
+      usesTrivial:leftProof.usesTrivial||rightProof.usesTrivial}
   }
   const leftProjection=namedApp(expr,'And.left',3)
   const rightProjection=namedApp(expr,'And.right',3)
@@ -154,13 +156,15 @@ function proofOf(context,rawExpr,trivialEnvironment=null){
     if(stableJson(pair.formula)!==stableJson({kind:'and',left,right}))
       fail('conjunction projection argument has a different exact pair type')
     const isLeft=Boolean(leftProjection)
-    return {proof:{kind:isLeft?'andLeft':'andRight',left,right,proof:pair.proof},formula:isLeft?left:right}
+    return {proof:{kind:isLeft?'andLeft':'andRight',left,right,proof:pair.proof},formula:isLeft?left:right,
+      usesTrivial:pair.usesTrivial}
   }
   if(expr?.kind==='app'){
     const fn=proofOf(context,expr.function,trivialEnvironment),argument=proofOf(context,expr.argument,trivialEnvironment)
     if(fn.formula?.kind!=='imp'||stableJson(fn.formula.left)!==stableJson(argument.formula))
       fail('proof application argument does not match the exact implication premise')
-    return {proof:{kind:'app',domain:fn.formula.left,function:fn.proof,argument:argument.proof},formula:fn.formula.right}
+    return {proof:{kind:'app',domain:fn.formula.left,function:fn.proof,argument:argument.proof},
+      formula:fn.formula.right,usesTrivial:fn.usesTrivial||argument.usesTrivial}
   }
   fail(`proof node ${expr?.kind??'missing'} is not a supported local proof or checked conjunction constructor`)
 }
@@ -221,11 +225,9 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvi
   let formula=conclusionFormula
   for(const premise of assumptions.reverse())formula={kind:'imp',left:premise,right:formula}
 
-  const sourceValue=stripMetadata(value)
-  const directTrivial=exactConst(sourceValue,'trivial')
-  if(trivialEnvironment!==null&&!directTrivial)
-    fail('trivial environment evidence is not bound to the exact source theorem value')
   const bodyProof=proofOf(context,value,trivialEnvironment)
+  if((trivialEnvironment!==null)!==bodyProof.usesTrivial)
+    fail('trivial environment evidence is not bound to an exact supported source proof occurrence')
   if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula))
     fail('source proof term does not have the exact declaration conclusion type')
   let proof=bodyProof.proof

@@ -7458,19 +7458,6 @@ private partial def strictCertExprJson : Expr → Json
 private def strictCertExprJsonField (expression : Expr) : String :=
   strictJsonString (strictCertExprJson expression).compress
 
-private def strictCertTrivialEnvJsonField (env : Environment) (proof : Expr) : String :=
-  if proof.consumeMData != mkConst ``trivial then strictJsonString "null" else
-  match env.find? ``trivial with
-  | some (.thmInfo info) =>
-      let levelParams := Json.arr (info.levelParams.toArray.map fun name => Json.str name.toString)
-      let evidence := Json.mkObj [
-        ("name", Json.str "trivial"),
-        ("levelParams", levelParams),
-        ("type", strictCertExprJson info.type.consumeMData),
-        ("value", strictCertExprJson info.value.consumeMData)]
-      strictJsonString evidence.compress
-  | _ => strictJsonString "null"
-
 private def strictProofRejectComment (env : Environment) (name reason : String) (line : Nat)
     (axioms : Array Name) (type proof : Expr) : String :=
   let dependencies := Json.arr (axioms.map fun ax => Json.str ax.toString)
@@ -8141,6 +8128,7 @@ private inductive StrictCertFormula where
 private inductive StrictCertProof where
   | hyp (index : Nat)
   | trueIntro
+  | trivial
   | falseElim (target : StrictCertFormula) (proof : StrictCertProof)
   | id (proof : StrictCertProof)
   | lam (body : StrictCertProof)
@@ -8155,6 +8143,30 @@ private structure StrictCertData where
   proof : StrictCertProof
   dataNames : Array String
   deriving Inhabited, Repr
+
+private partial def strictCertUsesTrivial : StrictCertProof → Bool
+  | .trivial => true
+  | .falseElim _ proof => strictCertUsesTrivial proof
+  | .id proof => strictCertUsesTrivial proof
+  | .lam body => strictCertUsesTrivial body
+  | .app _ function argument => strictCertUsesTrivial function || strictCertUsesTrivial argument
+  | .andIntro left right => strictCertUsesTrivial left || strictCertUsesTrivial right
+  | .andLeft _ _ proof => strictCertUsesTrivial proof
+  | .andRight _ _ proof => strictCertUsesTrivial proof
+  | .hyp _ | .trueIntro => false
+
+private def strictCertTrivialEnvJsonField (env : Environment) (proof : StrictCertProof) : String :=
+  if !strictCertUsesTrivial proof then strictJsonString "null" else
+  match env.find? ``trivial with
+  | some (.thmInfo info) =>
+      let levelParams := Json.arr (info.levelParams.toArray.map fun name => Json.str name.toString)
+      let evidence := Json.mkObj [
+        ("name", Json.str "trivial"),
+        ("levelParams", levelParams),
+        ("type", strictCertExprJson info.type.consumeMData),
+        ("value", strictCertExprJson info.value.consumeMData)]
+      strictJsonString evidence.compress
+  | _ => strictJsonString "null"
 
 private def strictConstExact (expression : Expr) (name : Name)
     (levels : List Level := []) : Bool :=
@@ -8235,7 +8247,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
       if strictConstExact proof ``trivial then
         unless strictTrivialApplication? env proof goal do
           return .error "trivial declaration body/type differs from exact True.intro"
-        return .ok .trueIntro
+        return .ok .trivial
       if head.isConstOf ``id then
         unless strictConstExact head ``id [Level.zero] && args.size == 2 do
           return .error "id wrapper has unsupported universe or application shape"
@@ -8395,6 +8407,7 @@ private partial def strictCertFormulaText : StrictCertFormula → String
 private partial def strictCertProofText : StrictCertProof → String
   | .hyp index => s!"SCHyp {strictCertNatText index}"
   | .trueIntro => "SCTrueIntro"
+  | .trivial => "SCTrueIntro"
   | .falseElim target proof => s!"SCFalseElim ({strictCertFormulaText target}) ({strictCertProofText proof})"
   | .id proof => s!"SCId ({strictCertProofText proof})"
   | .lam body => s!"SCLam ({strictCertProofText body})"
@@ -8813,7 +8826,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
-          let trivialEnv := strictCertTrivialEnvJsonField env value
+          let trivialEnv := strictCertTrivialEnvJsonField env certificate.proof
           let formulaJson := strictJsonString formulaText
           let proofJson := strictJsonString proofTermText
           let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} trivial-env-raw-json {trivialEnv} formula {formulaJson} proof {proofJson} *)"

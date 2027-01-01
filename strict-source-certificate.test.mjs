@@ -191,6 +191,9 @@ test('reconstructs exact direct id and True.intro, and validates trivial body ev
   const trivialType=constExpr('True')
   const trivialValue=constExpr('trivial')
   const trivialEnvironment={name:'trivial',levelParams:[],type:constExpr('True'),value:constExpr('True.intro')}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trivialValue}),
+    /exact exported declaration type\/body evidence/,
+    'a raw trivial reference without exact exported environment evidence must not be certified')
   const trivial=reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trivialValue,
     trivialEnvironment})
   assert.equal(trivial.proof,'SCTrueIntro')
@@ -210,9 +213,26 @@ test('reconstructs exact direct id and True.intro, and validates trivial body ev
   }
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('False'),valueRaw:trivialValue,
     trivialEnvironment}),/exact declaration conclusion type/)
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trueIntro,
-    trivialEnvironment}),/not bound to the exact source theorem value/,
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:constExpr('True.intro'),
+    trivialEnvironment}),/not bound to an exact supported source proof occurrence/,
     'environment evidence cannot be attached to an unrelated source expression')
+  const lambdaType=forall('P',sortProp,constExpr('True'))
+  const lambdaValue=lam('P',sortProp,constExpr('trivial'))
+  const lambdaTrivial=reconstructStrictSourceCertificate({typeRaw:lambdaType,valueRaw:lambdaValue,
+    trivialEnvironment})
+  assert.equal(lambdaTrivial.proof,'SCTrueIntro',
+    'the exported environment evidence must remain bound after peeling a theorem lambda')
+
+  const andType=apps(constExpr('And'),constExpr('True'),constExpr('True'))
+  const andValue=apps({kind:'const',name:'And.intro',levels:[]},constExpr('True'),constExpr('True'),
+    constExpr('trivial'),constExpr('True.intro'))
+  const nestedAnd=reconstructStrictSourceCertificate({typeRaw:andType,valueRaw:andValue,trivialEnvironment})
+  assert.equal(nestedAnd.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)',
+    'the exported environment evidence must be gathered from conjunction proof children')
+  const unusedMetadataType={kind:'mdata',metadataRepr:'mentions trivial only in metadata',body:trivialType}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:unusedMetadataType,valueRaw:constExpr('True.intro'),
+    trivialEnvironment}),/not bound to an exact supported source proof occurrence/,
+    'type metadata must not count as a proof dependency')
   const nested=structuredClone(identityValue)
   nested.body.body.argument=apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:nested}),

@@ -28,6 +28,9 @@ theorem strict_reject_nested_id_wrapper (P : Prop) (h : P) : P := id (id h)
 
 theorem strict_trivial_wrapper : True := trivial
 
+theorem strict_trivial_nested_certificate (P : Prop) : True ∧ True :=
+  And.intro trivial True.intro
+
 theorem strict_iff_propext_intro (P Q : Prop) (hPQ : P → Q) (hQP : Q → P) : P = Q :=
   propext (Iff.intro hPQ hQP)
 
