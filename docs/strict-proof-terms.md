@@ -197,3 +197,32 @@ not a full-coverage result.
 The durable report is
 [`proof-term-coverage-53021079489.json`](../reports/proof-term-coverage-53021079489.json),
 SHA-256 `507d9aadcc6d88c6da5f50b2ed6ef1707d48bed7be3fc2d85091c83d2ad67b0a`.
+
+### Full-scope measurement 9
+
+Run [53063284320](https://github.com/stockedge/lean4-isabelle/actions/runs/53063284320),
+at translator commit `1a8ee7cee39ba26955af61df5b370030ce43fc4f`, selected all
+23,039 candidates. It accepted 313 strict proof terms and Isabelle replayed
+307; six accepted terms remain unchecked. It recorded 19,917 rejections, with
+2,070 independently validated non-proof classifications and 17,847
+unclassified rejections. Another 2,809 candidates had no strict marker and
+177 markers were unmatched, leaving 20,662 inventory candidates unresolved.
+This is an incomplete full-scope measurement.
+
+The report records 35 accepted source-term certificates, 29 checked by Isabelle
+and six unchecked. The six failed generated theories contain list lookups at
+index 2, printed as `[x0, x1, x2] ! 2`: `doc/examples/Certora2022/ex19.lean`
+(two candidates), `tests/elab/casePrime.lean`, `tests/elab/and_intros.lean`, and
+`doc/examples/NFM2022/nfm19.lean` (two candidates). The next candidate renders
+positive certificate indices as explicit nested `Suc` terms and adds a
+three-proposition regression. Those changes are not part of this archived run.
+
+Relative to run 53059489631, one additional proof was accepted at
+`tests/elab/simp2.lean:28` (`ex2`); no prior accepted proof was lost. The
+certificate replay gap remains separate from proof-term acceptance: all 35
+certificate acceptances are a subset of the 313 proof-term acceptances, and
+only the 29 replayed certificates receive certificate credit.
+
+The durable report is
+[`proof-term-coverage-53063284320.json`](../reports/proof-term-coverage-53063284320.json),
+SHA-256 `9ea8294c6394377f9717aaedb1b40b2c5cc98b5259395970bec929f61fcf948b`.
