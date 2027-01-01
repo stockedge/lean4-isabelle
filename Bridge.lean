@@ -8380,7 +8380,44 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
       strictCertDependencies leftProof ++ strictCertDependencies rightProof
   | .hyp _ | .trueIntro | .natRefl _ => #[]
 
-private def strictCertDependencyEvidence (env : Environment) (name : Name) : Option Json := do
+private def strictCertRecoveredDependencyEvidence (env : Environment)
+    (sourceEnv? : Option Environment) (name : Name) : Option Json := do
+  guard (name == ``Eq.symm || name == ``Eq.trans || name == ``rfl)
+  let sourceEnv ← sourceEnv?
+  let some (.axiomInfo publicDecl) := env.find? name | failure
+  let sourceInfo ← sourceEnv.find? name
+  -- `Declaration.all` is a mutual group, not an axiom/dependency list.
+  -- `Declaration.all` is a mutual group, not an axiom/dependency list.
+  let (sourceKind, levelParams, type, value, sourceDeclarationGroup) ← match sourceInfo with
+    | .thmInfo declaration => pure ("theorem", declaration.levelParams, declaration.type, declaration.value,
+        declaration.all.map Name.toString)
+    | .defnInfo declaration => pure ("definition", declaration.levelParams, declaration.type, declaration.value, [])
+    | _ => failure
+  guard (publicDecl.levelParams == levelParams && publicDecl.type.consumeMData == type.consumeMData)
+  let some visibleModuleIdx := env.getModuleIdxFor? name | failure
+  let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | failure
+  let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | failure
+  let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | failure
+  guard (visibleOrigin == `Init.Prelude && sourceOrigin == visibleOrigin)
+  return Json.mkObj [
+    ("name", Json.str name.toString), ("kind", Json.str "recovered"),
+    ("sourceKind", Json.str sourceKind),
+    ("sourceDeclarationGroup", toJson sourceDeclarationGroup),
+    ("levelParams", Json.arr (levelParams.toArray.map fun param => Json.str param.toString)),
+    ("type", strictCertExprJson type.consumeMData),
+    ("value", strictCertExprJson value.consumeMData),
+    ("publicKind", Json.str "axiom"),
+    ("publicLevelParams", Json.arr (publicDecl.levelParams.toArray.map fun param => Json.str param.toString)),
+    ("publicType", strictCertExprJson publicDecl.type.consumeMData),
+    ("visibleOrigin", Json.str visibleOrigin.toString),
+    ("sourceOrigin", Json.str sourceOrigin.toString),
+    ("visibleModuleIndex", toJson visibleModuleIdx.toNat),
+    ("sourceModuleIndex", toJson sourceModuleIdx.toNat),
+    ("sourceImportMode", Json.str "OLeanLevel.private"),
+    ("sourceVersion", Json.str "leanprover/lean4:v4.37.1")]
+
+private def strictCertDependencyEvidence (env : Environment) (sourceEnv? : Option Environment)
+    (name : Name) : Option Json := do
   let info ← env.find? name
   match info with
   | .thmInfo declaration =>
@@ -8395,29 +8432,95 @@ private def strictCertDependencyEvidence (env : Environment) (name : Name) : Opt
         ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
         ("type", strictCertExprJson declaration.type.consumeMData),
         ("value", strictCertExprJson declaration.value.consumeMData)]
-  | .axiomInfo declaration =>
-      return Json.mkObj [
-        ("name", Json.str name.toString), ("kind", Json.str "axiom"),
-        ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
-        ("type", strictCertExprJson declaration.type.consumeMData)]
+  | .axiomInfo _ => strictCertRecoveredDependencyEvidence env sourceEnv? name
   | _ => none
 
-private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
+private def strictCertDependencyExpressions (env : Environment) (sourceEnv? : Option Environment)
+    (name : Name) : Array Expr :=
+  let declaration? := match env.find? name with
+    | some (.thmInfo declaration) => some (declaration.type, declaration.value)
+    | some (.defnInfo declaration) => some (declaration.type, declaration.value)
+    | some (.axiomInfo _) => do
+        let sourceEnv ← sourceEnv?
+        match sourceEnv.find? name with
+        | some (.thmInfo declaration) => some (declaration.type, declaration.value)
+        | some (.defnInfo declaration) => some (declaration.type, declaration.value)
+        | _ => none
+    | _ => none
+  match declaration? with
+  | some (type, value) => #[type, value]
+  | none => #[]
+
+private def strictCertDependencyClosure (env : Environment) (sourceEnv? : Option Environment)
+    (roots : Array Name) : Array Name := Id.run do
+  let mut pending := roots
   let mut seen : Array Name := #[]
-  for name in strictCertDependencies proof do
+  while !pending.isEmpty do
+    let name := pending.back!
+    pending := pending.pop
     if !seen.contains name then
       seen := seen.push name
+      for expression in strictCertDependencyExpressions env sourceEnv? name do
+        for dependency in expression.getUsedConstants do
+          if !seen.contains dependency then pending := pending.push dependency
+  return seen
+
+private def strictCertDependenciesJsonField (env : Environment) (sourceEnv? : Option Environment)
+    (proof : StrictCertProof) : String := Id.run do
+  let allNames := strictCertDependencyClosure env sourceEnv? (strictCertDependencies proof)
+  let hasSymmDefinition := allNames.contains ``Eq.symm &&
+    match (sourceEnv?.getD env).find? ``Eq.symm with
+    | some (.thmInfo declaration) => declaration.value.getUsedConstants.contains ``rfl
+    | _ => false
+  let allNames := if hasSymmDefinition then allNames.push ``rfl else allNames
+  let mut seen : Array Name := #[]
+  for name in allNames do
+    if !seen.contains name then seen := seen.push name
   let names := seen.mergeSort fun left right => left.toString < right.toString
-  let evidence := names.filterMap (strictCertDependencyEvidence env)
+  let evidence := names.filterMap (strictCertDependencyEvidence env sourceEnv?)
   return strictJsonString (Json.arr evidence).compress
 
-private def strictProofHasVisibleEqBodies (env : Environment) (proof : Expr) : Bool := Id.run do
+private def strictPreludeBodyAvailable (env sourceEnv : Environment) (name : Name) : Bool := Id.run do
+  let sourceDeclaration? := match sourceEnv.find? name with
+    | some (.thmInfo declaration) => some (declaration.levelParams, declaration.type, some declaration.value)
+    | some (.defnInfo declaration) => some (declaration.levelParams, declaration.type, some declaration.value)
+    | _ => none
+  let some (sourceLevelParams, sourceType, sourceValue?) := sourceDeclaration? | return false
+  let visibleDeclarationMatches := match env.find? name with
+    | some (.axiomInfo publicDecl) =>
+        publicDecl.levelParams == sourceLevelParams &&
+          publicDecl.type.consumeMData == sourceType.consumeMData
+    | some (.thmInfo publicDecl) =>
+        publicDecl.levelParams == sourceLevelParams &&
+          publicDecl.type.consumeMData == sourceType.consumeMData &&
+          sourceValue?.map (·.consumeMData) == some publicDecl.value.consumeMData
+    | some (.defnInfo publicDecl) =>
+        publicDecl.levelParams == sourceLevelParams &&
+          publicDecl.type.consumeMData == sourceType.consumeMData &&
+          sourceValue?.map (·.consumeMData) == some publicDecl.value.consumeMData
+    | _ => false
+  unless visibleDeclarationMatches do return false
+  let some visibleModuleIdx := env.getModuleIdxFor? name | return false
+  let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | return false
+  let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | return false
+  let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | return false
+  return visibleOrigin == `Init.Prelude && sourceOrigin == visibleOrigin
+
+private def strictProofHasVisibleEqBodies (env : Environment) (sourceEnv? : Option Environment)
+    (proof : Expr) : Bool := Id.run do
   let constants := proof.getUsedConstants
-  for name in #[``Eq.symm, ``Eq.trans] do
+  for name in #[``Eq.symm, ``Eq.trans, ``rfl] do
     if constants.contains name then
-      match env.find? name with
-      | some (.thmInfo _) => pure ()
-      | _ => return false
+      let some sourceEnv := sourceEnv? | return false
+      unless strictPreludeBodyAvailable env sourceEnv name do return false
+  return true
+
+private def strictDependencyNamesHaveVisibleEqBodies (env : Environment)
+    (sourceEnv? : Option Environment) (names : Array Name) : Bool := Id.run do
+  for name in #[``Eq.symm, ``Eq.trans, ``rfl] do
+    if names.contains name then
+      let some sourceEnv := sourceEnv? | return false
+      unless strictPreludeBodyAvailable env sourceEnv name do return false
   return true
 
 private def strictConstExact (expression : Expr) (name : Name)
@@ -9403,6 +9506,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     if isClosure env n then
       ds := {ds with symbols := ds.symbols.insert n (mkFVar ⟨.str .anonymous "rtc"⟩)}
   out := out ++ ds.declarations
+  let mut strictSourceEnv? : Option Environment := none
+  let mut strictSourceEnvAttempted := false
   for n in names.mergeSort Name.lt do
     if recoverySupport.contains n then continue
     let some info := env.find? n | continue
@@ -9434,20 +9539,35 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       IO.println s!"SOURCE {line} {n}"
     else if n.isInternal then continue
     if strictProofTerms then
-      let nameText := strictJsonString n.toString
       let axs ← collectAxioms n
+      if value.hasSorry then
+        let why := "proof-hole"
+        out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+        IO.println s!"PROOF_TERM_REJECT {n} {why}"
+        continue
+      let constants := value.getUsedConstants
+      let usesPreludeBody := constants.contains ``Eq.symm || constants.contains ``Eq.trans ||
+        constants.contains ``rfl
+      if usesPreludeBody && !strictSourceEnvAttempted then
+        strictSourceEnvAttempted := true
+        try
+          let opts ← getOptions
+          let sourceEnv ← Lean.Core.liftIOCore <| importModules env.header.imports opts env.header.trustLevel
+            (level := .private)
+          strictSourceEnv? := some sourceEnv
+        catch _ => pure ()
+      let nameText := strictJsonString n.toString
       let proofAxioms := strictUniqueNames (strictProofAxiomUses value)
       let axiomUsesMatch := proofAxioms == strictUniqueNames axs
       let onlyDeclaredPropext := axs.size == 1 && axs[0]! == ``propext && strictPropextSignatureCertified env
       let propextOnly := onlyDeclaredPropext && proofAxioms == #[``propext]
-      if !strictProofHasVisibleEqBodies env value then
+      if !strictProofHasVisibleEqBodies env strictSourceEnv? value then
         let why := "missing-exported-declaration-body"
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
         continue
-      if value.hasSorry || !axiomUsesMatch || (!axs.isEmpty && !propextOnly) then
-        let why := if value.hasSorry then "proof-hole"
-          else if !axs.isEmpty && !onlyDeclaredPropext then "axiom-dependency"
+      if !axiomUsesMatch || (!axs.isEmpty && !propextOnly) then
+        let why := if !axs.isEmpty && !onlyDeclaredPropext then "axiom-dependency"
           else "axiom-use-mismatch"
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
@@ -9455,6 +9575,25 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       let certificate? ← attemptMetaBounded 5000 do
         strictCertSource? env info.type value #[] #[] #[] #[] #[]
       if let some (.ok certificate) := certificate? then
+        let certificateDependencies := strictCertDependencyClosure env strictSourceEnv?
+          (strictCertDependencies certificate.proof)
+        let certificateUsesPreludeBody := certificateDependencies.contains ``Eq.symm ||
+          certificateDependencies.contains ``Eq.trans || certificateDependencies.contains ``rfl
+        if certificateUsesPreludeBody && !strictSourceEnvAttempted then
+          strictSourceEnvAttempted := true
+          try
+            let opts ← getOptions
+            let sourceEnv ← Lean.Core.liftIOCore <| importModules env.header.imports opts env.header.trustLevel
+              (level := .private)
+            strictSourceEnv? := some sourceEnv
+          catch _ => pure ()
+        let certificateDependencies := strictCertDependencyClosure env strictSourceEnv?
+          (strictCertDependencies certificate.proof)
+        if !strictDependencyNamesHaveVisibleEqBodies env strictSourceEnv? certificateDependencies then
+          let why := "missing-exported-declaration-body"
+          out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+          IO.println s!"PROOF_TERM_REJECT {n} {why}"
+          continue
         if !strictCertificateDefined then
           out := out ++ strictCertIsabellePreamble
           strictCertificateDefined := true
@@ -9482,7 +9621,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
-          let dependencyEnv := strictCertDependenciesJsonField env certificate.proof
+          let dependencyEnv := strictCertDependenciesJsonField env strictSourceEnv? certificate.proof
           let formulaJson := strictJsonString formulaText
           let proofJson := strictJsonString proofTermText
           let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} dependency-env-raw-json {dependencyEnv} formula {formulaJson} proof {proofJson} *)"

@@ -275,6 +275,10 @@ test('splitter independently binds True, False, and direct id source certificate
   const plan=splitStrictProofTheory(checkedTheory)
   assert.deepEqual(plan.certificates.map(item=>item.name),
     ['truth','false_elim','id_wrapper','trivial_wrapper','nested_trivial','nat_refl','rfl_literal'])
+  assert.deepEqual(plan.certificates.find(item=>item.name==='trivial_wrapper').dependencyEnvRawJson,
+    trivialEnvironment,'split certificate retains its exact dependency evidence')
+  assert.deepEqual(plan.certificates.find(item=>item.name==='rfl_literal').dependencyEnvRawJson,
+    [rflEnvironment[1]],'split certificate retains its exact rfl declaration evidence')
   const nestedTrivialCertificate=plan.certificates.find(item=>item.name==='nested_trivial')
   assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
   assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')

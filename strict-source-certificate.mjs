@@ -248,11 +248,36 @@ function exactEqDeclarationShape(entry,name){
   return sameRawDeclarationExpr(entry.type,expectedType)&&sameRawDeclarationExpr(entry.value,expectedValue)
 }
 
+const recoveredDeclarationKeys='kind,levelParams,name,publicKind,publicLevelParams,publicType,sourceDeclarationGroup,sourceImportMode,sourceKind,sourceModuleIndex,sourceOrigin,sourceVersion,type,value,visibleModuleIndex,visibleOrigin'
+function normalizeRecoveredDeclaration(entry,name){
+  if(entry.kind!=='recovered')return entry
+  if(Object.keys(entry).sort().join(',')!==recoveredDeclarationKeys)return null
+  if(!['Eq.symm','Eq.trans','rfl'].includes(name)||
+    (entry.sourceKind!=='theorem'&&entry.sourceKind!=='definition')||
+    entry.publicKind!=='axiom'||entry.visibleOrigin!=='Init.Prelude'||entry.sourceOrigin!=='Init.Prelude'||
+    entry.sourceImportMode!=='OLeanLevel.private'||entry.sourceVersion!=='leanprover/lean4:v4.37.1'||
+    !Number.isSafeInteger(entry.visibleModuleIndex)||entry.visibleModuleIndex<0||
+    entry.sourceModuleIndex!==entry.visibleModuleIndex||
+    stableJson(entry.publicType)!==stableJson(entry.type)||
+    stableJson(entry.publicLevelParams)!==stableJson(entry.levelParams))return null
+  // This is Lean's mutual declaration group, not proof of absent dependencies.
+  // Dependency evidence is derived recursively from serialized type/value Exprs.
+  // This is Lean's mutual declaration group, not proof of absent dependencies.
+  // Dependency evidence is derived recursively from serialized type/value Exprs.
+  const group=entry.sourceDeclarationGroup
+  if(!Array.isArray(group)||group.some(item=>typeof item!=='string')||new Set(group).size!==group.length||
+    (entry.sourceKind==='definition'&&group.length!==0)||
+    (entry.sourceKind==='theorem'&&(!group.includes(name)||group.length===0)))return null
+  return {name:entry.name,kind:entry.sourceKind,levelParams:entry.levelParams,type:entry.type,value:entry.value}
+}
+
 function certifiedSourceDependency(evidence,name){
   if(!Array.isArray(evidence))return false
   const entry=evidence.find(item=>item?.name===name)
   if(!entry)return false
-  const keys=Object.keys(entry).sort().join(',')
+  const sourceEntry=normalizeRecoveredDeclaration(entry,name)
+  if(!sourceEntry)return false
+  const keys=Object.keys(sourceEntry).sort().join(',')
   const zero={kind:'zero'},succZero={kind:'succ',of:zero}
   const sortZero={kind:'sort',level:zero}
   const bvar=index=>({kind:'bvar',index:String(index)})
@@ -263,13 +288,13 @@ function certifiedSourceDependency(evidence,name){
     const result=appExpr(constant('Eq',[{kind:'succ',of:zero}]),sortZero,bvar(2),bvar(1))
     const expectedType=binder('forallE','a','implicit',sortZero,
       binder('forallE','b','implicit',sortZero,binder('forallE','h','default',iff,result)))
-    return keys==='kind,levelParams,name,type'&&entry.kind==='axiom'&&
-      Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&sameRawDeclarationExpr(entry.type,expectedType)
+    return keys==='kind,levelParams,name,type'&&sourceEntry.kind==='axiom'&&
+      Array.isArray(sourceEntry.levelParams)&&sourceEntry.levelParams.length===0&&sameRawDeclarationExpr(sourceEntry.type,expectedType)
   }
-  if(keys!=='kind,levelParams,name,type,value'||!Array.isArray(entry.levelParams)||
-      !entry.value||typeof entry.value!=='object')return false
-  if(name==='trivial')return entry.kind==='theorem'&&entry.levelParams.length===0&&
-    exactConst(entry.type,'True')&&exactConst(entry.value,'True.intro')
+  if(keys!=='kind,levelParams,name,type,value'||!Array.isArray(sourceEntry.levelParams)||
+      !sourceEntry.value||typeof sourceEntry.value!=='object')return false
+  if(name==='trivial')return sourceEntry.kind==='theorem'&&sourceEntry.levelParams.length===0&&
+    exactConst(sourceEntry.type,'True')&&exactConst(sourceEntry.value,'True.intro')
   if(name==='rfl'){
     const level={kind:'param',name:'u'}
     const alphaSort={kind:'sort',level}
@@ -277,9 +302,9 @@ function certifiedSourceDependency(evidence,name){
     const reflValue=appExpr(constant('Eq.refl',[level]),bvar(1),bvar(0))
     const expectedType=binder('forallE','α','implicit',alphaSort,binder('forallE','a','implicit',bvar(0),eqType))
     const expectedValue=binder('lam','α','implicit',alphaSort,binder('lam','a','implicit',bvar(0),reflValue))
-    return entry.kind==='definition'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
-      entry.levelParams[0]==='u'&&stableJson(entry.type)===stableJson(expectedType)&&
-      stableJson(entry.value)===stableJson(expectedValue)
+    return sourceEntry.kind==='definition'&&Array.isArray(sourceEntry.levelParams)&&sourceEntry.levelParams.length===1&&
+      sourceEntry.levelParams[0]==='u'&&stableJson(sourceEntry.type)===stableJson(expectedType)&&
+      stableJson(sourceEntry.value)===stableJson(expectedValue)
   }
   if(name==='eq_true'){
     const p=bvar(1),truth=constant('True')
@@ -291,39 +316,39 @@ function certifiedSourceDependency(evidence,name){
         appExpr(constant('Eq',[succZero]),sortZero,bvar(1),truth)))
     const expectedValue=binder('lam','p','implicit',sortZero,
       binder('lam','h','default',bvar(0),appExpr(constant('propext'),p,truth,iff)))
-    return entry.kind==='theorem'&&entry.levelParams.length===0&&
-      sameRawDeclarationExpr(entry.type,expectedType)&&sameRawDeclarationExpr(entry.value,expectedValue)
+    return sourceEntry.kind==='theorem'&&sourceEntry.levelParams.length===0&&
+      sameRawDeclarationExpr(sourceEntry.type,expectedType)&&sameRawDeclarationExpr(sourceEntry.value,expectedValue)
   }
   if(name==='eq_self'){
-    if(entry.kind!=='theorem'||entry.levelParams.length!==1||typeof entry.levelParams[0]!=='string')return false
-    const level={kind:'param',name:entry.levelParams[0]},alphaSort={kind:'sort',level}
+    if(sourceEntry.kind!=='theorem'||sourceEntry.levelParams.length!==1||typeof sourceEntry.levelParams[0]!=='string')return false
+    const level={kind:'param',name:sourceEntry.levelParams[0]},alphaSort={kind:'sort',level}
     const inner=appExpr(constant('Eq',[level]),bvar(1),bvar(0),bvar(0))
     const type=binder('forallE','α','implicit',alphaSort,
       binder('forallE','a','default',bvar(0),appExpr(constant('Eq',[succZero]),sortZero,inner,constant('True'))))
     const value=binder('lam','α','implicit',alphaSort,
       binder('lam','a','default',bvar(0),appExpr(constant('eq_true'),inner,
         appExpr(constant('rfl',[level]),bvar(1),bvar(0)))))
-    return sameRawDeclarationExpr(entry.type,type)&&sameRawDeclarationExpr(entry.value,value)
+    return sameRawDeclarationExpr(sourceEntry.type,type)&&sameRawDeclarationExpr(sourceEntry.value,value)
   }
   if(name==='of_eq_true'){
     const equality=appExpr(constant('Eq',[succZero]),sortZero,bvar(0),constant('True'))
     const type=binder('forallE','p','implicit',sortZero,
       binder('forallE','h','default',equality,bvar(1)))
     const expectedHash='9fd8896e6589cf37c7cc7039e00a986754b662b18c0c1794ca9facc7d338c039'
-    return entry.kind==='theorem'&&entry.levelParams.length===0&&
-      sameRawDeclarationExpr(entry.type,type)&&
-      createHash('sha256').update(stableJson(entry)).digest('hex')===expectedHash
+    return sourceEntry.kind==='theorem'&&sourceEntry.levelParams.length===0&&
+      sameRawDeclarationExpr(sourceEntry.type,type)&&
+      createHash('sha256').update(stableJson(sourceEntry)).digest('hex')===expectedHash
   }
   const exactHashes={
     'Eq.symm':'515398b751e09782c630a4df798bd34541e8b1e7d1c1b4e2dc52cd50506847fe',
     'Eq.trans':'590a57d99da455c6c8cbec95d4c8640d46e5cbc7b561c9c3f1ebd4178eae124c'
   }
   if(Object.hasOwn(exactHashes,name))
-    return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
-      entry.levelParams[0]==='u'&&exactEqDeclarationShape(entry,name)&&
-      createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
-  if(isGeneratedProofAuxName(name))return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&
-    entry.levelParams.length===0&&entry.type!==undefined&&entry.value!==undefined
+    return sourceEntry.kind==='theorem'&&Array.isArray(sourceEntry.levelParams)&&sourceEntry.levelParams.length===1&&
+      sourceEntry.levelParams[0]==='u'&&exactEqDeclarationShape(sourceEntry,name)&&
+      createHash('sha256').update(stableJson(sourceEntry)).digest('hex')===exactHashes[name]
+  if(isGeneratedProofAuxName(name))return sourceEntry.kind==='theorem'&&Array.isArray(sourceEntry.levelParams)&&
+    sourceEntry.levelParams.length===0&&sourceEntry.type!==undefined&&sourceEntry.value!==undefined
   return false
 }
 
@@ -401,7 +426,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
   }
   const ofEqTrue=namedApp(expr,'of_eq_true',2)
   if(ofEqTrue){
-    for(const name of ['of_eq_true','eq_self','eq_true','rfl','trivial','propext'])
+    for(const name of ['of_eq_true','eq_self','eq_true','rfl','trivial','propext','Eq.symm'])
       if(!certifiedSourceDependency(dependencyEvidence,name)) {
         fail(`${name} requires exact exported transitive declaration evidence`)
       }
@@ -416,7 +441,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       fail('eq_self value differs from the exact Nat target endpoints')
     const natEquality={kind:'natEq',left:term,right:term}
     return {proof:{kind:'ofEqTrue',proof:{kind:'eqSelf',proof:{kind:'natRefl',term}}},
-      formula:natEquality,dependencies:['rfl','trivial','propext','eq_true','eq_self','of_eq_true']}
+      formula:natEquality,dependencies:['rfl','trivial','propext','eq_true','eq_self','of_eq_true','Eq.symm']}
   }
   const {head:auxHead,args:auxArgs}=appParts(expr)
   if(auxHead?.kind==='const'&&isGeneratedProofAuxName(auxHead.name)){

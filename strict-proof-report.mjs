@@ -14,6 +14,7 @@ import {usesVerifLakeProject} from './verif-survey.mjs'
 import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
+import {assertInstalledLeanPreludeProvenance} from './strict-lean-source-provenance.mjs'
 import {splitStrictProofTheory} from './strict-proof-split.mjs'
 
 const root=resolve(process.argv[2]||'')
@@ -221,6 +222,8 @@ for(const row of rows){
   const inputArtifactPath=join(row._base,provenance.inputArtifact)
   assert.ok(lstatSync(inputArtifactPath).isFile(),`${row.file}: rewritten input artifact is not a regular file`)
   const artifactBytes=readFileSync(inputArtifactPath)
+  const sourceInputText=artifactBytes.toString('utf8')
+  const hasModuleHeader=/^module\s*\r?$/m.test(sourceInputText)
   assertStrictInputProvenance({provenance,upstreamFile:row.file,upstreamCommit:pinned,
     inventorySha256:row._metadata.inventorySha256,inventorySourceSha256:sourceRow.sourceSha256,
     sourceBytes,expectedInputBytes,expectedCandidates:reachableCandidates,artifactBytes})
@@ -249,6 +252,21 @@ for(const row of rows){
   assert.deepEqual(evidence.sourceTermCertificates||[],certificatePlan.certificates,
     row.file+' source-term certificate artifact binding')
   for(const certificate of certificatePlan.certificates){
+    const equalityDependencies=certificate.dependencyEnvRawJson.filter(item=>
+      item?.name==='Eq.symm'||item?.name==='Eq.trans')
+    if(hasModuleHeader&&equalityDependencies.length){
+      assert.ok(equalityDependencies.every(item=>item.kind==='recovered'||
+        item.kind==='theorem'||item.kind==='definition'),
+        row.file+' module-mode equality proof has invalid visible/recovered declaration evidence')
+      assertInstalledLeanPreludeProvenance(row._metadata.leanSourceProvenance)
+    }
+    for(const dependency of certificate.dependencyEnvRawJson.filter(item=>item?.kind==='recovered')){
+      assert.equal(dependency.sourceVersion,row._metadata.leanSourceProvenance.toolchain,
+        row.file+' recovered declaration toolchain differs from runtime source inspection')
+      assert.equal(dependency.sourceOrigin,'Init.Prelude',row.file+' recovered declaration source origin')
+      assert.equal(dependency.sourceImportMode,'OLeanLevel.private',
+        row.file+' recovered declaration was not produced by private deterministic reimport')
+    }
     assert.ok(evidence.accepted.some(marker=>marker.name===certificate.name&&marker.line===certificate.line&&
       marker.lemma===certificate.lemma),row.file+' source certificate has no accepted strict proof-term marker')
   }
