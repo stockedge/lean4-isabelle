@@ -303,3 +303,30 @@ report above predates that focused runner fix.
 The durable report is
 [`proof-term-coverage-53069304596.json`](../reports/proof-term-coverage-53069304596.json),
 SHA-256 `1edc757372758471b25d804a313917f41e91cf1ce88a199c8845c3e0b05394a2`.
+
+### Full-scope measurement 15
+
+Run [53072320502](https://github.com/stockedge/lean4-isabelle/actions/runs/53072320502),
+at translator commit `d8be8b8921252c8b7aab7a9ec3595eec2c5791c0`, selected all
+23,039 candidates. It accepted and Isabelle replayed all 314 strict proof
+terms. The report records 19,916 rejections, including 2,070 independently
+validated non-proof classifications and 17,846 unclassified rejections. A
+further 2,809 candidates had no strict marker and 177 markers were unmatched,
+leaving 20,655 unresolved inventory candidates. Coverage remains incomplete.
+
+The run checked 134 source-term certificates, all of them replayed by Isabelle.
+These certificates are a subset of the 314 accepted proof terms; the other 180
+accepted terms still lack certificates, so the separate full-coverage gate
+fails. The report is unchanged from the CI artifact and has SHA-256
+`6ebc02b8f842000243d717eff863287e6f20454d7ef65c18519a514ccbbc6a00`.
+
+Focused CI run 53072299728 found that the ordinary strict replay accepts a
+nested `id` wrapper but the fixture still expected a rejection marker. The
+test now checks the distinction directly: ordinary strict proof-term replay
+accepts `id (id h)`, while the independent source-term certificate grammar
+still rejects nested `id` proof syntax. The raw nested-id certificate negative
+tests remain in place. This is a fixture expectation correction and does not
+change the archived full-scope counts.
+
+The durable report is
+[`proof-term-coverage-53072320502.json`](../reports/proof-term-coverage-53072320502.json).
