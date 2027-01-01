@@ -61,7 +61,8 @@ const selected = [
   'strict_reject_propext_arbitrary',
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
-  'strict_reject_binder_nat_add',
+  'strict_accept_binder_nat_add',
+  'strict_reject_open_binder_nat_add',
   'strict_reprove_binder_nat_add_one_two',
   'strict_reprove_binder_nat_add_two_three',
   'strict_eq_trans',
@@ -118,6 +119,7 @@ const expectedCertificateNames=[
   'strict_cert_let_nat','strict_cert_let_prop',
   'strict_let_true_intro',
   'strict_simp_all_eq_true',
+  'strict_accept_binder_nat_add',
   'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four',
   'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three','namespaceTheorem',
   'strict_generated_proof_aux',
@@ -313,7 +315,7 @@ const expectedRejected = [
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
   'strict_reject_eq_mpr_data',
   'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed',
-  'strict_reject_binder_nat_add',
+  'strict_reject_open_binder_nat_add',
   'strict_cert_refl_nat_ofNat', 'strict_reject_proof_hole_eq_trans','strict_reject_refl_array_int'
 ]
 for (const name of expectedAccepted) {
@@ -342,9 +344,19 @@ assert.deepEqual(axiomReject?.deps,['StrictProofTermEquality.strict_forbidden_eq
 const proofHoleReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_proof_hole_eq_trans'))
 assert.equal(proofHoleReject?.reason,'proof-hole',
   'sorryAx dependency must take precedence over an unavailable Eq.trans declaration body')
-const binderNatAddReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_binder_nat_add'))
-assert.equal(binderNatAddReject?.reason,'closed Nat addition normalization does not support binders',
-  'open Nat addition normalization must produce an explicit rejection marker')
+const binderNatAddAccept=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_accept_binder_nat_add'))
+assert.ok(binderNatAddAccept,'closed Nat addition in a proof premise under a data binder must be accepted')
+const openBinderNatAddReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_open_binder_nat_add'))
+assert.equal(openBinderNatAddReject?.reason,'unsupported reflexivity value expression',
+  'open Nat addition operands must remain rejected')
+const binderNatAddCertificate=certificatePlan.certificates.find(item=>
+  item.name.endsWith('.strict_accept_binder_nat_add'))
+assert.equal(binderNatAddCertificate?.normalization,true,
+  'closed Nat addition beneath source data binders must carry its exact normalization')
+assert.equal(binderNatAddCertificate?.normalizationFacts.length,1)
+assert.equal(binderNatAddCertificate?.formula,
+  'SCImp (SCNatEq (SCNatOfNat 5) (SCNatOfNat 5)) (SCImp (SCNatEq (SCNatVariable (0)) (SCNatOfNat 0)) (SCNatEq (SCNatVariable (0)) (SCNatOfNat 0)))',
+  'the binder proof must preserve the exact Nat premise and conclusion')
 for(const [suffix,n] of [
   ['strict_reprove_binder_nat_add_one_two',3],
   ['strict_reprove_binder_nat_add_two_three',5]

@@ -986,6 +986,18 @@ function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[],listNam
   return {full:sourceBody,body:sourceBody,names:dataNames,propNames,natNames,listNames,arrayNames,boolNames}
 }
 
+function goalBodyAfterDataBinders(goal){
+  let body=goal.full
+  for(const name of goal.names){
+    const sort=goal.listNames.includes(name)?'(nat list)':goal.arrayNames.includes(name)?'strict_cert_array':
+      goal.natNames.includes(name)?'nat':'bool'
+    const quantifier=`(\\<forall>${name}::${sort}. `
+    if(!body.startsWith(quantifier))break
+    body=body.slice(quantifier.length,-1)
+  }
+  return body
+}
+
 function stableJson(value){
   if(Array.isArray(value))return `[${value.map(stableJson).join(',')}]`
   if(value&&typeof value==='object')return `{${Object.keys(value).sort().map(key=>`${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`
@@ -1095,15 +1107,16 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   const normalization=collectRawConstants(typeRaw).has('HAdd.hAdd')&&goal.full!==bodyGoalText
   const normalizationFacts=normalization?closedNatAddNormalizationFacts(typeRaw):[]
   if(normalization&&!normalizationFacts.length)fail('closed Nat addition normalization has no exact arithmetic witness')
+  const sourceBodyGoalText=goalBodyAfterDataBinders(goal)
   const normalizationName='strict_cert_normalization'
   const normalizationProof=normalizationFacts.map((fact,index)=>
     `  have ${normalizationName}_add_${index}: "${fact.source}" by (simp only: ${fact.rules})\n`).join('')+
-    `  have ${normalizationName}: "(${goal.full}) = (${bodyGoalText})" by (${normalizationFacts.map((_,index)=>`simp only: ${normalizationName}_add_${index}`).join('; ')}; rule refl)\n`
+    `  have ${normalizationName}: "(${sourceBodyGoalText}) = (${bodyGoalText})" by (${normalizationFacts.map((_,index)=>`simp only: ${normalizationName}_add_${index}`).join('; ')}; rule refl)\n`
   return {formula:formulaText(formula),proof:proofText(proof),goalText:goal.full,
     bodyGoalText,dataNames:goal.names,propNames:goal.propNames,natNames:goal.natNames,
     listNames:goal.listNames,arrayNames:goal.arrayNames,
     ...(goal.boolNames.length?{boolNames:goal.boolNames}:{}),
-    ...(normalization?{normalization:true,normalizationFacts,normalizationProof,sourceBodyGoalText:goal.full}:{})}
+    ...(normalization?{normalization:true,normalizationFacts,normalizationProof,sourceBodyGoalText}:{})}
 }
 
 export function assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson='[]',formula,proof}){

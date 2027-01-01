@@ -129,8 +129,10 @@ theorem strict_of_eq_true (P : Prop) (h : P ↔ True) : P := of_eq_true (propext
 theorem strict_simp_all_eq_true : (1 : Nat) = 1 := by
   simp_all
 
-theorem strict_reject_binder_nat_add (P : Prop) (h : P) : (2 : Nat) + 2 = 4 := by
-  simp
+theorem strict_accept_binder_nat_add (n : Nat) (h₁ : (2 : Nat) + 3 = 5) (h₂ : n = 0) : n = 0 := h₂
+
+theorem strict_reject_open_binder_nat_add (n : Nat) : n + 2 = n + 2 := by
+  rfl
 
 theorem strict_reprove_binder_nat_add_one_two (h : (1 : Nat) + 2 = 3) : True := True.intro
 
