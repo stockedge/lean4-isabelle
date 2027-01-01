@@ -134,6 +134,9 @@ next
     case (SCStringEq n m)
     then show ?thesis using SCLam.prems by simp
   next
+    case (SCPropEq B C)
+    then show ?thesis using SCLam.prems by simp
+  next
     case (SCPropEqTrue B)
     then show ?thesis using SCLam.prems by simp
   next
@@ -174,6 +177,9 @@ next
     then show ?thesis using SCAndIntro.prems by simp
   next
     case (SCStringEq n m)
+    then show ?thesis using SCAndIntro.prems by simp
+  next
+    case (SCPropEq B C)
     then show ?thesis using SCAndIntro.prems by simp
   next
     case (SCPropEqTrue B)

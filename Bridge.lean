@@ -9824,6 +9824,9 @@ private def strictCertIsabellePreamble : String :=
   "    case (SCStringEq n m)\n" ++
   "    then show ?thesis using SCLam.prems by simp\n" ++
   "  next\n" ++
+  "    case (SCPropEq B C)\n" ++
+  "    then show ?thesis using SCLam.prems by simp\n" ++
+  "  next\n" ++
   "    case (SCPropEqTrue B)\n" ++
   "    then show ?thesis using SCLam.prems by simp\n" ++
   "  next\n" ++
@@ -9864,6 +9867,9 @@ private def strictCertIsabellePreamble : String :=
   "    then show ?thesis using SCAndIntro.prems by simp\n" ++
   "  next\n" ++
   "    case (SCStringEq n m)\n" ++
+  "    then show ?thesis using SCAndIntro.prems by simp\n" ++
+  "  next\n" ++
+  "    case (SCPropEq B C)\n" ++
   "    then show ?thesis using SCAndIntro.prems by simp\n" ++
   "  next\n" ++
   "    case (SCPropEqTrue B)\n" ++
