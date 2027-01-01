@@ -62,7 +62,7 @@ const selected = [
   'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional',
   'strict_reject_axiom_symm',
-  'strict_reject_of_eq_true_axiom'
+  'strict_reject_of_eq_true_axiom', 'strict_reject_proof_hole_eq_trans'
 ]
 const lineFor = name => {
   const lines = source.split(/\r?\n/)
@@ -183,7 +183,7 @@ const expectedRejected = [
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
   'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed',
-  'strict_cert_refl_nat_ofNat'
+  'strict_cert_refl_nat_ofNat', 'strict_reject_proof_hole_eq_trans'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -208,6 +208,9 @@ assert.equal(defeqReject?.head,'HAdd.hAdd',
 const axiomReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_axiom_symm'))
 assert.deepEqual(axiomReject?.deps,['StrictProofTermEquality.strict_forbidden_equality'],
   'all source axiom dependency names must be recorded in rejection diagnostics')
+const proofHoleReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_proof_hole_eq_trans'))
+assert.equal(proofHoleReject?.reason,'proof-hole',
+  'sorryAx dependency must take precedence over an unavailable Eq.trans declaration body')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_defeq_premise" "local proof reference requires unsupported definitional conversion"/,
   'local proof references must reject definitional conversions that Isabelle cannot replay')
