@@ -7639,6 +7639,15 @@ private partial def strictCertExprJson : Expr → Json
 private def strictCertExprJsonField (expression : Expr) : String :=
   strictJsonString (strictCertExprJson expression).compress
 
+private partial def strictCertContainsLet (expression : Expr) : Bool :=
+  match expression.consumeMData with
+  | .letE .. => true
+  | .app function argument => strictCertContainsLet function || strictCertContainsLet argument
+  | .lam _ domain body _ => strictCertContainsLet domain || strictCertContainsLet body
+  | .forallE _ domain body _ => strictCertContainsLet domain || strictCertContainsLet body
+  | .proj _ _ structureExpr => strictCertContainsLet structureExpr
+  | _ => false
+
 private def strictKnownNonPropTypeName? (expression : Expr) : Option Name :=
   match expression.consumeMData with
   | .const name levels =>
@@ -8715,6 +8724,12 @@ private partial def strictCertNatTerm? (context : Array StrictProofBinder)
   unless actualType.consumeMData == mkConst ``Nat do
     return .error "natural certificate term does not have the exact Nat type"
   match expression.consumeMData with
+  | .letE _ domain value body _ =>
+      unless domain.consumeMData == mkConst ``Nat do
+        return .error "natural let binder does not have the exact Nat domain"
+      match ← strictCertNatTerm? context value with
+      | .error error => return .error error
+      | .ok _ => strictCertNatTerm? context (body.instantiate1 value)
   | .fvar id =>
       match context.findIdx? (fun binder => binder.fvarId == id) with
       | none => return .error "natural variable is outside its exact binder context"
@@ -8861,6 +8876,33 @@ private partial def strictCertBoolTerm? (context : Array StrictProofBinder)
 private partial def strictCertFormula? (context : Array StrictProofBinder)
     (expression : Expr) : MetaM (Except String StrictCertFormula) := do
   match expression.consumeMData with
+  | .letE _ domain value body _ => do
+      if domain.consumeMData == mkSort .zero then
+        match ← strictCertFormula? context value with
+        | .error error => return .error error
+        | .ok _ => strictCertFormula? context (body.instantiate1 value)
+      else if domain.consumeMData == mkConst ``Nat then
+        match ← strictCertNatTerm? context value with
+        | .error error => return .error error
+        | .ok _ => strictCertFormula? context (body.instantiate1 value)
+      else if domain.consumeMData == mkConst ``Bool then
+        match ← strictCertBoolTerm? context value with
+        | .error error => return .error error
+        | .ok _ => strictCertFormula? context (body.instantiate1 value)
+      else if strictCertNatListType? domain then
+        match ← strictCertListTerm? context value with
+        | .error error => return .error error
+        | .ok _ => strictCertFormula? context (body.instantiate1 value)
+      else if strictCertNatArrayType? domain then
+        match ← strictCertArrayTerm? context value with
+        | .error error => return .error error
+        | .ok _ => strictCertFormula? context (body.instantiate1 value)
+      else if domain.consumeMData == mkConst ``String then
+        match ← strictCertStringTerm? value with
+        | .error error => return .error error
+        | .ok _ => strictCertFormula? context (body.instantiate1 value)
+      else
+        return .error "let certificate binder is outside the exact supported carrier fragment"
   | .const name levels =>
       if name == ``True && levels.isEmpty then return .ok .true
       if name == ``False && levels.isEmpty then return .ok .false
@@ -9417,6 +9459,33 @@ private partial def strictCertSource? (env : Environment) (type proof : Expr)
     (propNames natNames listNames arrayNames boolNames : Array String) (assumptions : Array StrictCertFormula) :
     MetaM (Except String StrictCertData) := do
   match type.consumeMData, proof.consumeMData with
+  | .letE _ domain value body _, _ => do
+      if domain.consumeMData == mkSort .zero then
+        match ← strictCertFormula? context value with
+        | .error error => return .error error
+        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+      else if domain.consumeMData == mkConst ``Nat then
+        match ← strictCertNatTerm? context value with
+        | .error error => return .error error
+        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+      else if domain.consumeMData == mkConst ``Bool then
+        match ← strictCertBoolTerm? context value with
+        | .error error => return .error error
+        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+      else if strictCertNatListType? domain then
+        match ← strictCertListTerm? context value with
+        | .error error => return .error error
+        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+      else if strictCertNatArrayType? domain then
+        match ← strictCertArrayTerm? context value with
+        | .error error => return .error error
+        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+      else if domain.consumeMData == mkConst ``String then
+        match ← strictCertStringTerm? value with
+        | .error error => return .error error
+        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+      else
+        return .error "source type let binder is outside the exact supported carrier fragment"
   | .forallE name domain codomain binderInfo, .lam proofName proofDomain proofBody _ => do
       unless domain.consumeMData == proofDomain.consumeMData do
         return .error "source lambda domain differs from its declaration binder"
@@ -10225,7 +10294,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
             IO.println s!"PROOF_TERM_REJECT {n} {why}"
             continue
-          let goalText := match certificate.formula with
+          let letGoalText := certificate.dataNames.reverse.foldl (fun body name =>
+            let sort := if certificate.listNames.contains name then "(nat list)"
+              else if certificate.arrayNames.contains name then "strict_cert_array"
+              else if certificate.natNames.contains name then "nat" else "bool"
+            s!"(\\<forall>{name}::{sort}. {body})") bodyGoalText
+          let goalText := if strictCertContainsLet info.type then letGoalText else
+            match certificate.formula with
             | .stringEq _ _ => bodyGoalText
             | _ => goalText
           let valuation := "(\\<lambda>i. nth [" ++
