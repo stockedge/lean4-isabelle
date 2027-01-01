@@ -8544,8 +8544,8 @@ private def strictConstExact (expression : Expr) (name : Name)
   | .const actual actualLevels => actual == name && actualLevels == levels
   | _ => false
 
-private def strictNatAddInstanceCertified (env : Environment) (instance : Expr) : Bool := Id.run do
-  let .app (.app (.const instanceHead instanceLevels) carrier) dictionary := instance.consumeMData
+private def strictNatAddInstanceCertified (env : Environment) (instanceExpr : Expr) : Bool := Id.run do
+  let .app (.app (.const instanceHead instanceLevels) carrier) dictionary := instanceExpr.consumeMData
     | return false
   unless instanceHead == ``instHAdd && instanceLevels == [Level.zero] &&
       carrier.consumeMData == mkConst ``Nat && strictConstExact dictionary ``instAddNat do
@@ -8562,10 +8562,31 @@ private def strictNatAddInstanceCertified (env : Environment) (instance : Expr) 
   let some (.defnInfo natAddStep) := env.find? ``Nat.add._f | return false
   let some (.defnInfo natAddMatch) := env.find? ``Nat.add.match_1 | return false
   let natType := mkConst ``Nat
-  let .forallE _ firstDomain _ _ := natAdd.type.consumeMData | return false
-  unless firstDomain.consumeMData == natType &&
-      natAdd.value.consumeMData.getUsedConstants.contains ``Nat.brecOn &&
-      natAdd.value.consumeMData.getUsedConstants.contains ``Nat.add._f &&
+  let .forallE _ firstDomain secondBinder _ := natAdd.type.consumeMData | return false
+  let .forallE _ secondDomain resultType _ := secondBinder.consumeMData | return false
+  unless firstDomain.consumeMData == natType && secondDomain.consumeMData == natType &&
+      resultType.consumeMData == natType do
+    return false
+  let .lam _ valueDomain valueBody _ := natAdd.value.consumeMData | return false
+  let .lam _ secondValueDomain addBody _ := valueBody | return false
+  unless valueDomain.consumeMData == natType && secondValueDomain.consumeMData == natType do
+    return false
+  let addHead := addBody.getAppFn
+  let addArgs := addBody.getAppArgs
+  unless strictConstExact addHead ``Nat.brecOn [Level.succ .zero] && addArgs.size == 4 &&
+      addArgs[1]!.isBVar && addArgs[1]!.bvarIdx! == 0 &&
+      strictConstExact addArgs[2]! ``Nat.add._f && addArgs[3]!.isBVar && addArgs[3]!.bvarIdx! == 1 do
+    return false
+  let .lam _ motiveDomain motiveBody _ := addArgs[0]! | return false
+  let .forallE _ motiveArgDomain motiveResult _ := motiveBody.consumeMData | return false
+  unless motiveDomain.consumeMData == natType && motiveArgDomain.consumeMData == natType &&
+      motiveResult.consumeMData == natType do
+    return false
+  let .forallE _ stepNatDomain stepRest _ := natAddStep.type.consumeMData | return false
+  let .forallE _ stepRecDomain stepFinal _ := stepRest.consumeMData | return false
+  let .forallE _ stepArgDomain stepResult _ := stepFinal.consumeMData | return false
+  unless stepNatDomain.consumeMData == natType && stepArgDomain.consumeMData == natType &&
+      stepResult.consumeMData == natType && stepRecDomain.getAppFn.isConstOf ``Nat.below &&
       natAddStep.value.consumeMData.getUsedConstants.contains ``Nat.add.match_1 &&
       !natAddStep.value.hasMVar && !natAddMatch.value.hasMVar do
     return false
@@ -8614,10 +8635,10 @@ private partial def strictCertNatTerm? (context : Array StrictProofBinder)
           match operand.consumeMData with
           | .lit (.natVal _) | .const ``Nat.zero [] => pure ()
           | .app .. =>
-              unless (← Meta.reduce operand).rawNatLit?.isSome do
+              unless (← Meta.whnf operand).rawNatLit?.isSome do
                 return .error "Nat addition accepts only closed numeral operands"
           | _ => return .error "Nat addition accepts only closed numeral operands"
-        let reduced ← Meta.reduce expression
+        let reduced ← Meta.whnf expression
         if let some value := reduced.rawNatLit? then return .ok (.ofNat value)
         return .error "standard closed Nat addition did not reduce to a literal"
       if strictConstExact head ``OfNat.ofNat [Level.zero] && args.size == 3 &&

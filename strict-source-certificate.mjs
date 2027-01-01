@@ -209,6 +209,8 @@ const rawBinder=(kind,name,domain,body,binderInfo='default')=>({kind,name,binder
 const rawEq=(carrier,left,right)=>appExpr(rawConst('Eq',eqUniverseLevels),carrier,left,right)
 
 function sameRawDeclarationExpr(actual,expected){
+  actual=stripMetadata(actual)
+  expected=stripMetadata(expected)
   if(actual===expected)return true
   if(!actual||!expected||typeof actual!=='object'||typeof expected!=='object')return false
   if(Array.isArray(actual)||Array.isArray(expected))
@@ -302,8 +304,9 @@ function certifiedSourceDependency(evidence,name){
   if(name==='instAddNat'||name==='Nat.add')return exactNatAdditionDefinition(sourceEntry,name)
   if(name==='Nat.add._f'||name==='Nat.add.match_1'){
     const constants=collectRawConstants(sourceEntry.value)
-    if(sourceEntry.kind!=='definition'||sourceEntry.levelParams.length!==1||
-        sourceEntry.levelParams[0]!=='u_1'||sourceEntry.value?.kind!=='lam'||
+    const expectedLevels=name==='Nat.add._f'?[]:['u_1']
+    if(sourceEntry.kind!=='definition'||stableJson(sourceEntry.levelParams)!==stableJson(expectedLevels)||
+        sourceEntry.value?.kind!=='lam'||
         (name==='Nat.add._f'&&!constants.has('Nat.add.match_1'))||
         constants.has('Classical.choice')||constants.has('Quot.sound'))return false
     if(name==='Nat.add._f'){

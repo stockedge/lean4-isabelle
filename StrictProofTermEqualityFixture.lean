@@ -94,6 +94,18 @@ theorem strict_of_eq_true (P : Prop) (h : P ↔ True) : P := of_eq_true (propext
 theorem strict_simp_all_eq_true : (1 : Nat) = 1 := by
   simp_all
 
+theorem strict_reprove_two_plus_two : 2 + 2 = 4 := by simp
+
+theorem strict_reprove_three_plus_three : 3 + 3 = 6 := by simp
+
+theorem strict_reprove_four_plus_four : 4 + 4 = 8 := by simp
+
+namespace StrictReprove
+
+theorem namespaceTheorem : 5 + 5 = 10 := by simp
+
+end StrictReprove
+
 axiom strict_forbidden_forward (P Q : Prop) : P → Q
 
 theorem strict_reject_propext_arbitrary (P Q : Prop) (hQP : Q → P) : P = Q :=

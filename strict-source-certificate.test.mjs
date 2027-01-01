@@ -600,7 +600,7 @@ test('normalizes only closed Nat addition through the exact exported standard de
   const addInstance={name:'instAddNat',kind:'definition',levelParams:[],
     type:app({kind:'const',name:'Add',levels:[zero]},natType),value:apps({kind:'const',name:'Add.mk',levels:[zero]},natType,constExpr('Nat.add'))}
   const natAdd={name:'Nat.add',kind:'definition',levelParams:[],type:addType,value:addValue}
-  const addStep={name:'Nat.add._f',kind:'definition',levelParams:['u_1'],type:addStepType,
+  const addStep={name:'Nat.add._f',kind:'definition',levelParams:[],type:addStepType,
     value:lam('x',natType,constExpr('Nat.add.match_1'))}
   const addMatch={name:'Nat.add.match_1',kind:'definition',levelParams:['u_1'],type:natType,
     value:lam('x',natType,bvar(0))}

@@ -37,6 +37,10 @@ const selected = [
   'strict_eq_mpr_propext',
   'strict_of_eq_true',
   'strict_simp_all_eq_true',
+  'strict_reprove_two_plus_two',
+  'strict_reprove_three_plus_three',
+  'strict_reprove_four_plus_four',
+  'namespaceTheorem',
   'strict_reject_propext_arbitrary',
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
@@ -86,6 +90,7 @@ const expectedCertificateNames=[
   'strict_eq_symm','strict_eq_trans','strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
   'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans',
   'strict_simp_all_eq_true',
+  'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four','namespaceTheorem',
   'strict_generated_proof_aux',
   'strict_generated_applied_aux','strict_generated_dependent_aux',
   'strict_generated_aux_argument_dependency'
@@ -252,6 +257,31 @@ assert.ok(simpAllCertificate,'the deterministic simp_all marker must map to a va
 const simpAllBlock=certificatePlan.blocks.find(block=>block.startsWith(`lemma ${simpAllCertificate.checker}:`))
 assert.ok(simpAllBlock&&simpAllBlock.includes(`lemma ${simpAllMarker.lemma}:`),
   'eq_self must replay through the exact source certificate checker for its validated wrapper proof')
+for(const [suffix,n] of [
+  ['strict_reprove_two_plus_two',4],
+  ['strict_reprove_three_plus_three',6],
+  ['strict_reprove_four_plus_four',8],
+  ['namespaceTheorem',10]
+]){
+  const marker=markerEvidence.accepted.find(item=>item.name.endsWith(`.${suffix}`))
+  assert.ok(marker,`${suffix} must have an artifact-bound strict acceptance`)
+  const certificate=certificatePlan.certificates.find(item=>item.lemma===marker.lemma)
+  assert.ok(certificate,`${suffix} must have an independently reconstructed certificate`)
+  assert.equal(certificate.formula,`SCNatEq (SCNatOfNat ${n}) (SCNatOfNat ${n})`)
+  assert.equal(certificate.proof,`SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat ${n})))`)
+  const sourceLine=theory.split(/\r?\n/).find(row=>row.startsWith(`(* SOURCE_TERM_CERTIFICATE_ACCEPT `)&&row.includes(` ${marker.lemma} `))
+  assert.ok(sourceLine,`${suffix} must bind raw source expressions to the emitted theorem`)
+  const dependencyPayload=sourceLine.match(/dependency-env-raw-json ("(?:\\.|[^"\\])*")/)
+  assert.ok(dependencyPayload,`${suffix} must carry source definition evidence`)
+  const dependencies=JSON.parse(JSON.parse(dependencyPayload[1])).map(entry=>entry.name)
+  for(const name of ['instAddNat','Nat.add','Nat.add._f','Nat.add.match_1'])
+    assert.ok(dependencies.includes(name),`${suffix} must carry exact ${name} provenance`)
+  const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
+  assert.match(sourceBlock??'',/simp only: numeral_add/,
+    `${suffix} must state its explicit Nat numeral normalization witness`)
+  assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
+    `${suffix} must use its normalization witness to derive the exact source goal`)
+}
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
   'an unused Eq.mp data transport must remain unsupported')
