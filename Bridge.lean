@@ -7622,6 +7622,20 @@ private partial def strictCertExprJson : Expr → Json
 private def strictCertExprJsonField (expression : Expr) : String :=
   strictJsonString (strictCertExprJson expression).compress
 
+private def strictKnownNonPropTypeName? (expression : Expr) : Option Name :=
+  match expression.consumeMData with
+  | .const name levels =>
+      if levels.isEmpty && [``Nat, ``Int, ``Bool, ``String].contains name then some name else none
+  | _ => none
+
+private def strictSourceTypeEvidenceComment? (env : Environment) (name : String) (line : Nat)
+    (declarationType : Expr) : Option String := do
+  let constantName ← strictKnownNonPropTypeName? declarationType
+  let constantInfo ← env.find? constantName
+  let declarationTypeJson := (strictCertExprJson declarationType.consumeMData).compress
+  let constantTypeJson := (strictCertExprJson constantInfo.type.consumeMData).compress
+  pure <| s!"(* SOURCE_DECL_TYPE {strictJsonString name} line {line} expr-schema strict-raw-expr-v1 declaration-type-raw-json {strictJsonString declarationTypeJson} constant-name {strictJsonString constantName.toString} constant-type-raw-json {strictJsonString constantTypeJson} *)"
+
 private def strictProofRejectComment (env : Environment) (name reason : String) (line : Nat)
     (axioms : Array Name) (type proof : Expr) : String :=
   let dependencies := Json.arr (axioms.map fun ax => Json.str ax.toString)
@@ -7629,7 +7643,10 @@ private def strictProofRejectComment (env : Environment) (name reason : String) 
   let headJson := (head?.map Json.str).getD Json.null
   let dependenciesJson := strictSafeJson dependencies.compress
   let headJson := strictSafeJson headJson.compress
-  s!"(* PROOF_TERM_REJECT {strictJsonString name} {strictJsonString reason} line {line} deps {dependenciesJson} head {headJson} *)"
+  let reject := s!"(* PROOF_TERM_REJECT {strictJsonString name} {strictJsonString reason} line {line} deps {dependenciesJson} head {headJson} *)"
+  match strictSourceTypeEvidenceComment? env name line type with
+  | some evidence => evidence ++ "\n" ++ reject
+  | none => reject
 
 private def strictGoalProof (goal proof : String) : String :=
   "  show \"" ++ goal ++ "\"\n" ++ strictIndent proof 4
@@ -9852,15 +9869,17 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let natValuation := "[" ++ String.intercalate ", " certificate.natNames.toList ++ "]"
           let listValuation := "[" ++ String.intercalate ", " certificate.listNames.toList ++ "]"
           let arrayValuation := "[" ++ String.intercalate ", " certificate.arrayNames.toList ++ "]"
+          let listValueUnfolding := if certificate.listNames.isEmpty then "" else " strict_cert_list_value.simps"
+          let arrayValueUnfolding := if certificate.arrayNames.isEmpty then "" else " strict_cert_array_value.simps"
           let fixed := String.intercalate "\n" <| certificate.dataNames.toList.map fun name =>
-            s!"  fix {name} :: {if certificate.natNames.contains name then "nat" else if certificate.listNames.contains name then "nat list" else if certificate.arrayNames.contains name then "\"strict_cert_array\"" else "bool"}"
+            s!"  fix {name} :: {if certificate.listNames.contains name then "\"(nat list)\"" else if certificate.arrayNames.contains name then "\"strict_cert_array\"" else if certificate.natNames.contains name then "nat" else "bool"}"
           let checker := s!"lemma {checkerName}: \"strict_cert_check [] ({proofTermText}) ({formulaText})\"\n" ++
             "  by (simp add: strict_cert_check.simps)\n"
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let proof := proofStart ++ fixed ++ "\n" ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} {natValuation} {listValuation} {arrayValuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
-            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n" ++
+            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps{listValueUnfolding}{arrayValueUnfolding} nth_Cons_Suc nth_Cons_0]\n" ++
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value

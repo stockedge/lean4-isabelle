@@ -143,6 +143,34 @@ export function proofHoleMarkerMatches({marker,evidence}){
     marker.name===evidence.declarationName
 }
 
+export function typedNonPropositionMarkerMatches({marker,evidence}){
+  return typeof marker?.name==='string'&&typeof evidence?.declarationName==='string'&&
+    marker.name===evidence.declarationName
+}
+
+export function sourceTypeMarkersBacked({evidence,theoryMarkers,sourceCandidates,sourceText}){
+  const bound=evidence?.sourceTypes||[]
+  const actual=theoryMarkers?.sourceTypes||[]
+  const boundKeys=new Set()
+  for(const marker of bound){
+    const key=JSON.stringify(marker)
+    assert.ok(!boundKeys.has(key),'duplicate bound source declaration type marker')
+    boundKeys.add(key)
+  }
+  const sourceMatched=[],sourceUnmatched=[]
+  for(const marker of actual){
+    if(sourceMarkerMatches({marker,candidates:sourceCandidates,sourceText}))sourceMatched.push(marker)
+    else sourceUnmatched.push(marker)
+  }
+  assert.deepEqual(bound,sourceMatched,'bound source declaration type markers differ from stored theory')
+  for(const marker of sourceUnmatched){
+    const issue=`unbound source declaration type ${marker.name} line ${marker.line}`
+    assert.ok(evidence?.issues?.includes(issue),
+      `stored theory has an unbound source declaration type marker without an explicit diagnostic: ${marker.name}:${marker.line}`)
+  }
+  return {bound,unbound:sourceUnmatched}
+}
+
 export function sourceTheoryBackedMarkers({evidence,sourceTheoryValid}){
   if(!sourceTheoryValid)return {accepted:[],rejected:[]}
   assert.ok(evidence?.valid,'stored source theory has invalid strict marker binding')
@@ -171,7 +199,7 @@ export function assertEmittedProofGrammar(block){
       continue
     }
     if(/^lemma l\d+: .+$/.test(line)||/^\(\* PROOF_TERM_ACCEPT .* \*\)$/.test(line)||
-      /^\(\* PROOF_TERM_REJECT .* \*\)$/.test(line)||/^ML \\<open>if null \(Thm_Deps\.all_oracles @\{thms l\d+\}\) then \(\) else error "oracle dependency: l\d+"\\<close>$/.test(line)||
+      /^ML \\<open>if null \(Thm_Deps\.all_oracles @\{thms l\d+\}\) then \(\) else error "oracle dependency: l\d+"\\<close>$/.test(line)||
       /^(?:proof \(rule (?:allI|impI|conjI|disjI1|disjI2|iffI|exI(?:\[where x = ‹.*›\])?|FalseE|arg_cong|HOL\.sym|HOL\.trans)\)|proof -)$/.test(line)||
       /^fix x\d+ :: .+$/.test(line)||/^assume H\d+: ".*"$/.test(line)||/^show ".*"$/.test(line)||
       /^by \(rule (?:H\d+|refl|TrueI|mp\[OF H\d+ H\d+\]|conjunct1\[OF H\d+\]|conjunct2\[OF H\d+\])\)$/.test(line)||

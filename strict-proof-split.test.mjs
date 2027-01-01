@@ -12,7 +12,7 @@ const bridgePreambleSource=bridgeSource.match(/private def strictCertIsabellePre
 assert.ok(bridgePreambleSource,'Bridge must contain the reviewed strict certificate preamble')
 const decodedBridgePreamble=[...bridgePreambleSource.matchAll(/"((?:\\.|[^"\\])*)"/gu)]
   .map(([,literal])=>JSON.parse(`"${literal}"`)).join('')
-const preamble=readFileSync(new URL('./strict-cert-preamble.fixture',import.meta.url),'utf8')
+const preamble=readFileSync(new URL('./strict-cert-preamble.fixture',import.meta.url),'utf8').replace(/\r\n/g,'\n')
 assert.equal(decodedBridgePreamble,preamble,
   'the decoded Bridge preamble must match the independent pinned Isabelle definitions fixture')
 const rawSort={kind:'sort',level:{kind:'zero'}}
@@ -55,12 +55,14 @@ function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,dependencyEvidenc
   const checker=`strict_cert_checked_${id}`
   const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${id} line ${line} *)`
   const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${id} checker ${checker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} dependency-env-raw-json ${JSON.stringify(dependencyEnvJson)} formula ${JSON.stringify(reconstructed.formula)} proof ${JSON.stringify(reconstructed.proof)} *)`
-  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.natNames.includes(value)?'nat':reconstructed.listNames.includes(value)?'nat list':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':'bool'}`).join('\n')
+  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.listNames.includes(value)?'"(nat list)"':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
+  const listValueUnfolding=reconstructed.listNames.length?' strict_cert_list_value.simps':''
+  const arrayValueUnfolding=reconstructed.arrayNames.length?' strict_cert_array_value.simps':''
   const proofStart=reconstructed.dataNames.length?'proof (rule allI)+\n':'proof -\n'
   const proofBody=proofStart+`${fixed}\n`+
     `  have strict_cert_valid_${id}: "strict_cert_holds (\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i) [${reconstructed.natNames.join(', ')}] [${reconstructed.listNames.join(', ')}] [${reconstructed.arrayNames.join(', ')}] (${reconstructed.formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
+    `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps${listValueUnfolding}${arrayValueUnfolding} nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using strict_cert_valid_${id} .\nqed`
   const checkerLemma=`lemma ${checker}: "strict_cert_check [] (${reconstructed.proof}) (${reconstructed.formula})"\n  by (simp add: strict_cert_check.simps)\n`
   const lemma=`lemma ${id}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n`+
@@ -167,6 +169,20 @@ test('split theories keep each certificate checker and shared preamble with its 
   assert.match(part1,/Thm_Deps\.all_oracles @\{thms l1 strict_cert_checked_l1\}/)
   assert.doesNotMatch(part2,/strict_cert_(?:formula|checked_l1)/)
   assert.equal((part0+part1+part2).match(/^lemma l\d+:/gm)?.length,3)
+})
+
+test('rejection metadata following an accepted theorem is outside its proof block',()=>{
+  const sourceType='(* SOURCE_DECL_TYPE "SurveyExample2" line 9 expr-schema strict-raw-expr-v1 declaration-type-raw-json "{\\"kind\\":\\"const\\",\\"name\\":\\"Nat\\",\\"levels\\":[]}" constant-name "Nat" constant-type-raw-json "{\\"kind\\":\\"sort\\",\\"level\\":{\\"kind\\":\\"succ\\",\\"of\\":{\\"kind\\":\\"zero\\"}}}" *)'
+  const rejection='(* PROOF_TERM_REJECT "SurveyExample2" "unsupported-strict-goal-type" line 9 deps [] head "OfNat.ofNat" *)'
+  const source=`theory Replay imports Main begin\nlemma l0: "True"\n  by (rule TrueI)\n${sourceType}\n${rejection}\nend\n`
+  const plan=splitStrictProofTheory(source)
+  assert.equal(plan.blocks.length,1)
+  assert.equal(plan.lemmaBlocks.get('l0'),'lemma l0: "True"\n  by (rule TrueI)\n')
+  assert.doesNotMatch(plan.lemmaBlocks.get('l0'),/SOURCE_DECL_TYPE|PROOF_TERM_REJECT/)
+  const incomplete=`theory Replay imports Main begin\nlemma l0: "True"\n${sourceType}\n${rejection}\n  by (rule TrueI)\nend\n`
+  assert.throws(()=>splitStrictProofTheory(incomplete),/preceding lemma is complete/)
+  const hiddenCommand=source.replace(`${rejection}\nend`,`${rejection}\naxiomatization hidden :: bool\nend`)
+  assert.throws(()=>splitStrictProofTheory(hiddenCommand),/non-marker content follows source rejection metadata/)
 })
 
 test('splitter rejects detached markers, altered checkers, and unrelated ML',()=>{

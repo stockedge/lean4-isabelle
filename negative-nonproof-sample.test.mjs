@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildPinnedNegativeNonproofAudit, proofHoleDependenciesFromNegativeInventory,
@@ -10,7 +11,8 @@ const upstreamRoot = resolve(process.env.UPSTREAM_ROOT || '../upstream')
 const inventoryPath = resolve('reports/negative-inventory-52734356523.json')
 const negativeInventory = JSON.parse(readFileSync(inventoryPath, 'utf8'))
 const source = readFileSync(resolve(upstreamRoot, 'tests/elab/4086.lean'), 'utf8')
-const sourceHash = (await import('node:crypto')).createHash('sha256').update(source).digest('hex')
+const sourceHash = createHash('sha256').update(source).digest('hex')
+const sha = value => createHash('sha256').update(value).digest('hex')
 
 test('real pinned 4086 sample classifies only exact survey-mapped sorryAx declarations', () => {
   const report = buildPinned4086NegativeSample({ upstreamRoot, negativeInventory })
@@ -49,17 +51,26 @@ test('negative evidence for one line in a file does not classify sibling candida
   for (const line of [12, 24, 34]) assert.equal(report.records.find(row => row.line === line).classification, 'unclassified')
 })
 
-test('typed non-proposition evidence changes only its exact record and never adjusts coverage', () => {
-  const inventory = { summary: { commit: PINNED_COMMIT, all: { files: 1, withCandidates: 1, declarations: 2 } },
-    rows: [{ file: 'tests/elab/4086.lean', candidates: [[12, 'theorem'], [17, 'example']] }] }
-  const report = buildPinnedNegativeNonproofAudit({ inventory, upstreamCommit: PINNED_COMMIT,
-    readSource: () => source,
-    typedNonPropositions: [{ file: 'tests/elab/4086.lean', line: 17, kind: 'example',
-      upstreamCommit: PINNED_COMMIT, candidateSourceSha256: sourceHash, isProposition: false,
-      type: 'Nat', sort: 'Type', probe: 'Lean.Meta.inferType', probeRunId: '900001',
-      probeArtifactSha256: 'd'.repeat(64), declarationName: '_example' }] })
-  assert.equal(report.records.find(row => row.line === 17).classification, 'typed-non-proposition')
-  assert.equal(report.records.find(row => row.line === 12).classification, 'unclassified')
+test('typed non-proposition evidence requires matching raw declaration and global type ASTs', () => {
+  const valueSource = 'example : Nat := 1\n'
+  const file = 'tests/elab/typed-value.lean'
+  const valueHash = sha(valueSource)
+  const inventory = { summary: { commit: PINNED_COMMIT, all: { files: 1, withCandidates: 1, declarations: 1 } },
+    rows: [{ file, sourceSha256: valueHash, candidates: [[1, 'example']] }] }
+  const readSource = path => path === file ? valueSource : null
+  const base = { file, line: 1, kind: 'example', upstreamCommit: PINNED_COMMIT,
+    candidateSourceSha256: valueHash }
+  const legacyReport = buildPinnedNegativeNonproofAudit({ inventory, upstreamCommit: PINNED_COMMIT, readSource,
+    typedNonPropositions: [{ ...base, isProposition: false, type: 'Nat', sort: 'Type',
+      probe: 'Lean.Meta.inferType', probeRunId: '900001', probeArtifactSha256: 'd'.repeat(64),
+      declarationName: 'SurveyExample1' }] })
+  assert.equal(legacyReport.records[0].classification, 'unclassified')
+  const report = buildPinnedNegativeNonproofAudit({ inventory, upstreamCommit: PINNED_COMMIT, readSource,
+    typedNonPropositions: [{ ...base, schema: 'pinned-explicit-example-result-v1',
+      declarationName: 'SurveyExample1', sourceTypeName: 'Nat', exprSchema: 'strict-raw-expr-v1',
+      declarationTypeRawJson: '{"kind":"const","name":"Nat","levels":[]}', constantName: 'Nat',
+      constantTypeRawJson: '{"kind":"sort","level":{"kind":"succ","of":{"kind":"zero"}}}' }] })
+  assert.equal(report.records[0].classification, 'typed-non-proposition')
   assert.equal(report.proofCredit, 0)
   assert.equal(report.coverageAdjustment, 0)
 })

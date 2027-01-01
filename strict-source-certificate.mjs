@@ -792,12 +792,14 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const natValuation=`[${reconstructed.natNames.join(', ')}]`
   const listValuation=`[${reconstructed.listNames.join(', ')}]`
   const arrayValuation=`[${reconstructed.arrayNames.join(', ')}]`
-  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.natNames.includes(value)?'nat':reconstructed.listNames.includes(value)?'nat list':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':'bool'}`).join('\n')
+  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.listNames.includes(value)?'"(nat list)"':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
+  const listValueUnfolding=reconstructed.listNames.length?' strict_cert_list_value.simps':''
+  const arrayValueUnfolding=reconstructed.arrayNames.length?' strict_cert_array_value.simps':''
   const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
   const proofBody=proofStart+`${fixed}\n`+
     `  have ${validName}: "strict_cert_holds ${valuation} ${natValuation} ${listValuation} ${arrayValuation} (${formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
+    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps${listValueUnfolding}${arrayValueUnfolding} nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
   const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
   const expected=`lemma ${lemma}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n${oracleGuard}`
