@@ -264,7 +264,7 @@ function certifiedSourceDependency(evidence,name){
     const expectedType=binder('forallE','a','implicit',sortZero,
       binder('forallE','b','implicit',sortZero,binder('forallE','h','default',iff,result)))
     return keys==='kind,levelParams,name,type'&&entry.kind==='axiom'&&
-      Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&stableJson(entry.type)===stableJson(expectedType)
+      Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&sameRawDeclarationExpr(entry.type,expectedType)
   }
   if(keys!=='kind,levelParams,name,type,value'||!Array.isArray(entry.levelParams)||
       !entry.value||typeof entry.value!=='object')return false
@@ -292,7 +292,7 @@ function certifiedSourceDependency(evidence,name){
     const expectedValue=binder('lam','p','implicit',sortZero,
       binder('lam','h','default',bvar(0),appExpr(constant('propext'),p,truth,iff)))
     return entry.kind==='theorem'&&entry.levelParams.length===0&&
-      stableJson(entry.type)===stableJson(expectedType)&&stableJson(entry.value)===stableJson(expectedValue)
+      sameRawDeclarationExpr(entry.type,expectedType)&&sameRawDeclarationExpr(entry.value,expectedValue)
   }
   if(name==='eq_self'){
     if(entry.kind!=='theorem'||entry.levelParams.length!==1||typeof entry.levelParams[0]!=='string')return false
@@ -303,7 +303,7 @@ function certifiedSourceDependency(evidence,name){
     const value=binder('lam','α','implicit',alphaSort,
       binder('lam','a','default',bvar(0),appExpr(constant('eq_true'),inner,
         appExpr(constant('rfl',[level]),bvar(1),bvar(0)))))
-    return stableJson(entry.type)===stableJson(type)&&stableJson(entry.value)===stableJson(value)
+    return sameRawDeclarationExpr(entry.type,type)&&sameRawDeclarationExpr(entry.value,value)
   }
   if(name==='of_eq_true'){
     const equality=appExpr(constant('Eq',[succZero]),sortZero,bvar(0),constant('True'))

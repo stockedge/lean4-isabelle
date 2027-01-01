@@ -514,6 +514,13 @@ test('reconstructs of_eq_true (eq_self n) only with exact transitive declaration
   const deps=[eqSelf,eqTrue,ofEqTrue,propext,rfl,trivial]
   const result=reconstructStrictSourceCertificate({typeRaw:natEqOne,valueRaw:value,dependencyEvidence:deps})
   assert.equal(result.proof,'SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 1)))')
+  const renamedEqTrue=structuredClone(eqTrue)
+  renamedEqTrue.value.body.body.argument.argument.name='privateTrueIntroBinder'
+  renamedEqTrue.value.body.body.argument.function.argument.name='privateReflexivityBinder'
+  const renamedResult=reconstructStrictSourceCertificate({typeRaw:natEqOne,valueRaw:value,
+    dependencyEvidence:[eqSelf,renamedEqTrue,ofEqTrue,propext,rfl,trivial]})
+  assert.equal(renamedResult.proof,result.proof,
+    'alpha-renamed exported binders must preserve the same de Bruijn-bound declaration structure')
   for(const [name,mutate] of [
     ['propext',entry=>entry.type.body.body.body.domain={kind:'const',name:'False',levels:[]}],
     ['eq_true',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
