@@ -60,7 +60,7 @@ proof (rule allI)+
   fix x0 :: bool
   have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) (${formula})"
     by (rule strict_cert_sound[OF strict_cert_checked_l1])
-  note strict_cert_valid_l1 = strict_cert_valid_l1[unfolded strict_cert_holds.simps nth_Cons_0 nth_Cons_Suc]
+  note strict_cert_valid_l1 = strict_cert_valid_l1[unfolded strict_cert_holds.simps One_nat_def nth_Cons_Suc nth_Cons_0]
   show "(x0 \<longrightarrow> x0)" using strict_cert_valid_l1 .
 qed
 ML \<open>if null (Thm_Deps.all_oracles @{thms l1 strict_cert_checked_l1}) then () else error "oracle dependency: l1"\<close>

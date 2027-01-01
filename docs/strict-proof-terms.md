@@ -124,6 +124,31 @@ The durable full6 report is
 [`proof-term-coverage-53044049173.json`](../reports/proof-term-coverage-53044049173.json),
 SHA-256 `eb0c0ebfbd87ddc930be63ba78a796a3f65068222c7d275105aaeabaebe55bab`.
 
+### Full-scope measurement 7
+
+Run [53055911797](https://github.com/stockedge/lean4-isabelle/actions/runs/53055911797),
+at translator commit `880b7191acec5753f56923a08c101d2c2dd50255`, selected all
+23,039 candidates. The strict report accepted 309 proof terms and Isabelle
+replayed 305; four accepted terms remain unchecked. It recorded 19,921
+rejections, with 2,070 independently validated non-proof classifications and
+17,851 unclassified rejections. Another 2,809 candidates had no marker, and
+177 markers failed one-to-one source matching. The conservative unresolved
+count is 20,664.
+
+Twelve accepted terms had source-term certificates; eight were Isabelle
+checked and four were not. The four unchecked certificate cases are the three
+`tst1`/`tst2`/`tst3` declarations from `tests/elab/tacticExtOverlap.lean` and
+`SurveyExample1` in `tests/elab/8815.lean`. Their generated final fact retained
+the lookup `[x0, x1] ! 1`, so Isabelle could not close the translated
+implication. They receive no replay credit. A follow-up changes the explicit
+list-lookup rewrite order and unfolds `One_nat_def`; that candidate still
+requires a clean Isabelle result before these four are counted as checked.
+This run is incomplete coverage, not a full-coverage result.
+
+The durable report is
+[`proof-term-coverage-53055911797.json`](../reports/proof-term-coverage-53055911797.json),
+SHA-256 `24480dea04da46eeceae150778efd0abf24825ebf7a568df37e70408ed82ebac`.
+
 ### Earlier full-scope measurement
 
 The official all-scope strict survey is separate from the ordinary statement
