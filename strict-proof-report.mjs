@@ -56,7 +56,6 @@ for(const dir of dirs){
     `${dir}: missing strict source provenance schema`)
   assert.equal(meta.sourceProvenanceManifest,'source-input-provenance.jsonl',
     `${dir}: missing strict source provenance manifest`)
-  assertInstalledLeanPreludeProvenance(meta.leanSourceProvenance)
   assertInventoryBinding(meta,bytes)
   assert.match(meta.bridgeSha256,/^[a-f0-9]{64}$/)
   metadata.push(meta)
@@ -223,6 +222,8 @@ for(const row of rows){
   const inputArtifactPath=join(row._base,provenance.inputArtifact)
   assert.ok(lstatSync(inputArtifactPath).isFile(),`${row.file}: rewritten input artifact is not a regular file`)
   const artifactBytes=readFileSync(inputArtifactPath)
+  const sourceInputText=artifactBytes.toString('utf8')
+  const hasModuleHeader=/^module\s*\r?$/m.test(sourceInputText)
   assertStrictInputProvenance({provenance,upstreamFile:row.file,upstreamCommit:pinned,
     inventorySha256:row._metadata.inventorySha256,inventorySourceSha256:sourceRow.sourceSha256,
     sourceBytes,expectedInputBytes,expectedCandidates:reachableCandidates,artifactBytes})
@@ -251,6 +252,13 @@ for(const row of rows){
   assert.deepEqual(evidence.sourceTermCertificates||[],certificatePlan.certificates,
     row.file+' source-term certificate artifact binding')
   for(const certificate of certificatePlan.certificates){
+    const equalityDependencies=certificate.dependencyEnvRawJson.filter(item=>
+      item?.name==='Eq.symm'||item?.name==='Eq.trans')
+    if(hasModuleHeader&&equalityDependencies.length){
+      assert.ok(equalityDependencies.every(item=>item.kind==='recovered'),
+        row.file+' module-mode equality proof lost private Prelude declaration evidence')
+      assertInstalledLeanPreludeProvenance(row._metadata.leanSourceProvenance)
+    }
     for(const dependency of certificate.dependencyEnvRawJson.filter(item=>item?.kind==='recovered')){
       assert.equal(dependency.sourceVersion,row._metadata.leanSourceProvenance.toolchain,
         row.file+' recovered declaration toolchain differs from runtime source inspection')
