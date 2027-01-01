@@ -150,7 +150,8 @@ const expectedRejected = [
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
-  'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed'
+  'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed',
+  'strict_cert_refl_nat_ofNat'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -299,10 +300,10 @@ assert.match(theory, /strict_cert_bad_false_elim_rejected/)
 assert.match(theory, /strict_cert_bad_id_rejected/)
 assert.match(theory, /strict_cert_bad_nat_refl_rejected/)
 assert.match(theory, /SCNatZero/)
-assert.match(theory, /SCNatOfNat 7/)
+assert.match(theory, /SCNatLiteral 5/)
 assert.match(theory, /SCNatSuccessor/)
 assert.match(theory, /SCNatVariable/)
-for(const name of ['strict_cert_refl_nat_zero','strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable']){
+for(const name of ['strict_cert_refl_nat_zero','strict_cert_refl_nat_succ','strict_cert_refl_nat_literal','strict_cert_refl_nat_variable']){
   const marker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes(name))
   assert.ok(marker,`${name} must emit a source-bound Nat certificate`)
   assert.match(marker,/formula "SCNatEq /)
