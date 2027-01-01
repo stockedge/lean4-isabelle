@@ -18,6 +18,11 @@ theorem strict_cert_false_elim (P : Prop) (h : False) : P := False.elim h
 
 theorem strict_eq_symm (a b : Nat) (hab : a = b) : b = a := Eq.symm hab
 
+theorem strict_cert_nat_eq_symm (a b : Nat) (hab : a = b) : b = a := Eq.symm hab
+
+theorem strict_cert_nat_eq_trans (a b c : Nat) (hab : a = b) (hbc : b = c) : a = c :=
+  Eq.trans hab hbc
+
 theorem strict_eq_refl_local (a : Nat) : a = a := rfl
 
 theorem strict_eq_refl_explicit (a : Nat) : a = a := Eq.refl a
