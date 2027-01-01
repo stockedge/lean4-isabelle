@@ -1302,6 +1302,26 @@ test('certifies exact lets with capture avoiding substitution and rejects malfor
     /let certificate binder domain/,'a proof term type must not be confused with the Prop carrier')
 })
 
+test('preserves validated top-level lets while converting quantified goals',()=>{
+  const source=letE('k',natType,natLit(2),forall('n',natType,natEq(bvar(1),bvar(1))))
+  const proof=letE('k',natType,natLit(2),lam('n',natType,eqRefl(bvar(1))))
+  const certificate=reconstructStrictSourceCertificate({typeRaw:source,valueRaw:proof})
+  assert.equal(certificate.formula,'SCNatEq (SCNatLiteral 2) (SCNatLiteral 2)')
+  assert.equal(certificate.goalText,'(\\<forall>x0::nat. ((2::nat) = (2::nat)))')
+})
+
+test('compares lambda domains only after exact typed zeta normalization',()=>{
+  const letNatEquality=()=>letE('k',natType,natLit(1),natEq(bvar(0),bvar(0)))
+  const source=forall('h',letNatEquality(),letNatEquality())
+  const proof=lam('h',letNatEquality(),letE('k',natType,natLit(1),eqRefl(bvar(0))))
+  const certificate=reconstructStrictSourceCertificate({typeRaw:source,valueRaw:proof})
+  assert.equal(certificate.formula,'SCImp (SCNatEq (SCNatLiteral 1) (SCNatLiteral 1)) (SCNatEq (SCNatLiteral 1) (SCNatLiteral 1))')
+
+  const forged=forall('h',letE('k',natType,boolTrue,natEq(bvar(0),bvar(0))),letNatEquality())
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:forged,valueRaw:proof}),
+    /Bool term node|Nat term node/,'zeta normalization must validate the definition before substitution')
+})
+
 test('reconstructs a 120-deep Nat let alias chain without expanding each prior value',()=>{
   let body=eqAt(natType,bvar(0),bvar(0))
   let proof=eqRefl(bvar(0))

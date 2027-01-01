@@ -318,6 +318,17 @@ function letBindingOf(context,domain,value){
   fail('let certificate binder domain is outside the exact supported carrier fragment')
 }
 
+function exactZetaNormalize(context,rawExpr){
+  let expr=stripMetadata(rawExpr)
+  while(expr?.kind==='letE'){
+    // Validate each local definition at its exact supported carrier before zeta
+    // substitution; this is syntactic normalization, not an unchecked defeq.
+    letBindingOf(context,expr.domain,expr.value)
+    expr=stripMetadata(instantiateExpr(expr.body,expr.value))
+  }
+  return expr
+}
+
 function sameNatTerm(left,right){
   if(stableJson(left)===stableJson(right))return true
   const leftValue=closedNatValue(left),rightValue=closedNatValue(right)
@@ -1009,39 +1020,44 @@ function formulaSourceGoal(context,rawExpr,propNames,natNames,listNames,arrayNam
 
 function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[],listNames=[],arrayNames=[],boolNames=[]){
   const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
+    const binding=letBindingOf(context,expr.domain,expr.value)
+    return goalFromExpr([...context,binding],expr.body,dataNames,propNames,natNames,listNames,arrayNames,boolNames)
+  }
   if(expr?.kind==='forallE'){
-    if(sortZero(stripMetadata(expr.domain))){
+    const domain=exactZetaNormalize(context,expr.domain)
+    if(sortZero(domain)){
       const name=`x${dataNames.length}`
       const rest=goalFromExpr([...context,{kind:'atom'}],expr.body,[...dataNames,name],[...propNames,name],natNames,listNames,arrayNames,boolNames)
       return {full:`(\\<forall>${name}::bool. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
-    if(stableJson(stripMetadata(expr.domain))===stableJson(natType)){
+    if(stableJson(domain)===stableJson(natType)){
       const name=`x${dataNames.length}`
       const rest=goalFromExpr([...context,{kind:'nat'}],expr.body,[...dataNames,name],propNames,[...natNames,name],listNames,arrayNames,boolNames)
       return {full:`(\\<forall>${name}::nat. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
-    if(isNatListType(expr.domain)){
+    if(isNatListType(domain)){
       const name=`x${dataNames.length}`
       const rest=goalFromExpr([...context,{kind:'list'}],expr.body,[...dataNames,name],propNames,natNames,[...listNames,name],arrayNames,boolNames)
       return {full:`(\\<forall>${name}::(nat list). ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
-    if(isNatArrayType(expr.domain)){
+    if(isNatArrayType(domain)){
       const name=`x${dataNames.length}`
       const rest=goalFromExpr([...context,{kind:'array'}],expr.body,[...dataNames,name],propNames,natNames,listNames,[...arrayNames,name],boolNames)
       return {full:`(\\<forall>${name}::strict_cert_array. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
-    if(stableJson(stripMetadata(expr.domain))===stableJson(boolType)){
+    if(stableJson(domain)===stableJson(boolType)){
       const name=`x${dataNames.length}`
       const rest=goalFromExpr([...context,{kind:'bool'}],expr.body,[...dataNames,name],propNames,natNames,listNames,arrayNames,[...boolNames,name])
       return {full:`(\\<forall>${name}::bool. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
-    const premise=formulaOf(context,expr.domain)
-    const left=formulaSourceGoal(context,expr.domain,propNames,natNames,listNames,arrayNames,boolNames)
+    const premise=formulaOf(context,domain)
+    const left=formulaSourceGoal(context,domain,propNames,natNames,listNames,arrayNames,boolNames)
     const rest=goalFromExpr([...context,{kind:'proof',formula:premise}],expr.body,dataNames,propNames,natNames,listNames,arrayNames,boolNames)
     return {full:`(${left} \\<longrightarrow> ${rest.full})`,body:rest.body,names:rest.names,
       propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
@@ -1149,7 +1165,7 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
       continue
     }
     if(value?.kind!=='lam')fail('source value does not preserve the declaration binder structure')
-    const domain=stripMetadata(type.domain),proofDomain=stripMetadata(value.domain)
+    const domain=exactZetaNormalize(context,type.domain),proofDomain=exactZetaNormalize(context,value.domain)
     if(stableJson(domain)!==stableJson(proofDomain))fail('source lambda domain differs from its declaration binder')
     if(sortZero(domain)){
       context.push({kind:'atom'})
