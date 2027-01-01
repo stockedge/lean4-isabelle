@@ -3,7 +3,7 @@ import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mj
 import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
-const CERTIFICATE_PREAMBLE_SHA256='2240a067298c74750b67d970588177221cff02cec4bb6d050fea0b29354ea104'
+const CERTIFICATE_PREAMBLE_SHA256='6c20d3558bdcf2568a75a3b9a68f700f1a018ce07aadb0fae302dd90b2b9e341'
 const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") dependency-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
 
 function stripTrailingRejectMarkers(block){

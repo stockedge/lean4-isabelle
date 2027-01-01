@@ -147,6 +147,74 @@ function appExpr(head,...args){
   return args.reduce((fn,argument)=>({kind:'app',function:fn,argument}),head)
 }
 
+const eqUniverse={kind:'param',name:'u'}
+const eqUniverseLevels=[eqUniverse]
+const eqRecLevels=[{kind:'zero'},eqUniverse]
+const rawBvar=index=>({kind:'bvar',index:String(index)})
+const rawConst=(name,levels=[])=>({kind:'const',name,levels})
+const rawBinder=(kind,name,domain,body,binderInfo='default')=>({kind,name,binderInfo,domain,body})
+const rawEq=(carrier,left,right)=>appExpr(rawConst('Eq',eqUniverseLevels),carrier,left,right)
+
+function sameRawDeclarationExpr(actual,expected){
+  if(actual===expected)return true
+  if(!actual||!expected||typeof actual!=='object'||typeof expected!=='object')return false
+  if(Array.isArray(actual)||Array.isArray(expected))
+    return Array.isArray(actual)&&Array.isArray(expected)&&actual.length===expected.length&&
+      actual.every((item,index)=>sameRawDeclarationExpr(item,expected[index]))
+  const ignoredKeys=new Set(['name'])
+  const keys=value=>Object.keys(value).filter(key=>!(value.kind==='lam'||value.kind==='forallE')||!ignoredKeys.has(key)).sort()
+  const actualKeys=keys(actual),expectedKeys=keys(expected)
+  return stableJson(actualKeys)===stableJson(expectedKeys)&&
+    actualKeys.every(key=>sameRawDeclarationExpr(actual[key],expected[key]))
+}
+function exactEqDeclarationShape(entry,name){
+  const sortAlpha={kind:'sort',level:eqUniverse}
+  const q=(name,domain,body,info='implicit')=>rawBinder('forallE',name,domain,body,info)
+  const l=(name,domain,body,info='implicit')=>rawBinder('lam',name,domain,body,info)
+  let expectedType,expectedValue
+  if(name==='Eq.symm'){
+    const result=rawEq(rawBvar(3),rawBvar(1),rawBvar(2))
+    const hType=rawEq(rawBvar(2),rawBvar(1),rawBvar(0))
+    const h=q('h',hType,result,'default')
+    const b=q('b',rawBvar(1),h)
+    const a=q('a',rawBvar(0),b)
+    expectedType=q('α',sortAlpha,a)
+
+    const motiveBody=rawEq(rawBvar(5),rawBvar(1),rawBvar(4))
+    const motiveH=l('h',rawEq(rawBvar(4),rawBvar(3),rawBvar(0)),motiveBody,'default')
+    const motive=l('x',rawBvar(3),motiveH,'default')
+    const rec=appExpr(rawConst('Eq.rec',eqRecLevels),rawBvar(3),rawBvar(2),motive,
+      appExpr(rawConst('rfl',eqUniverseLevels),rawBvar(3),rawBvar(2)),rawBvar(1),rawBvar(0))
+    const proof=l('h',hType,rec,'default')
+    const bLam=l('b',rawBvar(1),proof)
+    const aLam=l('a',rawBvar(0),bLam)
+    expectedValue=l('α',sortAlpha,aLam)
+  }else{
+    const result=rawEq(rawBvar(5),rawBvar(4),rawBvar(2))
+    const h2=q('h₂',rawEq(rawBvar(4),rawBvar(2),rawBvar(1)),result,'default')
+    const h1=q('h₁',rawEq(rawBvar(3),rawBvar(2),rawBvar(1)),h2,'default')
+    const c=q('c',rawBvar(2),h1)
+    const b=q('b',rawBvar(1),c)
+    const a=q('a',rawBvar(0),b)
+    expectedType=q('α',sortAlpha,a)
+
+    const motiveBody=rawEq(rawBvar(7),rawBvar(6),rawBvar(1))
+    const motiveH=l('h',rawEq(rawBvar(6),rawBvar(4),rawBvar(0)),motiveBody,'default')
+    const motive=l('x',rawBvar(5),motiveH,'default')
+    const rec=appExpr(rawConst('Eq.rec',eqRecLevels),rawBvar(5),rawBvar(3),motive,
+      rawBvar(1),rawBvar(2),rawBvar(0))
+    const proof2=l('h₂',rawEq(rawBvar(4),rawBvar(2),rawBvar(1)),rec,'default')
+    const proof1=l('h₁',rawEq(rawBvar(3),rawBvar(2),rawBvar(1)),proof2,'default')
+    const cLam=l('c',rawBvar(2),proof1)
+    const bLam=l('b',rawBvar(1),cLam)
+    const aLam=l('a',rawBvar(0),bLam)
+    expectedValue=l('α',sortAlpha,aLam)
+  }
+  const typeMatches=sameRawDeclarationExpr(entry.type,expectedType)
+  const valueMatches=sameRawDeclarationExpr(entry.value,expectedValue)
+  return typeMatches&&valueMatches
+}
+
 function certifiedSourceDependency(evidence,name){
   if(!Array.isArray(evidence))return false
   const entry=evidence.find(item=>item?.name===name)
@@ -167,13 +235,16 @@ function certifiedSourceDependency(evidence,name){
       entry.levelParams[0]==='u'&&stableJson(entry.type)===stableJson(expectedType)&&
       stableJson(entry.value)===stableJson(expectedValue)
   }
+  // The hashes pin the exact exported entries; the structural matcher below also
+  // checks their polymorphic equality-recursor schemas independently.
   const exactHashes={
     'Eq.symm':'515398b751e09782c630a4df798bd34541e8b1e7d1c1b4e2dc52cd50506847fe',
     'Eq.trans':'590a57d99da455c6c8cbec95d4c8640d46e5cbc7b561c9c3f1ebd4178eae124c'
   }
   if(Object.hasOwn(exactHashes,name))
     return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
-      entry.levelParams[0]==='u'&&createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
+      entry.levelParams[0]==='u'&&exactEqDeclarationShape(entry,name)&&
+      createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
   return false
 }
 

@@ -8830,8 +8830,10 @@ private def strictCertIsabellePreamble : String :=
   "fun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> nat list \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_holds r xs (SCAtom n) = r n\"\n| \"strict_cert_holds r xs (SCNatEq a b) = (strict_cert_nat_value xs a = strict_cert_nat_value xs b)\"\n| \"strict_cert_holds r xs (SCImp A B) = (strict_cert_holds r xs A \\<longrightarrow> strict_cert_holds r xs B)\"\n| \"strict_cert_holds r xs (SCAnd A B) = (strict_cert_holds r xs A \\<and> strict_cert_holds r xs B)\"\n" ++
   "| \"strict_cert_holds r xs SCTrue = True\"\n| \"strict_cert_holds r xs SCFalse = False\"\n" ++
-  "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\<in> set G. strict_cert_holds r xs B) \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
-  "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem)\n" ++
+  "lemma strict_cert_nat_symm_holds: \"strict_cert_holds r xs (SCNatEq left right) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq right left)\" by blast\n" ++
+  "lemma strict_cert_nat_trans_holds: \"strict_cert_holds r xs (SCNatEq left middle) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq middle right) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq left right)\" by blast\n" ++
+  "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\in> set G. strict_cert_holds r xs B) \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
+  "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds)\n" ++
   "lemma strict_cert_sound: \"strict_cert_check [] p A \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
   "  using strict_cert_typing_sound[OF strict_cert_check_sound] by simp\n"
 

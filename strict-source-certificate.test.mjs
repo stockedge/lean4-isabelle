@@ -400,10 +400,18 @@ test('reconstructs Nat Eq.symm and Eq.trans only from exact premise endpoints',(
   changedSymm.value.body.body.body.body.argument=constExpr('True.intro')
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,
     dependencyEvidence:[changedSymm,symmEvidence[1]]}),/exact exported declaration type\/body evidence/)
+  const changedSymmType=structuredClone(symmEvidence[0])
+  changedSymmType.type.body.body.body.body=constExpr('True')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,
+    dependencyEvidence:[changedSymmType,symmEvidence[1]]}),/exact exported declaration type\/body evidence/)
   const changedTrans=structuredClone(transEvidence[0])
   changedTrans.value.body.body.body.body.body.argument=constExpr('Eq.refl')
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
     dependencyEvidence:[changedTrans]}),/exact exported declaration type\/body evidence/)
+  const changedTransType=structuredClone(transEvidence[0])
+  changedTransType.type.body.body.body.body.body=constExpr('True')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
+    dependencyEvidence:[changedTransType]}),/exact exported declaration type\/body evidence/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
     dependencyEvidence:[...transEvidence,equalityDeclarationEvidence.find(item=>item.name==='rfl')]}),
     /dependency evidence must exactly match used source constants/)
