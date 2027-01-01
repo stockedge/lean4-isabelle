@@ -179,6 +179,7 @@ execFileSync('lean', [
 ], { encoding: 'utf8' })
 const equalityTheory = readFileSync(equalityTheoryPath, 'utf8')
 const equalityMarkers = parseStrictProofMarkers(equalityTheory)
+const equalitySplitPlan = splitStrictProofTheory(equalityTheory)
 assert.deepEqual(equalityMarkers.accepted.map(marker => marker.name.split('.').at(-1)).sort(), [
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
@@ -192,9 +193,9 @@ const introMarker = equalityMarkers.accepted.find(marker => marker.name.endsWith
 assert.ok(introMarker)
 assert.equal(introMarker.line, equalityLineFor('strict_iff_propext_intro'))
 const equalityBlockFor = marker => {
-  const start = equalityTheory.indexOf(`lemma ${marker.lemma}:`)
-  const next = equalityTheory.indexOf('\nlemma l', start + 1)
-  return equalityTheory.slice(start, next < 0 ? equalityTheory.length : next).replace(/\nend\s*$/, '')
+  const block=equalitySplitPlan.lemmaBlocks.get(marker.lemma)
+  assert.ok(block,`validated strict split must contain exact source lemma ${marker.lemma}`)
+  return block.replace(/\nend\s*$/,'')
 }
 const equalityBlock = equalityBlockFor(introMarker)
 assert.match(equalityBlock, /proof \(rule iffI\)/)
