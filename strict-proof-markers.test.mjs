@@ -8,7 +8,17 @@ test('shared parser preserves legacy strict proof-term marker shape',()=>{
     '(* PROOF_TERM_REJECT "old" "axiom-dependency" line 7 *)'
   ].join('\n'))
   assert.deepEqual(parsed,{accepted:[{name:'demo',lemma:'l0',line:3}],
-    rejected:[{name:'old',reason:'axiom-dependency',line:7}]})
+    rejected:[{name:'old',reason:'axiom-dependency',line:7}],sourceTypes:[]})
+})
+
+test('source declaration type markers preserve exact raw ASTs and constant signatures',()=>{
+  const sourceType='(* SOURCE_DECL_TYPE "SurveyExample1" line 4 expr-schema strict-raw-expr-v1 declaration-type-raw-json "{\\"kind\\":\\"const\\",\\"name\\":\\"Nat\\",\\"levels\\":[]}" constant-name "Nat" constant-type-raw-json "{\\"kind\\":\\"sort\\",\\"level\\":{\\"kind\\":\\"succ\\",\\"of\\":{\\"kind\\":\\"zero\\"}}}" *)'
+  const parsed=parseStrictProofMarkers(sourceType)
+  assert.deepEqual(parsed.sourceTypes,[{name:'SurveyExample1',line:4,exprSchema:'strict-raw-expr-v1',
+    declarationTypeRawJson:'{"kind":"const","name":"Nat","levels":[]}',constantName:'Nat',
+    constantTypeRawJson:'{"kind":"sort","level":{"kind":"succ","of":{"kind":"zero"}}}'}])
+  assert.throws(()=>parseStrictProofMarkers(sourceType.replace('constant-name "Nat"','constant-name "Nat*)"')),
+    /malformed strict proof-term marker/)
 })
 
 test('shared parser decodes structured diagnostic tails and escaped comment delimiters',()=>{

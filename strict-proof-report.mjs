@@ -6,7 +6,7 @@ import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
 import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,assertStrictInputProvenance,
-  assertStrictInputProvenanceManifest,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches,
+  assertStrictInputProvenanceManifest,findCheckedReplay,proofHoleMarkerMatches,typedNonPropositionMarkerMatches,sourceMarkerMatches,
   sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
 import {readPinnedFixturesBytes} from './fixture.mjs'
 import {exitPosition} from './parser-inventory.mjs'
@@ -101,7 +101,23 @@ const readSource=file=>{
 }
 const negativeInventory=readJson(resolve('reports/negative-inventory-52734356523.json'))
 const proofHoleDependencies=proofHoleDependenciesFromNegativeInventory({inventory,negativeInventory,readSource})
-const classification=buildPinnedNegativeNonproofAudit({inventory,upstreamCommit:pinned,readSource,proofHoleDependencies})
+const typedNonPropositions=[]
+for(const row of rows){
+  const inventoryRow=candidates.find(item=>item.file===row.file)
+  const sourceTypeMarkers=row.proofTermEvidence?.sourceTypes||[]
+  for(const marker of sourceTypeMarkers){
+    const candidate=inventoryRow?.candidates.find(([line])=>line===marker.line)
+    assert.ok(candidate,`source type marker has no exact candidate ${row.file}:${marker.line}`)
+    typedNonPropositions.push({file:row.file,line:marker.line,kind:candidate[1],
+      upstreamCommit:pinned,candidateSourceSha256:sha(readSource(row.file)),
+      schema:'pinned-explicit-example-result-v1',declarationName:marker.name,
+      sourceTypeName:marker.constantName,exprSchema:marker.exprSchema,
+      declarationTypeRawJson:marker.declarationTypeRawJson,constantName:marker.constantName,
+      constantTypeRawJson:marker.constantTypeRawJson})
+  }
+}
+const classification=buildPinnedNegativeNonproofAudit({inventory,upstreamCommit:pinned,readSource,
+  proofHoleDependencies,typedNonPropositions})
 const selectedFiles=scope==='all'?candidates.map(row=>row.file):metadata[0].focusedFiles
 assert.ok(Array.isArray(selectedFiles)&&selectedFiles.length>0,'missing focused scope')
 assert.equal(new Set(selectedFiles).size,selectedFiles.length,'duplicate focused scope file')
@@ -357,6 +373,7 @@ for(const candidate of classification.records){
   const acceptedMarker=acceptedMarkers[0]
   let rejectedMarker=rejectedMarkers[0]
   const proofHoleEvidence=candidate.evidence.find(item=>item.kind==='kernel-proof-hole-dependency')
+  const typedEvidence=candidate.evidence.find(item=>item.kind==='typed-non-proposition')
   if(acceptedMarker){
     accepted++
     assert.equal(candidate.classification,'unclassified',
@@ -366,6 +383,9 @@ for(const candidate of classification.records){
     rejected++
     if(candidate.classification==='kernel-proof-hole-dependency'&&
        !proofHoleMarkerMatches({marker:rejectedMarker,evidence:proofHoleEvidence}))
+      rejectedMarker=null
+    if(candidate.classification==='typed-non-proposition'&&
+       !typedNonPropositionMarkerMatches({marker:rejectedMarker,evidence:typedEvidence}))
       rejectedMarker=null
     if(rejectedMarker&&candidate.classification!=='unclassified'&&candidate.evidence.length>0){
       verifiedNonProofRejections++

@@ -143,6 +143,11 @@ export function proofHoleMarkerMatches({marker,evidence}){
     marker.name===evidence.declarationName
 }
 
+export function typedNonPropositionMarkerMatches({marker,evidence}){
+  return typeof marker?.name==='string'&&typeof evidence?.declarationName==='string'&&
+    marker.name===evidence.declarationName
+}
+
 export function sourceTheoryBackedMarkers({evidence,sourceTheoryValid}){
   if(!sourceTheoryValid)return {accepted:[],rejected:[]}
   assert.ok(evidence?.valid,'stored source theory has invalid strict marker binding')

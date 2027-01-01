@@ -1,6 +1,23 @@
 const jsonString='"(?:\\\\.|[^"\\\\])*"'
 const jsonStringArray=`\\[(?:\\s*${jsonString}(?:\\s*,\\s*${jsonString})*\\s*)?\\]`
 const rejectLinePattern=new RegExp(`^\\(\\* PROOF_TERM_REJECT (${jsonString}) (${jsonString}) line ([1-9]\\d*)(?: deps (${jsonStringArray}) head (null|${jsonString}))? \\*\\)$`,'u')
+const sourceTypeLinePattern=new RegExp(`^\\(\\* SOURCE_DECL_TYPE (${jsonString}) line ([1-9]\\d*) expr-schema (strict-raw-expr-v1) declaration-type-raw-json (${jsonString}) constant-name (${jsonString}) constant-type-raw-json (${jsonString}) \\*\\)$`,'u')
+
+export function parseStrictSourceTypeLine(line){
+  if(typeof line!=='string')return null
+  const match=line.match(sourceTypeLinePattern)
+  if(!match)return null
+  try{
+    const [name,declarationTypeRawJson,constantName,constantTypeRawJson]=[match[1],match[4],match[5],match[6]].map(JSON.parse)
+    const lineNumber=Number(match[2])
+    if([name,declarationTypeRawJson,constantName,constantTypeRawJson].some(value=>typeof value!=='string')||
+      !Number.isSafeInteger(lineNumber)||[name,declarationTypeRawJson,constantName,constantTypeRawJson]
+        .some(value=>value.includes('(*')||value.includes('*)')))return null
+    const parsed={name,line:lineNumber,exprSchema:match[3],declarationTypeRawJson,constantName,constantTypeRawJson}
+    const canonical=`(* SOURCE_DECL_TYPE ${JSON.stringify(name)} line ${lineNumber} expr-schema strict-raw-expr-v1 declaration-type-raw-json ${JSON.stringify(declarationTypeRawJson)} constant-name ${JSON.stringify(constantName)} constant-type-raw-json ${JSON.stringify(constantTypeRawJson)} *)`
+    return canonical===line?parsed:null
+  }catch{return null}
+}
 
 // Accept only the canonical, whole-line comment form emitted by Bridge. A
 // marker is unsafe to treat as a trailing comment if its JSON payload can
@@ -30,7 +47,7 @@ export function parseStrictProofRejectLine(line){
 }
 
 export function parseStrictProofMarkers(theory){
-  const accepted=[],rejected=[]
+  const accepted=[],rejected=[],sourceTypes=[]
   const accept=new RegExp(`\\(\\* PROOF_TERM_ACCEPT (${jsonString}) (l\\d+) line (\\d+) \\*\\)`,'g')
   const reject=new RegExp(`\\(\\* PROOF_TERM_REJECT (${jsonString}) (${jsonString}) line (\\d+)(?: deps (${jsonStringArray}) head (null|${jsonString}))? \\*\\)`,'g')
   for(const marker of theory.matchAll(accept))
@@ -43,9 +60,16 @@ export function parseStrictProofMarkers(theory){
     }
     rejected.push(parsed)
   }
+  const sourceType=new RegExp(sourceTypeLinePattern.source.replace(/^\^|\$$/g,''),'g')
+  for(const marker of theory.matchAll(sourceType)){
+    const line=marker[0]
+    const parsed=parseStrictSourceTypeLine(line)
+    if(parsed)sourceTypes.push(parsed)
+  }
   const acceptCount=(theory.match(/\(\* PROOF_TERM_ACCEPT /g)||[]).length
   const rejectCount=(theory.match(/\(\* PROOF_TERM_REJECT /g)||[]).length
-  if(accepted.length!==acceptCount||rejected.length!==rejectCount)
+  const sourceTypeCount=(theory.match(/\(\* SOURCE_DECL_TYPE /g)||[]).length
+  if(accepted.length!==acceptCount||rejected.length!==rejectCount||sourceTypes.length!==sourceTypeCount)
     throw Error('malformed strict proof-term marker comment')
-  return {accepted,rejected}
+  return {accepted,rejected,sourceTypes}
 }

@@ -105,6 +105,19 @@ function bindStrictProofMarkers({markers,candidates,sourceCandidates=candidates,
     seenRejects.add(marker.line)
     rejected.push({...marker})
   }
+  const sourceTypes=[],seenSourceTypes=new Set()
+  for(const marker of markers.sourceTypes||[]){
+    const key=`${marker.name}\0${marker.line}`
+    if(!candidates.some(([line])=>line===marker.line)||
+       !sourceMarkerMatches({marker,candidates:sourceCandidates,sourceText})||
+       !markers.rejected.some(rejection=>rejection.name===marker.name&&rejection.line===marker.line)||
+       seenSourceTypes.has(key)){
+      issues.push(`unbound source declaration type ${marker.name} line ${marker.line}`)
+      continue
+    }
+    seenSourceTypes.add(key)
+    sourceTypes.push({...marker})
+  }
   const markedLines=new Set([...seenLines,...seenRejects])
   const unmarked=candidates.filter(([line])=>!markedLines.has(line)).map(([line,kind])=>({line,kind}))
   const acceptedByKey=new Set(accepted.map(marker=>`${marker.name}\0${marker.line}\0${marker.lemma}`))
@@ -117,7 +130,7 @@ function bindStrictProofMarkers({markers,candidates,sourceCandidates=candidates,
     }
     sourceTermCertificates.push(certificate)
   }
-  return {accepted,rejected,unmarked,sourceTermCertificates,issues,valid:issues.length===0}
+  return {accepted,rejected,sourceTypes,unmarked,sourceTermCertificates,issues,valid:issues.length===0}
 }
 if(shardLayout!=='modulo' && shardLayout!==balancedSurveyLayout) throw Error('invalid survey layout')
 if(shardLayout===balancedSurveyLayout && (shard===null || shardCount!==balancedSurveyShardCount))
@@ -232,7 +245,7 @@ for (const [i,r] of candidates.entries()){
     r.proofTermEvidence={mode:'exact-proof-term-v1',
       sourceProvenance,
       accepted:[],rejected:[],unmarked:[],issues:[],valid:false,
-      markerAccepts:[],markerRejects:[]}
+      markerAccepts:[],markerRejects:[],sourceTypes:[]}
   }
   if(!strictProofTerms && p.error?.code==='ETIMEDOUT' && lines.length>1 && new Set(lines).size===lines.length){
     let serial=0

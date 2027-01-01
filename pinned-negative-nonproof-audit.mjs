@@ -3,10 +3,46 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PINNED_COMMIT } from './parser-inventory.mjs'
+import { rewriteSurveyExamples } from './survey-provenance.mjs'
 
 export { PINNED_COMMIT }
 
 const UNCLASSIFIED_REASON = 'no explicit independent negative or non-proposition evidence; unsupported and missing proofs are not evidence'
+const SOURCE_TYPE_RECONSTRUCTION_SCHEMA = 'pinned-explicit-example-result-v1'
+const NONPROP_TYPE_NAMES = new Set(['Nat', 'Int', 'Bool', 'String'])
+const SORT_ONE_JSON = stableJson({ kind: 'sort', level: { kind: 'succ', of: { kind: 'zero' } } })
+
+function rawConstJson(name) {
+  return stableJson({ kind: 'const', name, levels: [] })
+}
+
+function explicitExampleType(source, candidate, inventoryRow) {
+  const prefix = source.split(/\r?\n/).slice(0, candidate.line - 1).join('\n')
+  if (candidate.kind !== 'example' || inventoryRow?.guardedDiagnostics?.some(row => row.line === candidate.line) ||
+      /^\s*(?:namespace|section|open|export|(?:local\s+)?notation|(?:local\s+)?syntax|macro)\b/m.test(prefix)) return null
+  const sourceLine = source.split(/\r?\n/)[candidate.line - 1]
+  const match = sourceLine?.match(/^\s*(?:(?:#guard_msgs|set_option)\b.*?\bin\s*)*(?:(?:public|private|protected|noncomputable|partial|unsafe)\s+)*example\s*:\s*(Nat|Int|Bool|String)\s*:=/)
+  if (!match || !NONPROP_TYPE_NAMES.has(match[1])) return null
+  let rewritten
+  try { rewritten = rewriteSurveyExamples(source, inventoryRow.candidates) } catch { return null }
+  const rewrittenLine = rewritten.split(/\r?\n/)[candidate.line - 1] || ''
+  const generated = rewrittenLine.match(/\bdef\s+(SurveyExample[1-9][0-9]*)\s*:\s*(Nat|Int|Bool|String)\s*:=/)
+  if (!generated || generated[2] !== match[1]) return null
+  return { declarationName: generated[1], typeName: match[1] }
+}
+
+function reconstructedTypeBinding(candidate, inventoryRow, source, upstreamCommit) {
+  if (upstreamCommit !== PINNED_COMMIT || !shaIsValid(inventoryRow?.sourceSha256) ||
+      inventoryRow.sourceSha256.toLowerCase() !== sha256(source)) return null
+  const reconstructed = explicitExampleType(source, candidate, inventoryRow)
+  if (!reconstructed) return null
+  const raw = rawConstJson(reconstructed.typeName)
+  return { schema: SOURCE_TYPE_RECONSTRUCTION_SCHEMA, file: candidate.file, line: candidate.line,
+    candidateKind: candidate.kind, declarationName: reconstructed.declarationName,
+    sourceTypeName: reconstructed.typeName, sourceTypeExpressionRawJson: raw,
+    sourceTypeExpressionSha256: sha256(raw), sourceTypeSignatureRawJson: SORT_ONE_JSON,
+    sourceTypeSignatureSha256: sha256(SORT_ONE_JSON), upstreamCommit, candidateSourceSha256: sha256(source) }
+}
 
 function identifierPart(char) {
   return char !== undefined && /[\p{L}\p{N}_?!']/u.test(char)
@@ -198,20 +234,27 @@ function fixtureEvidenceStatus(evidence, candidate, candidateSource, upstreamCom
   return null
 }
 
-function typedEvidenceStatus(evidence, candidate, candidateSource, upstreamCommit) {
+function typedEvidenceStatus(evidence, candidate, candidateSource, upstreamCommit, inventoryRow) {
   if (!evidence || evidence.file !== candidate.file || evidence.line !== candidate.line || evidence.kind !== candidate.kind)
     return 'candidate key does not match exactly'
   if (evidence.upstreamCommit !== upstreamCommit || upstreamCommit !== PINNED_COMMIT)
     return 'typed evidence is not tied to the pinned upstream commit'
   if (!shaIsValid(evidence.candidateSourceSha256) || evidence.candidateSourceSha256.toLowerCase() !== sha256(candidateSource))
     return 'candidate source hash does not match pinned source'
-  const sort = typeof evidence.sort === 'string' ? evidence.sort.trim() : ''
-  if (evidence.isProposition !== false || typeof evidence.type !== 'string' || !evidence.type.trim() ||
-      !sort || ['prop', 'sort 0', 'sort.zero'].includes(sort.toLowerCase()))
-    return 'typed probe does not establish an actual non-proposition type and sort'
-  if (evidence.probe !== 'Lean.Meta.inferType' || typeof evidence.probeRunId !== 'string' ||
-      !/^\d+$/.test(evidence.probeRunId) || !shaIsValid(evidence.probeArtifactSha256))
-    return 'typed evidence lacks a pinned Lean type probe run and artifact'
+  const expected = reconstructedTypeBinding(candidate, inventoryRow, candidateSource, upstreamCommit)
+  if (!expected) return 'candidate does not match the exact supported source type syntax'
+  if (evidence.schema !== expected.schema || evidence.declarationName !== expected.declarationName ||
+      evidence.sourceTypeName !== expected.sourceTypeName || evidence.exprSchema !== 'strict-raw-expr-v1')
+    return 'typed evidence does not bind the exact source declaration name and annotation'
+  let declarationType, constantType
+  try {
+    declarationType = JSON.parse(evidence.declarationTypeRawJson)
+    constantType = JSON.parse(evidence.constantTypeRawJson)
+  } catch { return 'Bridge raw declaration type evidence is malformed' }
+  if (stableJson(declarationType) !== expected.sourceTypeExpressionRawJson ||
+      stableJson(constantType) !== expected.sourceTypeSignatureRawJson ||
+      evidence.constantName !== expected.sourceTypeName)
+    return 'Bridge raw declaration type or pinned global constant signature differs from source reconstruction'
   return null
 }
 
@@ -256,12 +299,14 @@ export function buildPinnedNegativeNonproofAudit({
     throw Error('negative fixture, typed non-proposition, and proof-hole evidence must be arrays')
 
   const rowFiles = new Set()
+  const rowByFile = new Map()
   const candidates = []
   const keys = new Set()
   for (const row of inventory.rows) {
     if (!row || !safeRepoPath(row.file) || rowFiles.has(row.file) || !Array.isArray(row.candidates))
       throw Error(`invalid or duplicate official inventory row: ${row?.file}`)
     rowFiles.add(row.file)
+    rowByFile.set(row.file, row)
     for (const item of row.candidates) {
       if (!Array.isArray(item) || item.length < 2 || !Number.isSafeInteger(item[0]) || item[0] < 1 ||
           typeof item[1] !== 'string' || !item[1])
@@ -350,13 +395,15 @@ export function buildPinnedNegativeNonproofAudit({
 
     const typed = typedByKey.get(key) || []
     if (source !== null && typed.length === 1) {
-      const invalid = typedEvidenceStatus(typed[0], candidate, source, upstreamCommit)
+      const invalid = typedEvidenceStatus(typed[0], candidate, source, upstreamCommit, rowByFile.get(candidate.file))
       if (invalid) invalidReasons.push(`typed evidence rejected: ${invalid}`)
-      else evidence.push({ kind: 'typed-non-proposition', candidateSourceSha256: typed[0].candidateSourceSha256.toLowerCase(),
-        type: typed[0].type, sort: typed[0].sort,
-        probe: typed[0].probe, probeRunId: typed[0].probeRunId,
-        probeArtifactSha256: typed[0].probeArtifactSha256.toLowerCase(),
-        declarationName: typed[0].declarationName ?? null })
+      else evidence.push({ kind: 'typed-non-proposition',
+        ...reconstructedTypeBinding(candidate, rowByFile.get(candidate.file), source, upstreamCommit),
+        type: typed[0].sourceTypeName, sort: 'Type',
+        exprSchema: typed[0].exprSchema,
+        declarationTypeRawJson: typed[0].declarationTypeRawJson,
+        constantName: typed[0].constantName,
+        constantTypeRawJson: typed[0].constantTypeRawJson })
     } else if (source !== null && typed.length > 1) invalidReasons.push('multiple typed records match this candidate')
 
     const selected = evidence.find(item => item.kind === 'official-negative-fixture') ||
@@ -372,7 +419,7 @@ export function buildPinnedNegativeNonproofAudit({
             ? `pinned official fixture ${selected.fixturePath}:${selected.fixtureLine} passed its expected-failure CTest oracle for this exact candidate key`
             : selected.kind === 'kernel-proof-hole-dependency'
               ? `pinned survey rejection for ${selected.declarationName} records a sorryAx dependency mapped to this exact source line`
-              : `Lean typed probe reports ${selected.type} : ${selected.sort}, which is not a proposition`
+              : `Bridge raw ConstantInfo.type and pinned global ${selected.sourceTypeName} signature match the exact source annotation for ${selected.declarationName}`
         : invalidReasons[0] || UNCLASSIFIED_REASON,
       evidence,
       rejectedEvidence: invalidReasons
