@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {assertStrictSourceCertificate,reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
+import {assertStrictSourceCertificate,assertStrictSourceCertificateBlock,reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
 
 const equalityDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-source-dependency-fixture.json',import.meta.url),'utf8'))
 const ofEqTrueDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-of-eq-true-dependency-fixture.json',import.meta.url),'utf8'))
 const ofEqTrueShardCertificate=JSON.parse(readFileSync(new URL('./strict-of-eq-true-shard-fixture.json',import.meta.url),'utf8'))
+const natAddDependencyEvidence=JSON.parse(readFileSync(new URL('./strict-nat-add-dependency-fixture.json',import.meta.url),'utf8'))
 
 const sortProp={kind:'sort',level:{kind:'zero'}}
 const bvar=index=>({kind:'bvar',index:String(index)})
@@ -781,6 +782,67 @@ test('reconstructs of_eq_true (eq_self n) only with exact transitive declaration
   const changedRfl=overlapDeps.map(entry=>entry.name==='rfl'?{...entry,value:constExpr('True.intro')}:entry)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:overlapType,valueRaw:overlapValue,
     dependencyEvidence:changedRfl}),/rfl requires exact exported transitive declaration evidence/)
+})
+
+test('normalizes only closed Nat addition through the exact exported standard definition chain',()=>{
+  const zero={kind:'zero'},succZero={kind:'succ',of:zero}
+  const inherited=JSON.parse(ofEqTrueShardCertificate.dependencyEnvRawJson)
+  const dependencies=[...inherited,...natAddDependencyEvidence].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
+  const addNat=(left,right,instance=apps({kind:'const',name:'instHAdd',levels:[zero]},natType,constExpr('instAddNat')))=>apps({kind:'const',name:'HAdd.hAdd',levels:[zero,zero,zero]},
+    natType,natType,natType,
+    instance,left,right)
+  const target=natEq(addNat(canonicalOfNat(2),canonicalOfNat(2)),canonicalOfNat(4))
+  const value=apps(constExpr('of_eq_true'),target,
+    apps({kind:'const',name:'eq_self',levels:[succZero]},natType,canonicalOfNat(4)))
+  const result=reconstructStrictSourceCertificate({typeRaw:target,valueRaw:value,dependencyEvidence:dependencies})
+  assert.equal(result.formula,'SCNatEq (SCNatOfNat 4) (SCNatOfNat 4)')
+  assert.equal(result.proof,'SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 4)))')
+  assert.equal(result.normalization,true)
+  assert.match(result.sourceBodyGoalText,/\(2::nat\).*\+.*\(2::nat\)/)
+  assert.match(result.bodyGoalText,/\(4::nat\).*\(4::nat\)/)
+  const typeRawJson=JSON.stringify(target),valueRawJson=JSON.stringify(value),dependencyEnvRawJson=JSON.stringify(dependencies)
+  const lemma='l0',checker='strict_cert_checked_l0',name='StrictNatAdd.example',line=9
+  const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${lemma} line ${line} *)`
+  const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${lemma} checker ${checker} *)`
+  const validName='strict_cert_valid_l0',normalizationName='strict_cert_normalization_l0'
+  const proofBlock=`proof -\n\n  have ${normalizationName}: "(${result.sourceBodyGoalText}) = (${result.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps)\n`+
+    `  have ${validName}: "strict_cert_holds (\\<lambda>i. nth [] i) [] [] [] (${result.formula})"\n`+
+    `    by (rule strict_cert_sound[OF ${checker}])\n`+
+    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
+    `  show "${result.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`
+  const block=`lemma ${lemma}: "${result.goalText}"\n${proofTermMarker}\n${marker}\n${proofBlock}\n`+
+    `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
+  assertStrictSourceCertificateBlock({block,name,line,lemma,checker,marker,proofTermMarker,
+    typeRawJson,valueRawJson,dependencyEnvRawJson,formula:result.formula,proof:result.proof})
+  assert.throws(()=>assertStrictSourceCertificateBlock({block:block.replace(`unfolding ${normalizationName}`,''),
+    name,line,lemma,checker,marker,proofTermMarker,typeRawJson,valueRawJson,dependencyEnvRawJson,
+    formula:result.formula,proof:result.proof}),/differs/)
+  for(const [label,mutate] of [
+    ['operator instance',entries=>entries.find(e=>e.name==='instAddNat').value=constExpr('Nat.sub')],
+    ['operator instance type',entries=>entries.find(e=>e.name==='instAddNat').type=constExpr('Nat')],
+    ['Nat.add definition',entries=>entries.find(e=>e.name==='Nat.add').value.body.body.function=constExpr('Other.add')],
+    ['Nat.add signature',entries=>entries.find(e=>e.name==='Nat.add').type=constExpr('Nat')],
+    ['recursive source helper body',entries=>entries.find(e=>e.name==='Nat.add._f').value.body=constExpr('Classical.choice')],
+    ['recursive source helper substitution',entries=>entries.find(e=>e.name==='Nat.add._f').value.body=constExpr('Nat.add.match_1')],
+    ['recursive source helper type',entries=>entries.find(e=>e.name==='Nat.add._f').type=constExpr('Nat')],
+    ['recursive match helper body',entries=>entries.find(e=>e.name==='Nat.add.match_1').value.body=constExpr('Nat.zero')],
+    ['recursive match helper type',entries=>entries.find(e=>e.name==='Nat.add.match_1').type=constExpr('Nat')]
+  ]){
+    const changed=structuredClone(dependencies)
+    mutate(changed)
+    assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:target,valueRaw:value,dependencyEvidence:changed}),
+      /Nat addition|dependency declaration/,`${label} mutation must be rejected`)
+  }
+  const customInstance=natEq(addNat(canonicalOfNat(2),canonicalOfNat(2),
+    apps({kind:'const',name:'instHAdd',levels:[zero]},natType,constExpr('otherAddNat'))),canonicalOfNat(4))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:customInstance,valueRaw:value,dependencyEvidence:dependencies}),
+    /does not use the exact standard instAddNat instance/)
+  const openTarget=natEq(addNat(bvar(0),canonicalOfNat(0)),bvar(0))
+  const openValue=lam('x',natType,apps(constExpr('of_eq_true'),openTarget,
+    apps({kind:'const',name:'eq_self',levels:[succZero]},natType,bvar(0))))
+  const openType=forall('x',natType,openTarget)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:openType,valueRaw:openValue,
+    dependencyEvidence:dependencies}),/closed canonical numerals/)
 })
 
 test('recursively checks exact generated private proof auxiliaries and rejects cycles, axioms, and forged evidence',()=>{

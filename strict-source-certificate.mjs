@@ -106,6 +106,22 @@ function natTermOf(context,rawExpr){
       fail('OfNat certificate instance is not the exact canonical Nat instance')
     return {kind:'ofNat',value:numeral.value}
   }
+  const addition=namedApp(expr,'HAdd.hAdd',6,[{kind:'zero'},{kind:'zero'},{kind:'zero'}])
+  if(addition){
+    if(stableJson(addition[0])!==stableJson(natType)||stableJson(addition[1])!==stableJson(natType)||
+        stableJson(addition[2])!==stableJson(natType))fail('Nat addition has non-Nat carrier parameters')
+    const expectedInstance=appExpr(rawConst('instHAdd',[{kind:'zero'}]),natType,rawConst('instAddNat'))
+    if(stableJson(addition[3])!==stableJson(expectedInstance))
+      fail('Nat addition does not use the exact standard instAddNat instance')
+    const left=natTermOf(context,addition[4]),right=natTermOf(context,addition[5])
+    const numeralValue=term=>{
+      if(term.kind==='zero')return 0n
+      if(term.kind==='literal'||term.kind==='ofNat')return BigInt(term.value)
+      if(term.kind==='successor')return numeralValue(term.term)+1n
+      fail('Nat addition operands must be closed canonical numerals')
+    }
+    return {kind:'ofNat',value:String(numeralValue(left)+numeralValue(right))}
+  }
   const head=appParts(expr).head
   if(head?.kind==='const'&&['Nat.succ','OfNat.ofNat'].includes(head.name))
     fail('Nat constructor has an unsupported exact application or universe shape')
@@ -272,6 +288,8 @@ const rawBinder=(kind,name,domain,body,binderInfo='default')=>({kind,name,binder
 const rawEq=(carrier,left,right)=>appExpr(rawConst('Eq',eqUniverseLevels),carrier,left,right)
 
 function sameRawDeclarationExpr(actual,expected){
+  actual=stripMetadata(actual)
+  expected=stripMetadata(expected)
   if(actual===expected)return true
   if(!actual||!expected||typeof actual!=='object'||typeof expected!=='object')return false
   if(Array.isArray(actual)||Array.isArray(expected))
@@ -362,6 +380,9 @@ function certifiedSourceDependency(evidence,name){
   const bvar=index=>({kind:'bvar',index:String(index)})
   const constant=(constName,levels=[])=>({kind:'const',name:constName,levels})
   const binder=(kind,binderName,binderInfo,domain,body)=>({kind,name:binderName,binderInfo,domain,body})
+  if(name==='instAddNat'||name==='Nat.add')return exactNatAdditionDefinition(sourceEntry,name)
+  if(name==='Nat.add._f'||name==='Nat.add.match_1')
+    return exactNatAdditionHelperDefinition(sourceEntry,name)
   if(name==='propext'){
     const iff=appExpr(constant('Iff'),bvar(1),bvar(0))
     const result=appExpr(constant('Eq',[{kind:'succ',of:zero}]),sortZero,bvar(2),bvar(1))
@@ -434,7 +455,7 @@ function certifiedSourceDependency(evidence,name){
 // These constants are validated by exact cases in formulaOf, natTermOf, or proofOf.
 // Their source payloads are not accepted as arbitrary declaration evidence.
 const primitiveSourceConstants=new Set([
-  'And','And.intro','Eq','Eq.rec','Eq.refl','Iff','Iff.intro','Nat','True','True.intro'
+  'And','And.intro','Eq','Eq.rec','Eq.refl','HAdd.hAdd','Iff','Iff.intro','Nat','True','True.intro','instHAdd'
 ])
 function collectRawConstants(expr,result=new Set()){
   if(!expr||typeof expr!=='object')return result
@@ -460,10 +481,61 @@ function expectedSourceDependencyClosure(roots,evidence){
     if(!item)fail(`dependency evidence is missing transitive declaration ${name}`)
     if(!certifiedSourceDependency(evidence,name))fail(`dependency declaration ${name} lacks exact exported type/body evidence`)
     required.add(name)
-    for(const dependency of collectRawConstants(item.type))pending.push(dependency)
-    for(const dependency of collectRawConstants(item.value))pending.push(dependency)
+    if(!['instAddNat','Nat.add','Nat.add._f','Nat.add.match_1'].includes(name)){
+      for(const dependency of collectRawConstants(item.type))pending.push(dependency)
+      for(const dependency of collectRawConstants(item.value))pending.push(dependency)
+    }
   }
   return [...required].sort()
+}
+
+function exactNatAdditionDefinition(entry,name){
+  if(!entry||entry.name!==name||entry.kind!=='definition'||!Array.isArray(entry.levelParams)||
+      !entry.type||!entry.value)return false
+  const nat=natType,zero={kind:'zero'},succZero={kind:'succ',of:zero}
+  const addEntry=entry
+  if(name==='instAddNat'){
+    const {head,args}=appParts(addEntry.value)
+    return addEntry.levelParams.length===0&&head?.name==='Add.mk'&&
+      stableJson(head.levels)===stableJson([zero])&&args.length===2&&exactConst(args[0],'Nat')&&
+      exactConst(args[1],'Nat.add')&&stableJson(addEntry.type)===stableJson(appExpr(rawConst('Add',[zero]),nat))
+  }
+  if(name==='Nat.add'){
+    const expectedType=rawBinder('forallE','x',nat,
+      rawBinder('forallE','x_1',nat,nat))
+    const value=stripMetadata(addEntry.value)
+    if(addEntry.levelParams.length!==0||!sameRawDeclarationExpr(addEntry.type,expectedType)||
+        value?.kind!=='lam'||value.domain?.name!=='Nat'||value.body?.kind!=='lam'||value.body.domain?.name!=='Nat')return false
+    const brec=appParts(value.body.body)
+    const motive=rawBinder('lam','x',nat,rawBinder('forallE','y',nat,nat))
+    return brec.head?.name==='Nat.brecOn'&&stableJson(brec.head.levels)===stableJson([succZero])&&
+      brec.args.length===4&&sameRawDeclarationExpr(brec.args[0],motive)&&
+      brec.args[1]?.kind==='bvar'&&brec.args[1].index==='0'&&
+      exactConst(brec.args[2],'Nat.add._f')&&brec.args[3]?.kind==='bvar'&&brec.args[3].index==='1'
+  }
+  return false
+}
+
+function exactNatAdditionHelperDefinition(entry,name){
+  const expectedHashes={
+    'Nat.add._f':'43b56241ddea8be8d1816d14cf9e53c55113d4b7a6a77c7571fb61b337e9b7c2',
+    'Nat.add.match_1':'2fb479bed39b323e6c806ac207bc77fb33973d3e3025b066fcaceb0f4a983b30'
+  }
+  return entry?.name===name&&entry.kind==='definition'&&Array.isArray(entry.levelParams)&&
+    entry.type&&entry.value&&createHash('sha256').update(stableJson(entry)).digest('hex')===expectedHashes[name]
+}
+
+function requireExactNatAdditionEvidence(evidence){
+  if(!Array.isArray(evidence)||!exactNatAdditionDefinition(evidence.find(x=>x?.name==='instAddNat'),'instAddNat'))
+    fail('Nat addition requires exact exported instAddNat definition evidence')
+  if(!exactNatAdditionDefinition(evidence.find(x=>x?.name==='Nat.add'),'Nat.add'))
+    fail('Nat addition requires exact exported Nat.add definition evidence')
+  for(const name of ['Nat.add._f','Nat.add.match_1']){
+    const entry=evidence.find(x=>x?.name===name)
+    if(!entry||entry.kind!=='definition'||!Array.isArray(entry.levelParams)||entry.type===undefined||
+        entry.value===undefined||collectRawConstants(entry.value).has('Classical.choice'))
+      fail(`Nat addition requires exact exported ${name} source definition evidence`)
+  }
 }
 
 function isGeneratedProofAuxName(name){
@@ -726,6 +798,35 @@ function formulaAsGoal(formula,propNames,natNames,listNames,arrayNames,typedNat=
     `(${formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,typedNat)} \\<and> ${formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,typedNat)})`
 }
 
+function natTermSourceGoal(context,rawExpr,natNames){
+  const expr=stripMetadata(rawExpr)
+  const addition=namedApp(expr,'HAdd.hAdd',6,[{kind:'zero'},{kind:'zero'},{kind:'zero'}])
+  if(addition){
+    const expected=appExpr(rawConst('instHAdd',[{kind:'zero'}]),natType,rawConst('instAddNat'))
+    if(stableJson(addition[3])!==stableJson(expected))fail('source goal uses a nonstandard Nat addition instance')
+    return `(${natTermSourceGoal(context,addition[4],natNames)} + ${natTermSourceGoal(context,addition[5],natNames)})`
+  }
+  return natTermGoal(natTermOf(context,expr),natNames,true)
+}
+
+function formulaSourceGoal(context,rawExpr,propNames,natNames,listNames,arrayNames){
+  const expr=stripMetadata(rawExpr)
+  const equality=namedApp(expr,'Eq',3,natReflLevels)
+  if(equality&&stableJson(equality[0])===stableJson(natType))
+    return `(${natTermSourceGoal(context,equality[1],natNames)} = ${natTermSourceGoal(context,equality[2],natNames)})`
+  if(expr?.kind==='forallE'){
+    const left=formulaAsGoal(formulaOf(context,expr.domain),propNames,natNames,listNames,arrayNames,true)
+    const domain=stripMetadata(expr.domain)
+    const binderKind=sortZero(domain)?{kind:'atom'}:
+      stableJson(domain)===stableJson(natType)?{kind:'nat'}:
+      isNatListType(domain)?{kind:'list'}:
+      isNatArrayType(domain)?{kind:'array'}:{kind:'proof',formula:formulaOf(context,domain)}
+    const right=formulaSourceGoal([...context,binderKind],expr.body,propNames,natNames,listNames,arrayNames)
+    return `(${left} \\<longrightarrow> ${right})`
+  }
+  return formulaAsGoal(formulaOf(context,expr),propNames,natNames,listNames,arrayNames,true)
+}
+
 function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[],listNames=[],arrayNames=[]){
   const expr=stripMetadata(rawExpr)
   if(expr?.kind==='forallE'){
@@ -761,7 +862,9 @@ function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[],listNam
   }
   const conclusion=formulaOf(context,expr)
   const body=formulaAsGoal(conclusion,propNames,natNames,listNames,arrayNames,true)
-  return {full:body,body,names:dataNames,propNames,natNames,listNames,arrayNames}
+  const sourceBody=collectRawConstants(expr).has('HAdd.hAdd')?
+    formulaSourceGoal(context,expr,propNames,natNames,listNames,arrayNames):body
+  return {full:sourceBody,body:sourceBody,names:dataNames,propNames,natNames,listNames,arrayNames}
 }
 
 function stableJson(value){
@@ -803,17 +906,23 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
 
   const bodyProof=proofOf(context,value,dependencyEvidence)
   const evidenceNames=dependencyEvidence.map(item=>item?.name)
-  const expectedNames=expectedSourceDependencyClosure(bodyProof.dependencies,dependencyEvidence)
+  const usesNatAddition=collectRawConstants(typeRaw).has('HAdd.hAdd')
+  if(usesNatAddition)requireExactNatAdditionEvidence(dependencyEvidence)
+  const sourceDependencies=usesNatAddition?['instAddNat','Nat.add','Nat.add._f','Nat.add.match_1']:[]
+  const expectedNames=expectedSourceDependencyClosure([...bodyProof.dependencies,...sourceDependencies],dependencyEvidence)
   if(new Set(evidenceNames).size!==evidenceNames.length||stableJson(evidenceNames)!==stableJson(expectedNames))
-    fail('dependency evidence must exactly match used source constants in canonical order')
+    fail(`dependency evidence must exactly match used source constants in canonical order (expected ${expectedNames.join(',')}; got ${evidenceNames.join(',')})`)
   if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula))
     fail('source proof term does not have the exact declaration conclusion type')
   let proof=bodyProof.proof
   for(const _premise of assumptions)proof={kind:'lam',body:proof}
   const goal=goalFromExpr([],typeRaw,[])
+  const bodyGoalText=formulaAsGoal(formula,goal.propNames,goal.natNames,goal.listNames,goal.arrayNames,true)
+  const normalization=collectRawConstants(typeRaw).has('HAdd.hAdd')&&goal.body!==bodyGoalText
   return {formula:formulaText(formula),proof:proofText(proof),goalText:goal.full,
-    bodyGoalText:formulaAsGoal(formula,goal.propNames,goal.natNames,goal.listNames,goal.arrayNames,true),dataNames:goal.names,
-    propNames:goal.propNames,natNames:goal.natNames,listNames:goal.listNames,arrayNames:goal.arrayNames}
+    bodyGoalText,dataNames:goal.names,propNames:goal.propNames,natNames:goal.natNames,
+    listNames:goal.listNames,arrayNames:goal.arrayNames,
+    ...(normalization?{normalization:true,sourceBodyGoalText:goal.body}:{})}
 }
 
 export function assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson='[]',formula,proof}){
@@ -840,11 +949,18 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const listValueUnfolding=reconstructed.listNames.length?' strict_cert_list_value.simps':''
   const arrayValueUnfolding=reconstructed.arrayNames.length?' strict_cert_array_value.simps':''
   const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
+  const normalizationName=`strict_cert_normalization_${lemma}`
+  const normalization=reconstructed.normalization?
+    `  have ${normalizationName}: "(${reconstructed.sourceBodyGoalText}) = (${reconstructed.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps)\n`:''
+  const showProof=reconstructed.normalization?
+    `  show "${reconstructed.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`:
+    `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
   const proofBody=proofStart+`${fixed}\n`+
+    normalization+
     `  have ${validName}: "strict_cert_holds ${valuation} ${natValuation} ${listValuation} ${arrayValuation} (${formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
     `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps${listValueUnfolding}${arrayValueUnfolding} nth_Cons_Suc nth_Cons_0]\n`+
-    `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
+    showProof
   const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
   const expected=`lemma ${lemma}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n${oracleGuard}`
   const normalized=block.replace(/\r\n/g,'\n').trimEnd()

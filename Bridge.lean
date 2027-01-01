@@ -8561,8 +8561,12 @@ private def strictCertDependencyClosure (env : Environment) (sourceEnv? : Option
   return seen
 
 private def strictCertDependenciesJsonField (env : Environment) (sourceEnv? : Option Environment)
-    (proof : StrictCertProof) : String := Id.run do
-  let allNames := strictCertDependencyClosure env sourceEnv? (strictCertDependencies proof)
+    (proof : StrictCertProof) (extraNames : Array Name := #[]) : String := Id.run do
+  let proofNames := strictCertDependencyClosure env sourceEnv? (strictCertDependencies proof)
+  -- The Nat.add implementation chain is validated as one exact source unit by
+  -- strictNatAddInstanceCertified and the independent raw-expression checker.
+  -- Do not turn implementation-internal recursor constants into new axioms.
+  let allNames := proofNames ++ extraNames
   let hasSymmDefinition := allNames.contains ``Eq.symm &&
     match (sourceEnv?.getD env).find? ``Eq.symm with
     | some (.thmInfo declaration) => declaration.value.getUsedConstants.contains ``rfl
@@ -8628,6 +8632,54 @@ private def strictConstExact (expression : Expr) (name : Name)
   | .const actual actualLevels => actual == name && actualLevels == levels
   | _ => false
 
+private def strictNatAddInstanceCertified (env : Environment) (instanceExpr : Expr) : Bool := Id.run do
+  let .app (.app (.const instanceHead instanceLevels) carrier) dictionary := instanceExpr.consumeMData
+    | return false
+  unless instanceHead == ``instHAdd && instanceLevels == [Level.zero] &&
+      carrier.consumeMData == mkConst ``Nat && strictConstExact dictionary ``instAddNat do
+    return false
+  let some (.defnInfo addInstance) := env.find? ``instAddNat | return false
+  let expectedType := mkApp (mkConst ``Add [Level.zero]) (mkConst ``Nat)
+  unless addInstance.type.consumeMData == expectedType do return false
+  let addArgs := addInstance.value.consumeMData.getAppArgs
+  let addHead := addInstance.value.consumeMData.getAppFn
+  unless strictConstExact addHead ``Add.mk [Level.zero] && addArgs.size == 2 &&
+      addArgs[0]!.consumeMData == mkConst ``Nat && strictConstExact addArgs[1]! ``Nat.add do
+    return false
+  let some (.defnInfo natAdd) := env.find? ``Nat.add | return false
+  let some (.defnInfo natAddStep) := env.find? ``Nat.add._f | return false
+  let some (.defnInfo natAddMatch) := env.find? ``Nat.add.match_1 | return false
+  let natType := mkConst ``Nat
+  let .forallE _ firstDomain secondBinder _ := natAdd.type.consumeMData | return false
+  let .forallE _ secondDomain resultType _ := secondBinder.consumeMData | return false
+  unless firstDomain.consumeMData == natType && secondDomain.consumeMData == natType &&
+      resultType.consumeMData == natType do
+    return false
+  let .lam _ valueDomain valueBody _ := natAdd.value.consumeMData | return false
+  let .lam _ secondValueDomain addBody _ := valueBody | return false
+  unless valueDomain.consumeMData == natType && secondValueDomain.consumeMData == natType do
+    return false
+  let addHead := addBody.getAppFn
+  let addArgs := addBody.getAppArgs
+  unless strictConstExact addHead ``Nat.brecOn [Level.succ .zero] && addArgs.size == 4 &&
+      addArgs[1]!.isBVar && addArgs[1]!.bvarIdx! == 0 &&
+      strictConstExact addArgs[2]! ``Nat.add._f && addArgs[3]!.isBVar && addArgs[3]!.bvarIdx! == 1 do
+    return false
+  let .lam _ motiveDomain motiveBody _ := addArgs[0]! | return false
+  let .forallE _ motiveArgDomain motiveResult _ := motiveBody.consumeMData | return false
+  unless motiveDomain.consumeMData == natType && motiveArgDomain.consumeMData == natType &&
+      motiveResult.consumeMData == natType do
+    return false
+  let .forallE _ stepNatDomain stepRest _ := natAddStep.type.consumeMData | return false
+  let .forallE _ stepRecDomain stepFinal _ := stepRest.consumeMData | return false
+  let .forallE _ stepArgDomain stepResult _ := stepFinal.consumeMData | return false
+  unless stepNatDomain.consumeMData == natType && stepArgDomain.consumeMData == natType &&
+      stepResult.consumeMData == natType && stepRecDomain.getAppFn.isConstOf ``Nat.below &&
+      natAddStep.value.consumeMData.getUsedConstants.contains ``Nat.add.match_1 &&
+      !natAddStep.value.hasMVar && !natAddMatch.value.hasMVar do
+    return false
+  return true
+
 private partial def strictCertNatTerm? (context : Array StrictProofBinder)
     (expression : Expr) : MetaM (Except String StrictCertNatTerm) := do
   let actualType ← Meta.inferType expression
@@ -8658,6 +8710,25 @@ private partial def strictCertNatTerm? (context : Array StrictProofBinder)
         match ← strictCertNatTerm? context args[0]! with
         | .ok term => return .ok (.succ term)
         | .error error => return .error error
+      if strictConstExact head ``HAdd.hAdd [Level.zero, Level.zero, Level.zero] && args.size == 6 then
+        unless args[0]!.consumeMData == mkConst ``Nat && args[1]!.consumeMData == mkConst ``Nat &&
+            args[2]!.consumeMData == mkConst ``Nat do
+          return .error "Nat addition has non-Nat carrier parameters"
+        unless strictNatAddInstanceCertified (← getEnv) args[3]! do
+          return .error "Nat addition does not use the exact standard instAddNat definition"
+        for operand in #[args[4]!, args[5]!] do
+          let operandType ← Meta.inferType operand
+          unless operandType.consumeMData == mkConst ``Nat do
+            return .error "Nat addition operand is not exactly Nat"
+          match operand.consumeMData with
+          | .lit (.natVal _) | .const ``Nat.zero [] => pure ()
+          | .app .. =>
+              unless (← Meta.whnf operand).rawNatLit?.isSome do
+                return .error "Nat addition accepts only closed numeral operands"
+          | _ => return .error "Nat addition accepts only closed numeral operands"
+        let reduced ← Meta.whnf expression
+        if let some value := reduced.rawNatLit? then return .ok (.ofNat value)
+        return .error "standard closed Nat addition did not reduce to a literal"
       if strictConstExact head ``OfNat.ofNat [Level.zero] && args.size == 3 &&
           args[1]!.rawNatLit?.isSome then
         let numeral := args[1]!
@@ -8906,7 +8977,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
           return .error "of_eq_true declaration does not have its exact proposition-equality signature"
         unless strictEqSelfBodyCertified env do
           return .error "eq_self/eq_true/rfl transitive declaration bodies are not exact"
-        unless args[0]!.consumeMData == goal.consumeMData do
+        unless ← Meta.isDefEq args[0]! goal do
           return .error "of_eq_true proposition differs from its exact goal"
         let .const selfHead selfLevels := args[1]!.getAppFn
           | return .error "of_eq_true premise is not the exact eq_self application"
@@ -9951,6 +10022,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               certificate.listNames certificate.arrayNames certificate.formula with
             | .ok text => pure text
             | .error _ => continue
+          let hasNatAddNormalization := info.type.getUsedConstants.contains ``HAdd.hAdd
+          if goalText != bodyGoalText && hasNatAddNormalization &&
+              (!certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then
+            let why := "closed Nat addition normalization does not support binders"
+            out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+            IO.println s!"PROOF_TERM_REJECT {n} {why}"
+            continue
           let goalText := match certificate.formula with
             | .stringEq _ _ => bodyGoalText
             | _ => goalText
@@ -9966,14 +10044,25 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let checker := s!"lemma {checkerName}: \"strict_cert_check [] ({proofTermText}) ({formulaText})\"\n" ++
             "  by (simp add: strict_cert_check.simps)\n"
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
-          let proof := proofStart ++ fixed ++ "\n" ++
+          let normalizationName := s!"strict_cert_normalization_{lemmaName}"
+          let useNatAddNormalization := hasNatAddNormalization && goalText != bodyGoalText
+          let normalization := if !useNatAddNormalization then "" else
+            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by (simp only: numeral_plus_numeral add_num_simps)\n"
+          let normalizedShow := if useNatAddNormalization then
+              s!"  show \"{goalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
+            else
+              s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
+          let proof := proofStart ++ fixed ++ "\n" ++ normalization ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} {natValuation} {listValuation} {arrayValuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
             s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps{listValueUnfolding}{arrayValueUnfolding} nth_Cons_Suc nth_Cons_0]\n" ++
-            s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
+            normalizedShow
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
-          let dependencyEnv := strictCertDependenciesJsonField env strictSourceEnv? certificate.proof
+          let normalizationDependencies := if hasNatAddNormalization then
+              #[``instAddNat, ``Nat.add, ``Nat.add._f, ``Nat.add.match_1]
+            else #[]
+          let dependencyEnv := strictCertDependenciesJsonField env strictSourceEnv? certificate.proof normalizationDependencies
           let formulaJson := strictJsonString formulaText
           let proofJson := strictJsonString proofTermText
           let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} dependency-env-raw-json {dependencyEnv} formula {formulaJson} proof {proofJson} *)"
