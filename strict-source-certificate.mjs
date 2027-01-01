@@ -146,6 +146,19 @@ function arrayTermOf(context,rawExpr){
   return {kind:'variable',index:arrayIndex}
 }
 
+// The certificate language has a dedicated String datatype. The exact raw
+// Lean Expr literal is decoded here to Unicode scalar values; it is never
+// accepted through the List Nat branch.
+function stringLiteralTerm(rawExpr){
+  const expr=stripMetadata(rawExpr)
+  if(expr?.kind!=='lit'||expr.literalKind!=='string'||typeof expr.value!=='string')
+    fail('String certificate term is not an exact raw Lean string literal')
+  const scalars=[...expr.value].map(character=>character.codePointAt(0))
+  if(scalars.some(value=>value>0x10ffff||(value>=0xd800&&value<=0xdfff)))
+    fail('String certificate literal contains a non-scalar Unicode value')
+  return {kind:'literal',scalars}
+}
+
 function natTermText(term){
   if(term.kind==='variable')return `SCNatVariable (${isabelleNat(term.index)})`
   if(term.kind==='zero')return 'SCNatZero'
@@ -179,6 +192,15 @@ function arrayTermGoal(term,arrayNames){
   return arrayNames[term.index]
 }
 
+function stringTermText(term){
+  if(term.kind!=='literal'||!Array.isArray(term.scalars)||term.scalars.some(value=>
+    !Number.isSafeInteger(value)||value<0||value>0x10ffff||(value>=0xd800&&value<=0xdfff)))
+    fail('String certificate literal has invalid Unicode scalar data')
+  return `SCStringLiteral [${term.scalars.join(', ')}]`
+}
+
+function stringTermGoal(term){return stringTermText(term)}
+
 function formulaOf(context,rawExpr){
   const expr=stripMetadata(rawExpr)
   const index=bvarIndex(expr)
@@ -198,7 +220,9 @@ function formulaOf(context,rawExpr){
       return {kind:'listEq',left:listTermOf(context,equality[1]),right:listTermOf(context,equality[2])}
     if(isNatArrayType(equality[0]))
       return {kind:'arrayEq',left:arrayTermOf(context,equality[1]),right:arrayTermOf(context,equality[2])}
-    fail('certificate equality carrier is not exactly Nat, List Nat, or Array Nat')
+    if(exactConst(equality[0],'String'))
+      return {kind:'stringEq',left:stringLiteralTerm(equality[1]),right:stringLiteralTerm(equality[2])}
+    fail('certificate equality carrier is not exactly Nat, List Nat, Array Nat, or String')
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq')
     fail('equality formula has an unsupported exact universe or application shape')
@@ -223,6 +247,7 @@ function formulaText(formula){
   if(formula.kind==='natEq')return `SCNatEq (${natTermText(formula.left)}) (${natTermText(formula.right)})`
   if(formula.kind==='listEq')return `SCListEq (SCListVariable (${isabelleNat(formula.left.index)})) (SCListVariable (${isabelleNat(formula.right.index)}))`
   if(formula.kind==='arrayEq')return `SCArrayEq (SCArrayVariable (${isabelleNat(formula.left.index)})) (SCArrayVariable (${isabelleNat(formula.right.index)}))`
+  if(formula.kind==='stringEq')return `SCStringEq (${stringTermText(formula.left)}) (${stringTermText(formula.right)})`
   if(formula.kind==='propEqTrue')return `SCPropEqTrue (${formulaText(formula.proposition)})`
   return formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
@@ -453,6 +478,7 @@ function proofText(proof){
   if(proof.kind==='natRefl')return `SCNatRefl (${natTermText(proof.term)})`
   if(proof.kind==='listRefl')return `SCListRefl (SCListVariable (${isabelleNat(proof.term.index)}))`
   if(proof.kind==='arrayRefl')return `SCArrayRefl (SCArrayVariable (${isabelleNat(proof.term.index)}))`
+  if(proof.kind==='stringRefl'||proof.kind==='stringRfl')return `SCStringRefl (${stringTermText(proof.term)})`
   if(proof.kind==='natSymm')return `SCNatSymm (${natTermText(proof.left)}) (${natTermText(proof.right)}) (${proofText(proof.proof)})`
   if(proof.kind==='natTrans')return `SCNatTrans (${natTermText(proof.left)}) (${natTermText(proof.middle)}) (${natTermText(proof.right)}) (${proofText(proof.leftProof)}) (${proofText(proof.rightProof)})`
   if(proof.kind==='eqSelf')return `SCEqSelf (${proofText(proof.proof)})`
@@ -487,17 +513,26 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
         fail(`${name} requires exact exported transitive declaration evidence`)
       }
     const target=formulaOf(context,ofEqTrue[0])
-    if(target.kind!=='natEq'||stableJson(target.left)!==stableJson(target.right))
-      fail('of_eq_true source target must be exact Nat reflexivity')
     const eqSelf=namedApp(ofEqTrue[1],'eq_self',2,[{kind:'succ',of:{kind:'zero'}}])
-    if(!eqSelf||stableJson(eqSelf[0])!==stableJson(natType))
-      fail('of_eq_true premise must be exact Nat eq_self at the pinned universe')
-    const term=natTermOf(context,eqSelf[1])
-    if(stableJson(target.left)!==stableJson(term)||stableJson(target.right)!==stableJson(term))
-      fail('eq_self value differs from the exact Nat target endpoints')
-    const natEquality={kind:'natEq',left:term,right:term}
-    return {proof:{kind:'ofEqTrue',proof:{kind:'eqSelf',proof:{kind:'natRefl',term}}},
-      formula:natEquality,dependencies:['rfl','trivial','propext','eq_true','eq_self','of_eq_true','Eq.symm']}
+    if(!eqSelf)fail('of_eq_true premise must be exact eq_self at the pinned universe')
+    let reflexiveProof
+    if(stableJson(eqSelf[0])===stableJson(natType)){
+      if(target.kind!=='natEq'||stableJson(target.left)!==stableJson(target.right))
+        fail('of_eq_true source target must be exact Nat reflexivity')
+      const term=natTermOf(context,eqSelf[1])
+      if(stableJson(target.left)!==stableJson(term)||stableJson(target.right)!==stableJson(term))
+        fail('eq_self value differs from the exact Nat target endpoints')
+      reflexiveProof={kind:'natRefl',term}
+    }else if(exactConst(eqSelf[0],'String')){
+      if(target.kind!=='stringEq'||stableJson(target.left)!==stableJson(target.right))
+        fail('of_eq_true source target must be exact String reflexivity')
+      const term=stringLiteralTerm(eqSelf[1])
+      if(stableJson(target.left)!==stableJson(term)||stableJson(target.right)!==stableJson(term))
+        fail('eq_self value differs from the exact String target endpoints')
+      reflexiveProof={kind:'stringRefl',term}
+    }else fail('of_eq_true premise carrier is not exactly Nat or String')
+    return {proof:{kind:'ofEqTrue',proof:{kind:'eqSelf',proof:reflexiveProof}},
+      formula:target,dependencies:['rfl','trivial','propext','eq_true','eq_self','of_eq_true','Eq.symm']}
   }
   const {head:auxHead,args:auxArgs}=appParts(expr)
   if(auxHead?.kind==='const'&&isGeneratedProofAuxName(auxHead.name)){
@@ -562,7 +597,11 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       const term=arrayTermOf(context,eqRefl[1])
       return {proof:{kind:'arrayRefl',term},formula:{kind:'arrayEq',left:term,right:term},dependencies:[]}
     }
-    fail('Eq.refl certificate carrier is not exactly Nat, List Nat, or Array Nat')
+    if(exactConst(eqRefl[0],'String')){
+      const term=stringLiteralTerm(eqRefl[1])
+      return {proof:{kind:'stringRefl',term},formula:{kind:'stringEq',left:term,right:term},dependencies:[]}
+    }
+    fail('Eq.refl certificate carrier is not exactly Nat, List Nat, Array Nat, or String')
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.refl')
     fail('Eq.refl has an unsupported exact universe or application shape')
@@ -582,7 +621,11 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       const term=arrayTermOf(context,rfl[1])
       return {proof:{kind:'arrayRefl',term},formula:{kind:'arrayEq',left:term,right:term},dependencies:['rfl']}
     }
-    fail('rfl certificate carrier is not exactly Nat, List Nat, or Array Nat')
+    if(exactConst(rfl[0],'String')){
+      const term=stringLiteralTerm(rfl[1])
+      return {proof:{kind:'stringRfl',term},formula:{kind:'stringEq',left:term,right:term},dependencies:['rfl']}
+    }
+    fail('rfl certificate carrier is not exactly Nat, List Nat, Array Nat, or String')
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='rfl')
     fail('rfl has an unsupported exact universe or application shape')
@@ -677,6 +720,7 @@ function formulaAsGoal(formula,propNames,natNames,listNames,arrayNames,typedNat=
   if(formula.kind==='natEq')return `(${natTermGoal(formula.left,natNames,typedNat)} = ${natTermGoal(formula.right,natNames,typedNat)})`
   if(formula.kind==='listEq')return `(${listTermGoal(formula.left,listNames)} = ${listTermGoal(formula.right,listNames)})`
   if(formula.kind==='arrayEq')return `(${arrayTermGoal(formula.left,arrayNames)} = ${arrayTermGoal(formula.right,arrayNames)})`
+  if(formula.kind==='stringEq')return `(${stringTermGoal(formula.left)} = ${stringTermGoal(formula.right)})`
   if(formula.kind==='propEqTrue')return `(${formulaAsGoal(formula.proposition,propNames,natNames,listNames,arrayNames,typedNat)} = True)`
   return formula.kind==='imp'?`(${formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,typedNat)} \\<longrightarrow> ${formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,typedNat)})`:
     `(${formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,typedNat)} \\<and> ${formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,typedNat)})`

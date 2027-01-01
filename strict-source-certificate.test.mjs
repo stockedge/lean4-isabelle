@@ -16,10 +16,14 @@ const forall=(name,domain,body,binderInfo='default')=>({kind:'forallE',name,bind
 const lam=(name,domain,body,binderInfo='default')=>({kind:'lam',name,binderInfo,domain,body})
 const and=(left,right)=>apps(constExpr('And'),left,right)
 const natType=constExpr('Nat')
+const stringType=constExpr('String')
 const natListType=app({kind:'const',name:'List',levels:[{kind:'zero'}]},natType)
 const natLit=value=>({kind:'lit',literalKind:'nat',value:String(value)})
 const natEq=(left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
   apps({kind:'const',name:'Eq',levels},natType,left,right)
+const stringLit=value=>({kind:'lit',literalKind:'string',value})
+const stringEq=(left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
+  apps({kind:'const',name:'Eq',levels},stringType,left,right)
 const eqRefl=value=>apps({kind:'const',name:'Eq.refl',levels:[{kind:'succ',of:{kind:'zero'}}]},natType,value)
 const eqSymm=(left,right,proof)=>apps(
   {kind:'const',name:'Eq.symm',levels:[{kind:'succ',of:{kind:'zero'}}]},natType,left,right,proof)
@@ -505,6 +509,56 @@ test('certifies the rfl alias only with its exact exported definition and signat
   const wrongCarrier=apps({kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]},constExpr('Bool'),natLit(5))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:wrongCarrier,
     dependencyEvidence:[rflEnvironment]}),/rfl certificate carrier is not exactly Nat/)
+})
+
+test('certifies exact raw String literal reflexivity with a dedicated HOL datatype',()=>{
+  const strings=[
+    '', 'hi', '"hello"', '"hello" said the world', '"', String.raw`\n`, '\\', '#',
+    "need two #'s in \"# to close", "foo #\"# bar", 'abc', 'aé𝄞z', 'hello', ' ', '\n', 'é𝄞'
+  ]
+  const eqReflString=value=>apps(
+    {kind:'const',name:'Eq.refl',levels:[{kind:'succ',of:{kind:'zero'}}]},stringType,stringLit(value))
+  const rflEvidence=equalityDeclarationEvidence.find(item=>item.name==='rfl')
+  for(const value of strings){
+    const literal=stringLit(value),type=stringEq(literal,literal),proof=eqReflString(value)
+    const result=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof})
+    const scalars=[...value].map(character=>character.codePointAt(0))
+    const term=`SCStringLiteral [${scalars.join(', ')}]`
+    assert.equal(result.formula,`SCStringEq (${term}) (${term})`)
+    assert.equal(result.proof,`SCStringRefl (${term})`)
+    assert.equal(result.goalText,`(${term} = ${term})`)
+    assert.equal(result.bodyGoalText,`(${term} = ${term})`)
+    assert.deepEqual(result.listNames,[],'String literals must not be introduced as List Nat binders')
+    assertStrictSourceCertificate({typeRawJson:JSON.stringify(type),valueRawJson:JSON.stringify(proof),
+      formula:result.formula,proof:result.proof})
+  }
+  const value='raw " # \\ newline\n 𝄞'
+  const rfl=apps({kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]},stringType,stringLit(value))
+  const type=stringEq(stringLit(value),stringLit(value))
+  const result=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:rfl,dependencyEvidence:[rflEvidence]})
+  assert.match(result.proof,/^SCStringRefl /)
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(type),valueRawJson:JSON.stringify(rfl),
+    dependencyEnvRawJson:JSON.stringify([rflEvidence]),formula:result.formula,proof:result.proof})
+
+  const changedType=structuredClone(type)
+  let changedHead=changedType
+  while(changedHead?.kind==='app'){
+    if(changedHead.argument?.kind==='lit'&&changedHead.argument.literalKind==='string'){
+      changedHead.argument.value='tampered'
+      break
+    }
+    changedHead=changedHead.function
+  }
+  assert.throws(()=>assertStrictSourceCertificate({typeRawJson:JSON.stringify(changedType),
+    valueRawJson:JSON.stringify(rfl),dependencyEnvRawJson:JSON.stringify([rflEvidence]),
+    formula:result.formula,proof:result.proof}),/source proof term does not have the exact declaration conclusion type/)
+  const nonLiteral=apps({kind:'const',name:'Eq.refl',levels:[{kind:'succ',of:{kind:'zero'}}]},
+    stringType,{kind:'bvar',index:'0'})
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:nonLiteral}),
+    /String certificate term is not an exact raw Lean string literal/)
+  const badScalar=stringEq(stringLit('\ud800'),stringLit('\ud800'))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:badScalar,valueRaw:eqReflString('\ud800')}),
+    /non-scalar Unicode value/)
 })
 
 test('reconstructs Nat Eq.symm and Eq.trans only from exact premise endpoints',()=>{
