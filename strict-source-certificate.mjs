@@ -88,11 +88,10 @@ function natTermGoal(term,natNames,typed=false){
     if(!natNames[term.index])fail('Nat certificate variable has no source Nat binder')
     return natNames[term.index]
   }
-  if(term.kind==='zero')return typed?'(0::nat)':'0'
-  if(term.kind==='ofNat')return typed?`(${term.value}::nat)`:term.value
-  if(term.kind==='literal')return typed?`(${term.value}::nat)`:term.value
-  if(term.kind==='successor')return typed?
-    `(Suc ${natTermGoal(term.term,natNames,true)})`:`Suc (${natTermGoal(term.term,natNames,false)})`
+  if(term.kind==='zero')return '(0::nat)'
+  if(term.kind==='ofNat')return `(${term.value}::nat)`
+  if(term.kind==='literal')return `(${term.value}::nat)`
+  if(term.kind==='successor')return `(Suc ${natTermGoal(term.term,natNames,true)})`
   fail(`Nat certificate node ${term.kind} is unsupported`)
 }
 
@@ -296,7 +295,7 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw}){
   for(const _premise of assumptions)proof={kind:'lam',body:proof}
   const goal=goalFromExpr([],typeRaw,[])
   return {formula:formulaText(formula),proof:proofText(proof),goalText:goal.full,
-    bodyGoalText:formulaAsGoal(formula,goal.propNames,goal.natNames),dataNames:goal.names,
+    bodyGoalText:formulaAsGoal(formula,goal.propNames,goal.natNames,true),dataNames:goal.names,
     propNames:goal.propNames,natNames:goal.natNames}
 }
 
@@ -321,7 +320,7 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const proofBody=proofStart+`${fixed}\n`+
     `  have ${validName}: "strict_cert_holds ${valuation} ${natValuation} (${formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n`+
+    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
   const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
   const expected=`lemma ${lemma}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n${oracleGuard}`

@@ -18,6 +18,7 @@ const selected = [
   'strict_cert_refl_nat_zero',
   'strict_cert_refl_nat_succ',
   'strict_cert_refl_nat_ofNat',
+  'strict_cert_refl_nat_literal',
   'strict_cert_refl_nat_variable',
   'strict_reject_cert_refl_nat_computed',
   'strict_id_wrapper',
@@ -70,8 +71,8 @@ const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
 const expectedCertificateNames = [
-  'strict_eq_refl_local', 'strict_eq_refl_explicit', 'strict_cert_refl_nat_zero',
-  'strict_cert_refl_nat_succ', 'strict_cert_refl_nat_ofNat', 'strict_cert_refl_nat_variable',
+  'strict_eq_refl_explicit', 'strict_cert_refl_nat_zero',
+  'strict_cert_refl_nat_succ', 'strict_cert_refl_nat_literal', 'strict_cert_refl_nat_variable',
   'strict_id_wrapper', 'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
   'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim',
   'strict_imp_elim', 'strict_same_type_second_slot'
@@ -87,13 +88,17 @@ for(const name of ['strict_cert_true_intro','strict_cert_false_elim']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently reconstruct from its raw Lean expressions`)
 }
-for(const name of ['strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero',
-  'strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable']){
+for(const name of ['strict_eq_refl_explicit','strict_cert_refl_nat_zero',
+  'strict_cert_refl_nat_succ','strict_cert_refl_nat_literal','strict_cert_refl_nat_variable']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently certify its exact Nat Eq.refl term`)
 }
 assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_reject_cert_refl_nat_computed')),
   'computed Nat expressions must not be simplified into certificate literals')
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_cert_refl_nat_ofNat')),
+  'a frontend-expanded numeral argument must not be normalized to canonical raw OfNat')
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_eq_refl_local')),
+  'rfl remains ordinary replay evidence until its exact checked body is certified')
 assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_trivial_wrapper')),
   'the `trivial` theorem constant must not be rewritten to True.intro without its dependency body in the certificate')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_trivial_wrapper')),
@@ -123,7 +128,7 @@ assert.throws(()=>splitStrictProofTheory(theory.replace(falseMarker,falseMarker.
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_refl_explicit', 'strict_cert_refl_nat_zero', 'strict_cert_refl_nat_succ',
-  'strict_cert_refl_nat_ofNat', 'strict_cert_refl_nat_variable',
+  'strict_cert_refl_nat_literal', 'strict_cert_refl_nat_variable',
   'strict_id_wrapper', 'strict_trivial_wrapper', 'strict_reject_nested_id_wrapper',
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
@@ -138,7 +143,8 @@ const expectedRejected = [
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
-  'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed'
+  'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed',
+  'strict_cert_refl_nat_ofNat'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -247,7 +253,7 @@ assert.match(checkerBlock ?? '', /strict_cert_check \[\] \(SCLam \(SCLam \(SCHyp
   'certificate must encode the second same-typed source premise as de Bruijn slot zero')
 assert.match(sameTypeBlock ?? '', /strict_cert_holds \(\\<lambda>i\. nth \[x0\] i\)/,
   'source proposition slots must be interpreted by their exact ordered list')
-assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps One_nat_def nth_Cons_Suc nth_Cons_0\]/,
+assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps strict_cert_nat_value\.simps nth_Cons_Suc nth_Cons_0\]/,
   'only the checker-derived fact may be normalized to the emitted goal')
 assert.match(sameTypeBlock ?? '', /show "\(x0 \\<longrightarrow> \(x0 \\<longrightarrow> x0\)\)" using strict_cert_valid_l\d+ \./,
   'emitted user goal must close by the exact normalized certificate fact')
@@ -290,7 +296,7 @@ assert.match(theory, /SCNatZero/)
 assert.match(theory, /SCNatOfNat 7/)
 assert.match(theory, /SCNatSuccessor/)
 assert.match(theory, /SCNatVariable/)
-for(const name of ['strict_cert_refl_nat_zero','strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable']){
+for(const name of ['strict_cert_refl_nat_zero','strict_cert_refl_nat_succ','strict_cert_refl_nat_literal','strict_cert_refl_nat_variable']){
   const marker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes(name))
   assert.ok(marker,`${name} must emit a source-bound Nat certificate`)
   assert.match(marker,/formula "SCNatEq /)

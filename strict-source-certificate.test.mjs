@@ -223,7 +223,7 @@ test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical O
   const zeroProof=reconstructStrictSourceCertificate({typeRaw:natEq(zero,zero),valueRaw:eqRefl(zero)})
   assert.equal(zeroProof.formula,'SCNatEq (SCNatLiteral 0) (SCNatLiteral 0)')
   assert.equal(zeroProof.proof,'SCNatRefl (SCNatLiteral 0)')
-  assert.equal(zeroProof.bodyGoalText,'(0 = 0)')
+  assert.equal(zeroProof.bodyGoalText,'((0::nat) = (0::nat))')
   assert.equal(zeroProof.goalText,'((0::nat) = (0::nat))')
   const zeroConstructor=constExpr('Nat.zero')
   const zeroConstructorProof=reconstructStrictSourceCertificate({
@@ -237,14 +237,14 @@ test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical O
   assert.equal(succProof.formula,'SCNatEq (SCNatSuccessor (SCNatLiteral 1)) (SCNatSuccessor (SCNatLiteral 1))')
   assert.equal(succProof.proof,'SCNatRefl (SCNatSuccessor (SCNatLiteral 1))')
   assert.equal(succProof.goalText,'((Suc (1::nat)) = (Suc (1::nat)))')
-  assert.equal(succProof.bodyGoalText,'(Suc (1) = Suc (1))')
+  assert.equal(succProof.bodyGoalText,'((Suc (1::nat)) = (Suc (1::nat)))')
 
   const ofNat=canonicalOfNat(7)
   const ofNatProof=reconstructStrictSourceCertificate({typeRaw:natEq(ofNat,ofNat),valueRaw:eqRefl(ofNat)})
   assert.equal(ofNatProof.formula,'SCNatEq (SCNatOfNat 7) (SCNatOfNat 7)')
   assert.equal(ofNatProof.proof,'SCNatRefl (SCNatOfNat 7)')
   assert.equal(ofNatProof.goalText,'((7::nat) = (7::nat))')
-  assert.equal(ofNatProof.bodyGoalText,'(7 = 7)')
+  assert.equal(ofNatProof.bodyGoalText,'((7::nat) = (7::nat))')
 
   const zeroOfNat=canonicalOfNat(0)
   const natEqPremise=natEq(zeroOfNat,zeroOfNat)
@@ -254,7 +254,7 @@ test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical O
   assert.deepEqual(natEqImplication,{formula:'SCImp (SCNatEq (SCNatOfNat 0) (SCNatOfNat 0)) (SCTrue)',
     proof:'SCLam (SCTrueIntro)',
     goalText:'(((0::nat) = (0::nat)) \\<longrightarrow> True)',
-    bodyGoalText:'((0 = 0) \\<longrightarrow> True)',dataNames:[],propNames:[],natNames:[]})
+    bodyGoalText:'(((0::nat) = (0::nat)) \\<longrightarrow> True)',dataNames:[],propNames:[],natNames:[]})
 
   const variableType=forall('n',natType,natEq(bvar(0),bvar(0)))
   const variableValue=lam('n',natType,eqRefl(bvar(0)))

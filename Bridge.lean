@@ -8493,12 +8493,12 @@ private partial def strictCertNatGoalText (natNames : Array String) :
       match natNames[index]? with
       | some name => .ok name
       | none => .error "certificate Nat term has no source Nat binder"
-  | .zero => .ok "0"
-  | .ofNat value => .ok (toString value)
-  | .literal value => .ok (toString value)
+  | .zero => .ok "(0::nat)"
+  | .ofNat value => .ok s!"({value}::nat)"
+  | .literal value => .ok s!"({value}::nat)"
   | .succ term => do
       let termText ← strictCertNatGoalText natNames term
-      return s!"Suc ({termText})"
+      return s!"(Suc {termText})"
 
 private partial def strictCertGoalBodyText (propNames natNames : Array String) :
     StrictCertFormula → Except String String
@@ -8964,7 +8964,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let proof := proofStart ++ fixed ++ "\n" ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} {natValuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
-            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n" ++
+            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n" ++
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
