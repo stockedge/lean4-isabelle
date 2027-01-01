@@ -32,6 +32,9 @@ const selected = [
   'strict_cert_refl_array_l',
   'strict_cert_refl_array_l_prime',
   'strict_cert_refl_array_eq_refl',
+  'strict_cert_refl_bool_true',
+  'strict_cert_refl_bool_false',
+  'strict_cert_refl_bool_variable',
   'strict_reject_refl_array_int',
   'strict_reject_cert_refl_nat_computed',
   'strict_id_wrapper',
@@ -107,6 +110,7 @@ const expectedCertificateNames=[
   'strict_cert_refl_list_subscript_two','strict_cert_refl_list_subscript_five','strict_cert_refl_list_xs',
   'strict_cert_refl_list_ps',
   'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
+  'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
   'strict_simp_all_eq_true',
   'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four','namespaceTheorem',
   'strict_generated_proof_aux',
@@ -165,6 +169,17 @@ for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime','
   assert.match(block,/strict_cert_array/,`${name} must retain its Array Nat source type`)
   assert.doesNotMatch(block,/nat list/,`${name} must not be confused with List Nat`)
 }
+for(const name of ['strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable']){
+  const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
+  assert.match(certificate?.formula??'',/^SCBoolEq /,`${name} must use the distinct Bool equality formula`)
+  assert.match(certificate?.proof??'',/^SCBoolRefl /,`${name} must use the dedicated Bool reflexivity checker`)
+}
+assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_refl_bool_true'))?.formula,
+  'SCBoolEq (SCBoolLiteral True) (SCBoolLiteral True)')
+assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_refl_bool_false'))?.formula,
+  'SCBoolEq (SCBoolLiteral False) (SCBoolLiteral False)')
+assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_refl_bool_variable'))?.formula,
+  'SCBoolEq (SCBoolVariable (0)) (SCBoolVariable (0))')
 for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
   const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
   assert.deepEqual(certificate?.dependencyEnvRawJson.map(entry=>entry.name),['rfl'],
@@ -230,6 +245,7 @@ const expectedAccepted = [
   'strict_cert_refl_list_subscript_two','strict_cert_refl_list_subscript_five','strict_cert_refl_list_xs',
   'strict_cert_refl_list_ps',
   'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
+  'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
   'strict_cert_nat_eq_symm', 'strict_cert_nat_eq_trans'
 ]
 const expectedRejected = [

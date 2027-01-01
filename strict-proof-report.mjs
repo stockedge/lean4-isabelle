@@ -16,6 +16,7 @@ import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInvent
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 import {assertInstalledLeanPreludeProvenance} from './strict-lean-source-provenance.mjs'
 import {splitStrictProofTheory} from './strict-proof-split.mjs'
+import {summarizeStrictAxiomDependencies} from './strict-axiom-dependencies.mjs'
 
 const root=resolve(process.argv[2]||'')
 const scope=process.argv[3]
@@ -169,6 +170,7 @@ let checked=0,checkedSourceTermCertificates=0
 const checkedProofKeys=new Set()
 const validatedSourceTheoryFiles=new Set()
 const diagnosticDeps=new Map(),diagnosticHeads=new Map()
+const axiomDependencyMarkers=[]
 let diagnosticMarkerCount=0,legacyMarkerCount=0,nullHeadCount=0
 let mappedRejectsWithoutStoredTheory=0,rawRejectMarkersWithoutStoredTheory=0
 const countDiagnostic=(counts,name)=>counts.set(name,(counts.get(name)||0)+1)
@@ -261,6 +263,7 @@ for(const row of rows){
   assert.equal(sha(theory),evidence.theorySha256,row.file+' source theory changed')
   const markers=parseTheoryMarkers(theory)
   for(const marker of markers.rejected){
+    if(marker.reason==='axiom-dependency'||marker.reason==='axiom-use-mismatch')axiomDependencyMarkers.push(marker)
     if(!Object.hasOwn(marker,'deps')){legacyMarkerCount++;continue}
     diagnosticMarkerCount++
     for(const dependency of marker.deps)countDiagnostic(diagnosticDeps,dependency)
@@ -430,7 +433,8 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
     rawRejectMarkerCount:rawRejectedMarkers,rejectRecordsWithoutStoredTheory:mappedRejectsWithoutStoredTheory,
     rawRejectMarkersWithoutStoredTheory,unboundRejectMarkers:rawRejectMarkersWithoutStoredTheory-mappedRejectsWithoutStoredTheory,
     nullHeadCount,dependencies:Object.fromEntries([...diagnosticDeps].sort(([left],[right])=>left<right?-1:left>right?1:0)),
-    heads:Object.fromEntries([...diagnosticHeads].sort(([left],[right])=>left<right?-1:left>right?1:0))},
+    heads:Object.fromEntries([...diagnosticHeads].sort(([left],[right])=>left<right?-1:left>right?1:0)),
+    axiomOrigins:summarizeStrictAxiomDependencies(axiomDependencyMarkers)},
   verifiedNonProofRejections,verifiedKernelProofHoleRejections,verifiedTypedNonPropositionRejections,
   verifiedOfficialNegativeFixtureRejections,unclassifiedRejections,unmarkedSourceDeclarations:unmarkedCandidates,
   exactProofTermsIsabelleChecked:checked,acceptedProofTermsNotIsabelleChecked:unverifiedAcceptances,

@@ -17,6 +17,7 @@ const forall=(name,domain,body,binderInfo='default')=>({kind:'forallE',name,bind
 const lam=(name,domain,body,binderInfo='default')=>({kind:'lam',name,binderInfo,domain,body})
 const and=(left,right)=>apps(constExpr('And'),left,right)
 const natType=constExpr('Nat')
+const boolType=constExpr('Bool')
 const stringType=constExpr('String')
 const natListType=app({kind:'const',name:'List',levels:[{kind:'zero'}]},natType)
 const natLit=value=>({kind:'lit',literalKind:'nat',value:String(value)})
@@ -26,6 +27,12 @@ const stringLit=value=>({kind:'lit',literalKind:'string',value})
 const stringEq=(left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
   apps({kind:'const',name:'Eq',levels},stringType,left,right)
 const eqRefl=value=>apps({kind:'const',name:'Eq.refl',levels:[{kind:'succ',of:{kind:'zero'}}]},natType,value)
+const eqAt=(carrier,left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
+  apps({kind:'const',name:'Eq',levels},carrier,left,right)
+const eqReflAt=(carrier,value,levels=[{kind:'succ',of:{kind:'zero'}}])=>
+  apps({kind:'const',name:'Eq.refl',levels},carrier,value)
+const boolTrue=constExpr('Bool.true')
+const boolFalse=constExpr('Bool.false')
 const eqSymm=(left,right,proof)=>apps(
   {kind:'const',name:'Eq.symm',levels:[{kind:'succ',of:{kind:'zero'}}]},natType,left,right,proof)
 const eqTrans=(left,middle,right,leftProof,rightProof)=>apps(
@@ -237,7 +244,7 @@ test('rejects Array, wrong List element/universe, and malformed List equality/re
     const type=forall('xs',carrier,listEq(carrier,bvar(0),bvar(0)))
     const value=lam('xs',carrier,listRefl(carrier,bvar(0)))
     assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,dependencyEvidence:[rfl]}),
-      /exactly Nat or List Nat|outside the atom\/implication\/Nat\/List-equality fragment/)
+      /exactly Nat or Bool or List Nat|outside the atom\/implication\/Nat\/Bool\/List-equality fragment/)
   }
   const wrongEndpointType=forall('xs',natListType,listEq(natListType,bvar(0),bvar(1)))
   const wrongEndpointValue=lam('xs',natListType,
@@ -474,6 +481,64 @@ test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical O
   assert.equal(mixed.formula,'SCNatEq (SCNatVariable (0)) (SCNatVariable (0))')
 })
 
+test('certifies Bool equality reflexivity with separate Bool-value semantics',()=>{
+  const trueType=eqAt(boolType,boolTrue,boolTrue)
+  const trueValue=eqReflAt(boolType,boolTrue)
+  const trueResult=reconstructStrictSourceCertificate({typeRaw:trueType,valueRaw:trueValue})
+  assert.equal(trueResult.formula,'SCBoolEq (SCBoolLiteral True) (SCBoolLiteral True)')
+  assert.equal(trueResult.proof,'SCBoolRefl (SCBoolLiteral True)')
+  assert.equal(trueResult.goalText,'(True = True)')
+  assert.doesNotMatch(trueResult.formula,/SCPropEqTrue|SCTrue/)
+
+  const falseType=eqAt(boolType,boolFalse,boolFalse)
+  const falseValue=eqReflAt(boolType,boolFalse)
+  const falseResult=reconstructStrictSourceCertificate({typeRaw:falseType,valueRaw:falseValue})
+  assert.equal(falseResult.formula,'SCBoolEq (SCBoolLiteral False) (SCBoolLiteral False)')
+  assert.equal(falseResult.proof,'SCBoolRefl (SCBoolLiteral False)')
+  assert.equal(falseResult.goalText,'(False = False)')
+  const boolLemma='lbool',boolChecker='strict_cert_checked_lbool',boolName='StrictBool.false_refl',boolLine=23
+  const boolProofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(boolName)} ${boolLemma} line ${boolLine} *)`
+  const boolMarker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT ${JSON.stringify(boolName)} line ${boolLine} lemma ${boolLemma} checker ${boolChecker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(JSON.stringify(falseType))} value-raw-json ${JSON.stringify(JSON.stringify(falseValue))} dependency-env-raw-json ${JSON.stringify('[]')} formula ${JSON.stringify(falseResult.formula)} proof ${JSON.stringify(falseResult.proof)} *)`
+  const boolValid=`strict_cert_valid_${boolLemma}`
+  const boolUnfolded=`  note ${boolValid} = ${boolValid}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps strict_cert_bool_value.simps nth_Cons_Suc nth_Cons_0]`
+  const boolBlock=`lemma ${boolLemma}: "${falseResult.goalText}"\n${boolProofTermMarker}\n${boolMarker}\nproof -\n\n`+
+    `  have ${boolValid}: "strict_cert_holds (\\<lambda>i. nth [] i) [] [] [] [] (${falseResult.formula})"\n`+
+    `    by (rule strict_cert_sound[OF ${boolChecker}])\n${boolUnfolded}\n`+
+    `  show "${falseResult.goalText}" using ${boolValid} .\nqed\n`+
+    `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${boolLemma} ${boolChecker}}) then () else error "oracle dependency: ${boolLemma}"\\<close>`
+  assert.doesNotThrow(()=>assertStrictSourceCertificateBlock({block:boolBlock,name:boolName,line:boolLine,
+    lemma:boolLemma,checker:boolChecker,marker:boolMarker,proofTermMarker:boolProofTermMarker,
+    typeRawJson:JSON.stringify(falseType),valueRawJson:JSON.stringify(falseValue),dependencyEnvRawJson:'[]',
+    formula:falseResult.formula,proof:falseResult.proof}))
+  assert.throws(()=>assertStrictSourceCertificateBlock({block:boolBlock.replace(' strict_cert_bool_value.simps',''),
+    name:boolName,line:boolLine,lemma:boolLemma,checker:boolChecker,marker:boolMarker,proofTermMarker:boolProofTermMarker,
+    typeRawJson:JSON.stringify(falseType),valueRawJson:JSON.stringify(falseValue),dependencyEnvRawJson:'[]',
+    formula:falseResult.formula,proof:falseResult.proof}),/source theorem block differs/)
+
+  const variableType=forall('b',boolType,eqAt(boolType,bvar(0),bvar(0)))
+  const variableValue=lam('b',boolType,eqReflAt(boolType,bvar(0)))
+  const variableResult=reconstructStrictSourceCertificate({typeRaw:variableType,valueRaw:variableValue})
+  assert.equal(variableResult.formula,'SCBoolEq (SCBoolVariable (0)) (SCBoolVariable (0))')
+  assert.equal(variableResult.proof,'SCBoolRefl (SCBoolVariable (0))')
+  assert.equal(variableResult.goalText,'(\\<forall>x0::bool. (x0 = x0))')
+  assert.deepEqual(variableResult.boolNames,['x0'])
+
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:eqAt(boolType,boolTrue,boolTrue,[{kind:'zero'}]),
+    valueRaw:trueValue}),/unsupported exact universe or application shape/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:eqAt(boolType,boolTrue,boolTrue),
+    valueRaw:eqReflAt(boolType,boolFalse)}),/exact declaration conclusion type/)
+  const unsupportedType=eqAt(boolType,app(constExpr('Bool.not'),boolTrue),app(constExpr('Bool.not'),boolTrue))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:unsupportedType,
+    valueRaw:eqReflAt(boolType,app(constExpr('Bool.not'),boolTrue))}),/exact variable\/true\/false fragment/)
+  const unsupportedUniverse=eqReflAt(boolType,boolTrue)
+  unsupportedUniverse.function.function.levels=[{kind:'zero'}]
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trueType,valueRaw:unsupportedUniverse}),
+    /Eq\.refl has an unsupported exact universe/)
+  const tampered={...trueResult,proof:'SCBoolRefl (SCBoolLiteral False)'}
+  assert.throws(()=>assertStrictSourceCertificate({typeRawJson:JSON.stringify(trueType),
+    valueRawJson:JSON.stringify(trueValue),formula:tampered.formula,proof:tampered.proof}),/does not match/)
+})
+
 test('certifies the rfl alias only with its exact exported definition and signature',()=>{
   const param={kind:'param',name:'u'}
   const implicitForall=(name,domain,body)=>({kind:'forallE',name,binderInfo:'implicit',domain,body})
@@ -509,7 +574,7 @@ test('certifies the rfl alias only with its exact exported definition and signat
     dependencyEvidence:[rflEnvironment]}),/exactly match used source constants/)
   const wrongCarrier=apps({kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]},constExpr('Bool'),natLit(5))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:wrongCarrier,
-    dependencyEvidence:[rflEnvironment]}),/rfl certificate carrier is not exactly Nat/)
+    dependencyEvidence:[rflEnvironment]}),/Bool term node/)
 })
 
 test('certifies exact raw String literal reflexivity with a dedicated HOL datatype',()=>{
@@ -806,9 +871,9 @@ test('normalizes only closed Nat addition through the exact exported standard de
   const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${lemma} checker ${checker} *)`
   const validName='strict_cert_valid_l0',normalizationName='strict_cert_normalization_l0'
   const proofBlock=`proof -\n\n  have ${normalizationName}: "(${result.sourceBodyGoalText}) = (${result.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps)\n`+
-    `  have ${validName}: "strict_cert_holds (\\<lambda>i. nth [] i) [] [] [] (${result.formula})"\n`+
+    `  have ${validName}: "strict_cert_holds (\\<lambda>i. nth [] i) [] [] [] [] (${result.formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
+    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps strict_cert_bool_value.simps nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${result.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`
   const block=`lemma ${lemma}: "${result.goalText}"\n${proofTermMarker}\n${marker}\n${proofBlock}\n`+
     `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
@@ -1031,7 +1096,7 @@ test('rejects altered Eq.refl endpoints, universes, carriers, and computed or ma
   const boolEq=apps({kind:'const',name:'Eq',levels:[{kind:'succ',of:{kind:'zero'}}]},
     constExpr('Bool'),natLit(0),natLit(0))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:boolEq,valueRaw:eqRefl(natLit(0))}),
-    /equality carrier is not exactly Nat/)
+    /Bool term node/)
 
   const computed=apps(constExpr('Nat.add'),natLit(1),natLit(0))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(computed,computed),valueRaw:eqRefl(computed)}),

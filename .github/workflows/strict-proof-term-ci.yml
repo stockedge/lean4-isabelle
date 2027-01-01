@@ -43,7 +43,7 @@ jobs:
           node strict-rejected-only.mjs
           node strict-module-replay.mjs
           node strict-official-certificate-replay.mjs
-          node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs strict-proof-split.test.mjs strict-source-certificate.test.mjs survey-hol-timeout.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
+          node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs strict-proof-split.test.mjs strict-source-certificate.test.mjs strict-axiom-dependencies.test.mjs survey-hol-timeout.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
           node string-reflexivity-regression.mjs
       - uses: actions/upload-artifact@v4
         if: always()
