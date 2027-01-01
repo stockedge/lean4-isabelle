@@ -226,3 +226,107 @@ only the 29 replayed certificates receive certificate credit.
 The durable report is
 [`proof-term-coverage-53063284320.json`](../reports/proof-term-coverage-53063284320.json),
 SHA-256 `9ea8294c6394377f9717aaedb1b40b2c5cc98b5259395970bec929f61fcf948b`.
+
+### Full-scope measurement 10
+
+Run [53066230529](https://github.com/stockedge/lean4-isabelle/actions/runs/53066230529),
+at translator commit `b59d2402022eaa3adfb8e341ea95c69f85ba6f45`, selected all
+23,039 candidates. It accepted 314 strict proof terms and Isabelle replayed
+all 314. The report records 19,917 rejections, including 2,070 independently
+validated non-proof classifications and 17,846 unclassified rejections. A
+further 2,809 candidates had no strict marker and 177 markers were unmatched,
+leaving 20,655 unresolved inventory candidates. This remains incomplete
+coverage.
+
+All 35 accepted source-term certificates were replayed by Isabelle; they are a
+subset of the 314 accepted strict proof terms. Relative to run 53063284320,
+this run added `tests/elab/try_eval_suggest.lean:36` and lost no accepted
+proofs. Its source uses `first_par | rfl | simp_all`, so the selected branch
+can depend on which branch finishes first; this one-run acceptance should not
+be treated as stable support across runs.
+
+The focused strict fixture had a stale assertion expecting five source
+certificate markers when six were emitted. The assertion is corrected to six
+in this archive branch. The durable report is
+[`proof-term-coverage-53066230529.json`](../reports/proof-term-coverage-53066230529.json),
+SHA-256 `b1f274d7a237aba12fe4345dffffd90974286ddee8c0348a2789edf55bb7bae8`.
+
+### Full-scope measurement 11
+
+Run [53068077161](https://github.com/stockedge/lean4-isabelle/actions/runs/53068077161),
+at translator commit `10608401508aec25d5ac884152c745f54dad64be`, selected all
+23,039 candidates. It accepted and Isabelle replayed all 314 strict proof
+terms. The report records 19,917 rejections, including 2,070 independently
+validated non-proof classifications and 17,846 unclassified rejections. A
+further 2,809 candidates had no strict marker and 177 markers were unmatched,
+leaving 20,655 unresolved inventory candidates. This remains incomplete
+coverage.
+
+It checked 134 accepted source-term certificates. These are a subset of the
+314 proof-term acceptances; the other 180 accepted proof terms still lack a
+certificate, so the separate strict full-coverage gate remains failing.
+
+The prior full-scope run 53066230529 and its 314/314 proof replay and 35/35
+certificate replay are documented above. A separate focused CI failure,
+53068067812, found that the True.intro mutation regression still searched for
+the old `by (rule TrueI)` output after True.intro became certificate-backed.
+The follow-up mutation changes the certified theorem's final `show "True"`
+into `by simp` and requires the independent splitter to reject the changed
+block. It does not affect full-scope counts.
+
+The durable report is
+[`proof-term-coverage-53068077161.json`](../reports/proof-term-coverage-53068077161.json),
+SHA-256 `9e63813552bb82c398863383b56fc8fe8d0c0dcc792412ab40f2c3787a0085a1`.
+
+### Full-scope measurement 12
+
+Run [53069304596](https://github.com/stockedge/lean4-isabelle/actions/runs/53069304596),
+at translator commit `fabfe3986d6a79ddefbfa1cb35b96a3fc4c211d4`, selected all
+23,039 candidates. It accepted and Isabelle replayed all 314 strict proof
+terms. The report records 19,917 rejections, including 2,070 independently
+validated non-proof classifications and 17,846 unclassified rejections. A
+further 2,809 candidates had no strict marker and 177 markers were unmatched,
+leaving 20,655 unresolved inventory candidates. The report's accepted theorem
+set and counts match full13.
+
+It checked 134 source-term certificates, a subset of the 314 accepted proof
+terms. The other 180 accepted terms lack certificates, so the separate
+strict full-coverage gate still fails.
+
+Focused CI run 53069291656 exposed a stale oracle-guard skip list: `l2` was a
+certified `True.intro`, but the runner's source-only guard loop did not know it
+was certificate-backed. Commit `60c83dbe84e1ff938465abbf54ccf14e92c4957a`
+derives that set from the independently validated split plan and checks a
+combined lemma/checker oracle guard for every certificate. The full-scope
+report above predates that focused runner fix.
+
+The durable report is
+[`proof-term-coverage-53069304596.json`](../reports/proof-term-coverage-53069304596.json),
+SHA-256 `1edc757372758471b25d804a313917f41e91cf1ce88a199c8845c3e0b05394a2`.
+
+### Full-scope measurement 15
+
+Run [53072320502](https://github.com/stockedge/lean4-isabelle/actions/runs/53072320502),
+at translator commit `d8be8b8921252c8b7aab7a9ec3595eec2c5791c0`, selected all
+23,039 candidates. It accepted and Isabelle replayed all 314 strict proof
+terms. The report records 19,916 rejections, including 2,070 independently
+validated non-proof classifications and 17,846 unclassified rejections. A
+further 2,809 candidates had no strict marker and 177 markers were unmatched,
+leaving 20,655 unresolved inventory candidates. Coverage remains incomplete.
+
+The run checked 134 source-term certificates, all of them replayed by Isabelle.
+These certificates are a subset of the 314 accepted proof terms; the other 180
+accepted terms still lack certificates, so the separate full-coverage gate
+fails. The report is unchanged from the CI artifact and has SHA-256
+`6ebc02b8f842000243d717eff863287e6f20454d7ef65c18519a514ccbbc6a00`.
+
+Focused CI run 53072299728 found that the ordinary strict replay accepts a
+nested `id` wrapper but the fixture still expected a rejection marker. The
+test now checks the distinction directly: ordinary strict proof-term replay
+accepts `id (id h)`, while the independent source-term certificate grammar
+still rejects nested `id` proof syntax. The raw nested-id certificate negative
+tests remain in place. This is a fixture expectation correction and does not
+change the archived full-scope counts.
+
+The durable report is
+[`proof-term-coverage-53072320502.json`](../reports/proof-term-coverage-53072320502.json).

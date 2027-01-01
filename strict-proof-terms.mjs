@@ -21,7 +21,7 @@ const log = execFileSync('lean', [
 writeFileSync(`${outDir}bridge.log`, log)
 
 const generated = readFileSync(theory, 'utf8')
-splitStrictProofTheory(generated)
+const splitPlan = splitStrictProofTheory(generated)
 const parsedMarkers=parseStrictProofMarkers(generated)
 const accepted=parsedMarkers.accepted.map(({name,lemma,line})=>[name,lemma,line])
 const rejected=parsedMarkers.rejected.map(({name,line})=>[name,line])
@@ -94,7 +94,15 @@ assert.equal(unusedCert.proof,'SCLam (SCHyp 0)',
   'the unused-axiom proof must certify its local assumption reference')
 assert.equal(firstCert.formula,secondCert.formula,
   'same-type assumption slots must share the exact proposition formula')
-const certificateIds=new Set([firstId,secondId,unusedId])
+const certificateIds=new Set(splitPlan.certificates.map(certificate=>certificate.lemma))
+assert.ok([...certificateIds].every(id=>accepted.some(([,acceptedId])=>acceptedId===id)),
+  'every source certificate must be paired with an accepted source theorem')
+for(const {lemma,checker} of splitPlan.certificates){
+  const block=lemmaBlock(lemma)
+  const combined=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
+  assert.equal(block.split(combined).length-1,1,
+    `${lemma} must guard its source theorem and certificate checker together`)
+}
 for(const [id,cert,block] of [[firstId,firstCert,firstBlock],[secondId,secondCert,secondBlock],
   [unusedId,unusedCert,unusedBlock]]){
   const statement=`strict_cert_check [] (${cert.proof}) (${cert.formula})`
