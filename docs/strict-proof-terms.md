@@ -162,12 +162,12 @@ coverage.
 
 Relative to run 53055911797, this run accepted four additional declarations:
 `tests/elab/1549.lean:8` and `tests/elab/skipAssignedInstances.lean:41`
-(`iff_of_true`), `tests/elab/753.lean:8` (`true_iff_true`), and
+(`iff_of_true'`), `tests/elab/753.lean:8` (`true_iff_true`), and
 `tests/elab/etaStructMajor.lean:19` (`tautext`). One declaration accepted in
 run 53055911797, `tests/elab/try_eval_suggest.lean:36`, was rejected here with
-an `of_eq_true` proof depending on `propext`. Its `first | rfl | simp_all`
-choice can vary with the first tactic that succeeds, so the earlier acceptance
-is not counted as evidence in this run.
+an `of_eq_true` proof depending on `propext`. Its `first_par | rfl | simp_all`
+choice can vary with whichever branch finishes first, so the earlier
+acceptance is not counted as evidence in this run.
 
 The report records 12 accepted source-term certificates, all 12 checked by
 Isabelle. These certificates are a subset of the 312 strict proof-term
