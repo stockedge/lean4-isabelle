@@ -80,8 +80,10 @@ assert.equal(new Set(metadata.map(meta=>meta.sourceProvenanceSchema)).size,1,
   'mixed strict input provenance schemas')
 const checkedInventory=readFileSync(resolve('build/inventory.json'))
 assert.equal(sha(inventoryBytes),sha(checkedInventory),'artifact inventory does not match freshly audited pinned source')
-assert.equal(metadata[0].bridgeSha256,sha(readFileSync(resolve('Bridge.lean'))),
-  'artifact Bridge hash does not match checked out source')
+const checkedBridgeBytes=readPinnedFixturesBytes(resolve('.'),['Bridge.lean'],metadata[0].sourceCommit).get('Bridge.lean')
+assert.ok(checkedBridgeBytes,'checked out Bridge.lean is missing from its Git commit')
+assert.equal(metadata[0].bridgeSha256,sha(checkedBridgeBytes),
+  'artifact Bridge hash does not match checked out source commit')
 if(process.env.GITHUB_SHA)assert.ok(metadata.every(meta=>meta.sourceCommit===process.env.GITHUB_SHA),'artifact came from another translator commit')
 if(process.env.GITHUB_RUN_ID)assert.ok(metadata.every(meta=>String(meta.workflowRunId)===process.env.GITHUB_RUN_ID),
   'artifact came from another workflow run')
@@ -89,7 +91,7 @@ const inventory=JSON.parse(inventoryBytes.toString('utf8'))
 const candidates=inventory.rows.filter(row=>row.candidates.length)
 const denominator=candidates.reduce((n,row)=>n+row.candidates.length,0)
 assert.equal(denominator,inventory.summary.all.declarations,'pinned inventory denominator')
-const upstreamRoot=resolve('upstream')
+const upstreamRoot=resolve(process.env.STRICT_UPSTREAM_ROOT||'upstream')
 const pinnedSourceBytesByFile=readPinnedFixturesBytes(upstreamRoot,candidates.map(row=>row.file),pinned)
 const readSource=file=>{
   const bytes=pinnedSourceBytesByFile.get(file)
@@ -168,9 +170,12 @@ function readTheory(row,name){
 for(const row of rows){
   const evidence=row.proofTermEvidence
   const manifestProvenance=inputProvenanceByBase.get(row._base)?.get(row.file)
-  if(evidence)assert.ok(manifestProvenance,`${row.file}: proof evidence is absent from the input provenance manifest`)
-  assert.deepEqual(evidence?.sourceProvenance,manifestProvenance,
-    `${row.file}: proof evidence was removed from or differs from the input provenance manifest`)
+  if(evidence){
+    assert.ok(manifestProvenance,`${row.file}: proof evidence is absent from the input provenance manifest`)
+    assert.deepEqual(evidence.sourceProvenance,manifestProvenance,
+      `${row.file}: proof evidence was removed from or differs from the input provenance manifest`)
+  }else assert.equal(manifestProvenance?.inputStatus,'not-created',
+    `${row.file}: input provenance is missing for a row without proof evidence`)
   const sourceRow=candidates.find(candidate=>candidate.file===row.file)
   assert.ok(sourceRow,`${row.file}: strict evidence is absent from pinned inventory`)
   const sourceBytes=pinnedSourceBytesByFile.get(row.file)
@@ -301,7 +306,11 @@ for(const row of rows){
 const selectedCandidates=selectedFiles.reduce((n,file)=>n+candidates.find(row=>row.file===file).candidates.length,0)
 let verifiedNonProofRejections=0,unclassifiedRejections=0,unverifiedAcceptances=0,unmarkedCandidates=0,unselectedCandidates=0
 const selectedSourceByFile=new Map()
-for(const file of selectedFiles)selectedSourceByFile.set(file,readFixture(resolve('upstream'),file))
+for(const file of selectedFiles){
+  const sourceBytes=pinnedSourceBytesByFile.get(file)
+  assert.ok(sourceBytes,`missing pinned Git source bytes for selected file ${file}`)
+  selectedSourceByFile.set(file,sourceBytes.toString('utf8'))
+}
 const matchedMarkersByFile=new Map()
 for(const row of rows){
   const markers=row.proofTermEvidence
