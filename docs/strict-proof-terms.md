@@ -504,3 +504,44 @@ SHA-256
 
 The durable report is
 [`proof-term-coverage-53083168159.json`](../reports/proof-term-coverage-53083168159.json).
+
+### Full-scope measurement 23
+
+Run [53089189314](https://github.com/stockedge/lean4-isabelle/actions/runs/53089189314)
+used translator commit `08ba33686ff6ba718312b4781846be6aba834f1f` and the
+pinned upstream commit recorded in the report. It covered all 23,039 inventory
+candidates across 2,530 files. The strict proof-term report records 314 accepted
+proof terms, all 314 replayed by Isabelle, and 203 source-term certificates,
+all 203 checked by Isabelle. The certificates are a subset of the accepted
+proof terms; the other 111 accepted terms have no source-term certificate.
+
+The report records 19,916 rejected proof terms, 2,070 independently validated
+non-proof classifications, 17,846 unclassified rejections, 2,809 source
+declarations without strict markers, and 177 unmatched strict markers. In
+total, 20,655 candidates remain unclassified. Four files have resource-error
+status. Full coverage remains incomplete. All 20
+survey shards and report validation completed. Shard 15 session 0 timed out;
+issue 4063 was ultimately batch-checked. This is run-specific evidence: Lean's
+`first_par` can choose different proof shapes between runs, which can change
+certificate eligibility even when the source and translator are unchanged.
+Compared with measurement 22, this run lost no source certificate keys and
+added 32: 15 Nat reflexivity, 9 hypothesis, 7 True introduction, and 1 False
+elimination certificate.
+
+The run report identifies source commit `08ba33686ff6ba718312b4781846be6aba834f1f`.
+The later commit `9e94ab2189ae35205be7f03876782d57a2319007` changes only a
+strict test assertion to match the rendered certificate simplifier statement;
+the translator source was unchanged. Focused strict and regression CI runs
+[53090569523](https://github.com/stockedge/lean4-isabelle/actions/runs/53090569523)
+and [53090569520](https://github.com/stockedge/lean4-isabelle/actions/runs/53090569520)
+passed at that test-only fix.
+
+The archived report was copied byte-for-byte from the CI report and has
+SHA-256 `bca53c6dfae9c1db2b1308643536d6507332ecda00e556c568e583c55af12dd8`.
+Its source provenance binds rewritten Lean input artifacts to raw bytes from
+the pinned upstream tree. It does not classify every candidate or prove
+general semantic preservation of the translator. The completeness gate failed
+because the remaining inventory candidates are not all verified.
+
+The durable report is
+[`proof-term-coverage-53089189314.json`](../reports/proof-term-coverage-53089189314.json).
