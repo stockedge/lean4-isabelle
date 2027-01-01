@@ -25,6 +25,7 @@ const selected = [
   'strict_eq_mpr_prop',
   'strict_eq_mp_propext',
   'strict_eq_mpr_propext',
+  'strict_of_eq_true',
   'strict_reject_propext_arbitrary',
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
@@ -44,7 +45,8 @@ const selected = [
   'strict_reject_beta_congr',
   'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional',
-  'strict_reject_axiom_symm'
+  'strict_reject_axiom_symm',
+  'strict_reject_of_eq_true_axiom'
 ]
 const lineFor = name => {
   const lines = source.split(/\r?\n/)
@@ -94,6 +96,7 @@ const expectedAccepted = [
   'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
+  'strict_of_eq_true',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right', 'strict_cert_third_atom',
@@ -103,7 +106,8 @@ const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
-  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data'
+  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
+  'strict_reject_of_eq_true_axiom'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -160,6 +164,8 @@ assert.ok(theory.includes('iffD1[OF strict_iff_premise strict_iff_argument]') &&
 assert.ok(theory.includes('iffD1[OF strict_eq_premise strict_eq_argument]') &&
   theory.includes('iffD2[OF strict_eq_premise strict_eq_argument]'),
   'Eq.mp and Eq.mpr on propositions must replay the exact HOL equality and argument')
+assert.ok(theory.includes('eqTrueE[OF strict_of_eq_true_premise]'),
+  'of_eq_true must replay the recursively translated proposition equality premise')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
   'an unused Eq.mp data transport must remain unsupported')

@@ -45,6 +45,8 @@ theorem strict_eq_mp_propext (P Q : Prop) (h : P ↔ Q) (hP : P) : Q :=
 theorem strict_eq_mpr_propext (P Q : Prop) (h : P ↔ Q) (hQ : Q) : P :=
   Eq.mpr (propext h) hQ
 
+theorem strict_of_eq_true (P : Prop) (h : P ↔ True) : P := of_eq_true (propext h)
+
 axiom strict_forbidden_forward (P Q : Prop) : P → Q
 
 theorem strict_reject_propext_arbitrary (P Q : Prop) (hQP : Q → P) : P = Q :=
@@ -81,6 +83,10 @@ theorem strict_reject_refl_nested_data (n : Nat) : n + 0 = n + 0 := rfl
 theorem strict_reject_refl_definitional (n : Nat) : n + 0 = n := Eq.refl (n + 0)
 
 axiom strict_forbidden_equality (a b : Nat) : a = b
+
+axiom strict_forbidden_prop_eq (P : Prop) : P = True
+
+theorem strict_reject_of_eq_true_axiom (P : Prop) : P := of_eq_true (strict_forbidden_prop_eq P)
 
 theorem strict_reject_axiom_symm (a b : Nat) : b = a :=
   Eq.symm (strict_forbidden_equality a b)

@@ -147,6 +147,7 @@ const equalityNames = [
   'strict_iff_propext_intro', 'strict_iff_propext_assumption',
   'strict_iff_mp', 'strict_iff_mpr', 'strict_eq_mp_prop', 'strict_eq_mpr_prop',
   'strict_eq_mp_propext', 'strict_eq_mpr_propext',
+  'strict_of_eq_true', 'strict_reject_of_eq_true_axiom',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data'
 ]
 const equalityLineFor = name => {
@@ -165,10 +166,12 @@ const equalityTheory = readFileSync(equalityTheoryPath, 'utf8')
 const equalityMarkers = parseStrictProofMarkers(equalityTheory)
 assert.deepEqual(equalityMarkers.accepted.map(marker => marker.name.split('.').at(-1)).sort(), [
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
-  'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext'
+  'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
+  'strict_of_eq_true'
 ].sort())
 assert.deepEqual(equalityMarkers.rejected.map(marker => marker.name.split('.').at(-1)).sort(), [
-  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data'
+  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
+  'strict_reject_of_eq_true_axiom'
 ].sort())
 const introMarker = equalityMarkers.accepted.find(marker => marker.name.endsWith('.strict_iff_propext_intro'))
 assert.ok(introMarker)
@@ -190,6 +193,7 @@ assert.ok(equalityTheory.includes('iffD1[OF strict_iff_premise strict_iff_argume
 assert.ok(equalityTheory.includes('iffD2[OF strict_iff_premise strict_iff_argument]'))
 assert.ok(equalityTheory.includes('iffD1[OF strict_eq_premise strict_eq_argument]'))
 assert.ok(equalityTheory.includes('iffD2[OF strict_eq_premise strict_eq_argument]'))
+assert.ok(equalityTheory.includes('eqTrueE[OF strict_of_eq_true_premise]'))
 for (const marker of equalityMarkers.accepted) assertEmittedProofGrammar(equalityBlockFor(marker))
 const arbitraryAxiom = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_arbitrary'))
 const droppedPropext = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_dropped'))

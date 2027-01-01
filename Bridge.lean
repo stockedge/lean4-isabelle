@@ -7294,6 +7294,22 @@ private def strictPropextSignatureCertified (env : Environment) : Bool :=
         | _ => false
   | _ => false
 
+private def strictOfEqTrueSignatureCertified (env : Environment) : Bool :=
+  match env.find? ``of_eq_true with
+  | some (.thmInfo info) =>
+      if !info.levelParams.isEmpty then false else
+        match info.type.consumeMData with
+        | .forallE _ proposition premise _ =>
+            if proposition.consumeMData != mkSort .zero then false else
+              match premise.consumeMData with
+              | .forallE _ equality result _ =>
+                  let expectedEquality := mkApp3 (mkConst ``Eq [Level.succ .zero])
+                    (mkSort .zero) (.bvar 0) (mkConst ``True)
+                  equality.consumeMData == expectedEquality && result.consumeMData == .bvar 1
+              | _ => false
+        | _ => false
+  | _ => false
+
 private def strictUniqueNames (names : Array Name) : Array Name :=
   names.foldl (fun found name => if found.contains name then found else found.push name) #[]
 
@@ -7306,6 +7322,8 @@ private partial def strictProofAxiomUses : Expr → Array Name
       match fn.getAppFn.constName? with
       | some name =>
           if name == ``propext && args.size == 3 then #[``propext]
+          else if name == ``of_eq_true && args.size == 2 then
+            strictProofAxiomUses args[1]!
           else if name == ``Eq.symm && args.size == 4 then strictProofAxiomUses args[3]!
           else if name == ``Eq.trans && args.size == 6 then
             strictProofAxiomUses args[4]! ++ strictProofAxiomUses args[5]!
@@ -7711,6 +7729,37 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless iffType.consumeMData == iffGoal.consumeMData do
           return .error "propext premise is not the exact endpoint equivalence"
         return ← strictProofTermBody env ds iffGoal args[2]! context
+      if proof.isAppOfArity ``of_eq_true 2 then
+        let .const head levels := proof.getAppFn
+          | return .error "of_eq_true application has no exact constant head"
+        unless head == ``of_eq_true && levels.isEmpty do
+          return .error "of_eq_true universe instantiation is unsupported"
+        unless strictOfEqTrueSignatureCertified env do
+          return .error "of_eq_true declaration has an unsupported signature"
+        let args := proof.getAppArgs
+        let proposition := args[0]!
+        unless (← Meta.inferType proposition).consumeMData == mkSort .zero do
+          return .error "of_eq_true target is not a proposition"
+        unless proposition.consumeMData == goal.consumeMData do
+          return .error "of_eq_true proposition differs from its exact goal"
+        let premiseType ← Meta.inferType args[1]!
+        let expectedPremise := mkApp3 (mkConst ``Eq [Level.succ .zero])
+          (mkSort .zero) proposition (mkConst ``True)
+        unless premiseType.consumeMData == expectedPremise.consumeMData do
+          return .error "of_eq_true premise is not the exact proposition equality"
+        let premiseText ← match strictProofEmit premiseType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported of_eq_true premise"
+        let child ← strictProofTermBody env ds premiseType args[1]! context
+        match child with
+        | .error error => return .error error
+        | .ok body =>
+            let goalText ← match strictProofEmit goal context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported of_eq_true target"
+            return .ok ("proof -\n  have strict_of_eq_true_premise: \"" ++ premiseText ++ "\"\n" ++
+              strictIndent body 4 ++ "\n  show \"" ++ goalText ++
+              "\" by (rule eqTrueE[OF strict_of_eq_true_premise])\nqed")
       if proof.isAppOfArity ``Iff.intro 4 then
         let .const head levels := proof.getAppFn
           | return .error "iff introduction has no exact constant head"
