@@ -1,4 +1,5 @@
 import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
+import {createHash} from 'node:crypto'
 
 function stripMetadata(expr){
   if(expr?.kind==='mdata')return stripMetadata(expr.body)
@@ -210,7 +211,45 @@ function certifiedSourceDependency(evidence,name){
       binder('forallE','h','default',equality,bvar(1)))
     return entry.kind==='theorem'&&entry.levelParams.length===0&&stableJson(entry.type)===stableJson(type)
   }
+  const exactHashes={
+    'Eq.symm':'515398b751e09782c630a4df798bd34541e8b1e7d1c1b4e2dc52cd50506847fe',
+    'Eq.trans':'590a57d99da455c6c8cbec95d4c8640d46e5cbc7b561c9c3f1ebd4178eae124c'
+  }
+  if(Object.hasOwn(exactHashes,name))
+    return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
+      entry.levelParams[0]==='u'&&createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
   return false
+}
+
+const primitiveSourceConstants=new Set(['Eq','Eq.rec','Eq.refl','Iff','Iff.intro','True','True.intro'])
+function collectRawConstants(expr,result=new Set()){
+  if(!expr||typeof expr!=='object')return result
+  if(expr.kind==='const'&&typeof expr.name==='string')result.add(expr.name)
+  for(const value of Object.values(expr)){
+    if(Array.isArray(value))for(const item of value)collectRawConstants(item,result)
+    else if(value&&typeof value==='object')collectRawConstants(value,result)
+  }
+  return result
+}
+
+function expectedSourceDependencyClosure(roots,evidence){
+  const byName=new Map()
+  for(const item of evidence){
+    if(byName.has(item?.name))fail('dependency evidence must exactly match used source constants: duplicate declaration')
+    byName.set(item?.name,item)
+  }
+  const pending=[...new Set(roots)],required=new Set()
+  while(pending.length){
+    const name=pending.pop()
+    if(primitiveSourceConstants.has(name)||required.has(name))continue
+    const item=byName.get(name)
+    if(!item)fail(`dependency evidence is missing transitive declaration ${name}`)
+    if(!certifiedSourceDependency(evidence,name))fail(`dependency declaration ${name} lacks exact exported type/body evidence`)
+    required.add(name)
+    for(const dependency of collectRawConstants(item.type))pending.push(dependency)
+    for(const dependency of collectRawConstants(item.value))pending.push(dependency)
+  }
+  return [...required].sort()
 }
 
 function proofText(proof){
@@ -290,18 +329,22 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
     fail('rfl has an unsupported exact universe or application shape')
   const eqSymm=namedApp(expr,'Eq.symm',4,natReflLevels)
   if(eqSymm){
+    if(!certifiedSourceDependency(dependencyEvidence,'Eq.symm'))
+      fail('Eq.symm requires exact exported declaration type/body evidence')
     if(stableJson(eqSymm[0])!==stableJson(natType))fail('Eq.symm certificate carrier is not exactly Nat')
     const left=natTermOf(context,eqSymm[1]),right=natTermOf(context,eqSymm[2])
     const premise=proofOf(context,eqSymm[3],dependencyEvidence)
     if(stableJson(premise.formula)!==stableJson({kind:'natEq',left,right}))
       fail('Eq.symm premise does not match its exact Nat endpoints')
     return {proof:{kind:'natSymm',left,right,proof:premise.proof},
-      formula:{kind:'natEq',left:right,right:left},dependencies:premise.dependencies}
+      formula:{kind:'natEq',left:right,right:left},dependencies:['Eq.symm',...premise.dependencies]}
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.symm')
     fail('Eq.symm has an unsupported exact universe or application shape')
   const eqTrans=namedApp(expr,'Eq.trans',6,natReflLevels)
   if(eqTrans){
+    if(!certifiedSourceDependency(dependencyEvidence,'Eq.trans'))
+      fail('Eq.trans requires exact exported declaration type/body evidence')
     if(stableJson(eqTrans[0])!==stableJson(natType))fail('Eq.trans certificate carrier is not exactly Nat')
     const left=natTermOf(context,eqTrans[1]),middle=natTermOf(context,eqTrans[2]),right=natTermOf(context,eqTrans[3])
     const leftPremise=proofOf(context,eqTrans[4],dependencyEvidence)
@@ -312,7 +355,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
       fail('Eq.trans second premise does not match its exact Nat middle term and endpoint')
     return {proof:{kind:'natTrans',left,middle,right,leftProof:leftPremise.proof,rightProof:rightPremise.proof},
       formula:{kind:'natEq',left,right},
-      dependencies:[...new Set([...leftPremise.dependencies,...rightPremise.dependencies])]}
+      dependencies:['Eq.trans',...new Set([...leftPremise.dependencies,...rightPremise.dependencies])]}
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.trans')
     fail('Eq.trans has an unsupported exact universe or application shape')
@@ -439,8 +482,7 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
 
   const bodyProof=proofOf(context,value,dependencyEvidence)
   const evidenceNames=dependencyEvidence.map(item=>item?.name)
-  const expectedNames=['rfl','trivial','propext','eq_true','eq_self','of_eq_true']
-    .filter(name=>bodyProof.dependencies.includes(name))
+  const expectedNames=expectedSourceDependencyClosure(bodyProof.dependencies,dependencyEvidence)
   if(new Set(evidenceNames).size!==evidenceNames.length||stableJson(evidenceNames)!==stableJson(expectedNames))
     fail('dependency evidence must exactly match used source constants in canonical order')
   if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula))

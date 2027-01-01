@@ -254,6 +254,16 @@ assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict
 assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_trans'))?.proof,
   natTransCertificate.proof,
   'Eq.trans source alias must bind both exact premises and their shared middle term')
+for(const [name,expectedDependencies] of [
+  ['strict_cert_nat_eq_symm',['Eq.symm','rfl']],
+  ['strict_cert_nat_eq_trans',['Eq.trans']]
+]){
+  const line=theory.split(/\r?\n/).find(item=>item.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&item.includes(name))
+  const encoded=line?.match(/dependency-env-raw-json ("(?:\\.|[^"\\])*")/u)?.[1]
+  assert.ok(encoded,`${name} must carry raw declaration dependency evidence`)
+  assert.deepEqual(JSON.parse(JSON.parse(encoded)).map(item=>item.name),expectedDependencies,
+    `${name} must include its exact transitive nonprimitive dependency closure`)
+}
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
 assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, certificatePlan.certificates.length,
@@ -351,7 +361,7 @@ const dependencyToken=eqSelfMarker.match(/dependency-env-raw-json ("(?:\\.|[^"\\
 assert.ok(dependencyToken,'the certificate must bind transitive source declaration evidence')
 const dependencyEvidence=JSON.parse(JSON.parse(dependencyToken[1]))
 assert.deepEqual(dependencyEvidence.map(entry=>entry.name),
-  ['rfl','trivial','propext','eq_true','eq_self','of_eq_true'],
+  ['eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
   'the exact proof chain must include all transitive declarations and its axiom')
 const replaceDependencyEvidence=(entries)=>eqSelfMarker.replace(dependencyToken[1],JSON.stringify(JSON.stringify(entries)))
 assert.throws(()=>splitStrictProofTheory(theory.replace(eqSelfMarker,
