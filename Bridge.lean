@@ -8811,7 +8811,7 @@ private def strictCertNatAddNormalizationFacts (type : Expr) : MetaM (Except Str
           | .ok (.ofNat value) => pure value
           | .ok (.literal value) => pure value
           | _ => return .error "Nat addition result is not a canonical closed numeral"
-        let sourceExpr := mkEq (mkConst ``Nat) expression (mkNatLit result)
+        let sourceExpr := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) expression (mkNatLit result)
         let .ok source ← strictProofGoalText sourceExpr #[] true
           | return .error "Nat addition equality cannot be rendered"
         let smallLiteral := leftValue <= 1 || rightValue <= 1
