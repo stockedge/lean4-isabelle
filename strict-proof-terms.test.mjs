@@ -112,7 +112,8 @@ const expectedCertificateNames=[
   'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
   'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
   'strict_simp_all_eq_true',
-  'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four','namespaceTheorem',
+  'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four',
+  'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three','namespaceTheorem',
   'strict_generated_proof_aux',
   'strict_generated_applied_aux','strict_generated_dependent_aux',
   'strict_generated_aux_argument_dependency'
@@ -300,7 +301,7 @@ for(const [suffix,n] of [
   assert.ok(certificate.sourceBodyGoalText.includes(sourceAdd)&&certificate.sourceBodyGoalText.includes('\\<longrightarrow> True'),
     `${suffix} must preserve its raw addition in the source premise`)
   const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps/,
+  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps One_nat_def/,
     `${suffix} must justify numeral normalization in the proof premise`)
   assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
     `${suffix} must derive the source theorem using its normalization witness`)
@@ -366,7 +367,7 @@ for(const [suffix,n] of [
   for(const name of ['instAddNat','Nat.add','Nat.add._f','Nat.add.match_1'])
     assert.ok(dependencies.includes(name),`${suffix} must carry exact ${name} provenance`)
   const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps/,
+  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps One_nat_def/,
     `${suffix} must state its explicit Nat numeral normalization witness`)
   assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
     `${suffix} must use its normalization witness to derive the exact source goal`)

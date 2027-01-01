@@ -870,7 +870,7 @@ test('normalizes only closed Nat addition through the exact exported standard de
   const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${lemma} line ${line} *)`
   const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${lemma} checker ${checker} *)`
   const validName='strict_cert_valid_l0',normalizationName='strict_cert_normalization_l0'
-  const proofBlock=`proof -\n\n  have ${normalizationName}: "(${result.sourceBodyGoalText}) = (${result.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps)\n`+
+  const proofBlock=`proof -\n\n  have ${normalizationName}: "(${result.sourceBodyGoalText}) = (${result.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps One_nat_def)\n`+
     `  have ${validName}: "strict_cert_holds (\\<lambda>i. nth [] i) [] [] [] [] (${result.formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
     `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps strict_cert_bool_value.simps nth_Cons_Suc nth_Cons_0]\n`+
@@ -879,6 +879,15 @@ test('normalizes only closed Nat addition through the exact exported standard de
     `ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
   assertStrictSourceCertificateBlock({block,name,line,lemma,checker,marker,proofTermMarker,
     typeRawJson,valueRawJson,dependencyEnvRawJson,formula:result.formula,proof:result.proof})
+  for(const [left,right,sum] of [[1,1,2],[1,2,3],[0,1,1]]){
+    const edgeTarget=natEq(addNat(canonicalOfNat(left),canonicalOfNat(right)),canonicalOfNat(sum))
+    const edgeValue=apps(constExpr('of_eq_true'),edgeTarget,
+      apps({kind:'const',name:'eq_self',levels:[succZero]},natType,canonicalOfNat(sum)))
+    const edgeResult=reconstructStrictSourceCertificate({typeRaw:edgeTarget,valueRaw:edgeValue,dependencyEvidence:dependencies})
+    assert.equal(edgeResult.normalization,true,`${left}+${right} needs an exact normalization witness`)
+    assert.equal(edgeResult.formula,`SCNatEq (SCNatOfNat ${sum}) (SCNatOfNat ${sum})`)
+    assert.match(edgeResult.sourceBodyGoalText,/\+/,`${left}+${right} must remain in the source proposition`)
+  }
   assert.throws(()=>assertStrictSourceCertificateBlock({block:block.replace(`unfolding ${normalizationName}`,''),
     name,line,lemma,checker,marker,proofTermMarker,typeRawJson,valueRawJson,dependencyEnvRawJson,
     formula:result.formula,proof:result.proof}),/differs/)
