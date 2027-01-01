@@ -15,6 +15,9 @@ const selected = [
   'strict_eq_refl_local',
   'strict_eq_trans',
   'strict_eq_congr_succ',
+  'strict_cert_and_intro',
+  'strict_cert_and_left',
+  'strict_cert_and_right',
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
   'strict_let_true_intro',
@@ -40,7 +43,8 @@ const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
-  'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders'
+  'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
+  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
@@ -85,13 +89,13 @@ assert.match(compoundBlock ?? '', /fix x0 :: "\(nat list\)"/,
   'list binder types must be quoted in Isar fix commands')
 assert.match(compoundBlock ?? '', /fix x1 :: "\(nat \\<Rightarrow> bool\)"/,
   'function binder types must be quoted in Isar fix commands')
-for (const rule of ['rule mp', 'rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
+for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
   assert.ok(theory.includes(rule), `generated theory must preserve exact proof rule ${rule}`)
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 1,
-  'only the exact assumption-reference proof is certified in this fixture')
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 5,
+  'only supported assumption, implication-elimination, and conjunction proofs are certified')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
 assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,
@@ -119,7 +123,7 @@ assert.match(checkerBlock ?? '', /strict_cert_check \[\] \(SCLam \(SCLam \(SCHyp
   'certificate must encode the second same-typed source premise as de Bruijn slot zero')
 assert.match(sameTypeBlock ?? '', /strict_cert_holds \(\\<lambda>i\. nth \[x0\] i\)/,
   'source proposition slots must be interpreted by their exact ordered list')
-assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps nth_Cons_0 nth_Cons_Suc\]/,
+assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps One_nat_def nth_Cons_Suc nth_Cons_0\]/,
   'only the checker-derived fact may be normalized to the emitted goal')
 assert.match(sameTypeBlock ?? '', /show "\(x0 \\<longrightarrow> \(x0 \\<longrightarrow> x0\)\)" using strict_cert_valid_l\d+ \./,
   'emitted user goal must close by the exact normalized certificate fact')
@@ -135,11 +139,24 @@ assert.ok(implicationMarker, 'local implication application must have a strict p
 const implicationBlock = theory.split(`lemma ${implicationMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 assert.ok((implicationBlock ?? '').includes('(x0 \\<longrightarrow> x1) \\<longrightarrow>'),
   'strict statement must keep the source implication chain')
-assert.match(implicationBlock ?? '', /rule mp\[OF H0 H1\]/,
+assert.match(theory,
+  /SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_imp_elim" line \d+ lemma l\d+ checker strict_cert_checked_l\d+ [^\n]*proof "SCLam \(SCLam \(SCApp \(SCAtom 0\) \(SCHyp 1\) \(SCHyp 0\)\)\)"/,
   'local implication application must name its exact function and argument proofs')
 assert.ok(!(implicationBlock ?? '').includes('unit \\<Rightarrow>') &&
     !(implicationBlock ?? '').includes('x2 \\<in>'),
   'proposition-valued premises must remain HOL implications')
+for (const name of ['strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right']) {
+  assert.ok(markerEvidence.accepted.some(item => item.name.endsWith(`.${name}`)),
+    `${name} must have a bound Isabelle checker certificate`)
+}
+assert.match(theory, /SCAndIntro \(SCHyp 1\) \(SCHyp 0\)/,
+  'conjunction introduction must preserve both exact source slots')
+assert.match(theory, /SCAndLeft \(SCAtom 0\) \(SCAtom 1\) \(SCHyp 0\)/,
+  'left projection must preserve its source conjunction type')
+assert.match(theory, /SCAndRight \(SCAtom 0\) \(SCAtom 1\) \(SCHyp 0\)/,
+  'right projection must preserve its source conjunction type')
+assert.match(theory, /strict_cert_bad_slot_rejected/)
+assert.match(theory, /strict_cert_bad_app_argument_rejected/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
 assert.ok(!markerEvidence.accepted.some(item=>item.name.startsWith('StrictProofTermEquality.strict_reject_')))
 assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,

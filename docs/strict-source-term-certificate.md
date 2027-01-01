@@ -1,11 +1,14 @@
 # Strict source-term certificates
 
 Strict source-term certificates cover a small fragment of the opt-in strict
-survey: proposition parameters, implication premises, and proof terms that are
-exact references to those premises. Lean exports the declaration's original
+survey: proposition parameters, implication premises, fully applied local
+implication hypotheses, conjunction introduction and projection, and exact
+references to local premises. Lean exports the declaration's original
 `type` and `value` representations alongside a structural formula and proof
-term. The supported fragment rejects other proposition syntax, data binders,
-proof constructors, and computed proof applications.
+term. An application records its exact premise formula and requires the source
+argument to have that formula. The supported fragment rejects other
+proposition syntax, data binders, proof constructors, and computed proof
+applications.
 
 For a supported declaration, the generated Isabelle theory contains a closed
 checker theorem for the exported certificate. The source lemma then follows
@@ -25,7 +28,7 @@ a completed Isabelle session with the oracle guard. Certificate counts are a
 subset of strict proof-term acceptances; ordinary strict proof-term replays
 remain a separate count.
 
-The certificate checker establishes the exported implication proof term. The
+The certificate checker establishes the exported implication/conjunction proof term. The
 Lean-to-certificate exporter and the source-line mapping remain part of the
 trusted bridge. The marker fields make that binding auditable; they do not by
 themselves establish source provenance or an Isabelle result.
