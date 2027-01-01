@@ -8848,7 +8848,7 @@ private def strictCertIsabellePreamble : String :=
   "  unfolding strict_cert_holds.simps by (rule HOL.sym)\n" ++
   "lemma strict_cert_nat_trans_holds: \"strict_cert_holds r xs (SCNatEq left middle) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq middle right) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq left right)\"\n" ++
   "  unfolding strict_cert_holds.simps by (rule HOL.trans)\n" ++
-  "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\in> set G. strict_cert_holds r xs B) \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
+  "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\<in> set G. strict_cert_holds r xs B) \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
   "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds)\n" ++
   "lemma strict_cert_sound: \"strict_cert_check [] p A \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
   "  using strict_cert_typing_sound[OF strict_cert_check_sound] by simp\n"

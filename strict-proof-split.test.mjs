@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {renderStrictProofPart,splitStrictProofTheory} from './strict-proof-split.mjs'
 import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 import {reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
@@ -150,6 +151,9 @@ lemma strict_cert_typing_sound: "strict_cert_typing G p A \<Longrightarrow> (\<f
 lemma strict_cert_sound: "strict_cert_check [] p A \<Longrightarrow> strict_cert_holds r xs A"
   using strict_cert_typing_sound[OF strict_cert_check_sound] by simp
 `
+const bridgeSource=readFileSync(new URL('./Bridge.lean',import.meta.url),'utf8')
+assert.ok(bridgeSource.includes('\\\\<in> set G.'),
+  'Bridge certificate preamble must retain the Isabelle set-membership symbol')
 
 const rawSort={kind:'sort',level:{kind:'zero'}}
 const rawConst=name=>({kind:'const',name,levels:[]})
