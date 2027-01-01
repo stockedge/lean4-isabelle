@@ -236,7 +236,8 @@ for (const [i,r] of candidates.entries()){
     input:resolve(input),output:resolve(output),manifest:resolve(manifest),base,
     lean:process.env.LEAN_BIN||'lean',lake:process.env.LAKE_BIN||'lake',officialElab,strictProofTerms})
   const extendedLiteralLookupTimeout=hasLiteralStringPosGetCandidate(raw,lines)
-  const timeout=extendedLiteralLookupTimeout?300000:(process.platform==='win32'?300000:45000)
+  const timeout=extendedLiteralLookupTimeout?300000:
+    (strictProofTerms&&lines.length>=20?180000:(process.platform==='win32'?300000:45000))
   const p=spawnSync(invocation.command,invocation.args,{cwd:invocation.cwd,
     env:useLake?process.env:leanEnv,timeout,
     maxBuffer:4000000,encoding:'utf8'})
