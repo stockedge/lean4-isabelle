@@ -78,6 +78,10 @@ assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_t
   'the `trivial` theorem constant must not be rewritten to True.intro without its dependency body in the certificate')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_trivial_wrapper')),
   'the ordinary strict replay may accept `trivial` only through its separate exact dependency-body check')
+assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_reject_nested_id_wrapper')),
+  'nested id must remain accepted by ordinary exact strict replay')
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_reject_nested_id_wrapper')),
+  'nested id is accepted by ordinary strict replay but remains outside the source-certificate grammar')
 const andIntroMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_and_intro'))
 assert.ok(andIntroMarker,'generated conjunction introduction certificate marker must exist')
 const alteredAndIntroMarker=andIntroMarker.replace(
@@ -98,7 +102,7 @@ assert.throws(()=>splitStrictProofTheory(theory.replace(falseMarker,falseMarker.
   'the independent parser must reject a False.elim certificate with a changed target')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
-  'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
+  'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper', 'strict_reject_nested_id_wrapper',
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_of_eq_true',
@@ -113,7 +117,7 @@ const expectedRejected = [
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
-  'strict_reject_of_eq_true_axiom', 'strict_reject_nested_id_wrapper'
+  'strict_reject_of_eq_true_axiom'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -193,7 +197,7 @@ for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 8,
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 9,
   'only supported assumption, implication-elimination, conjunction, and truth proofs are certified')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
@@ -263,7 +267,8 @@ assert.match(theory, /strict_cert_bad_id_rejected/)
 assert.match(theory, /SCTrueIntro/)
 assert.match(theory, /SCFalseElim \(SCAtom 0\) \(SCHyp 0\)/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
-assert.ok(!markerEvidence.accepted.some(item=>item.name.startsWith('StrictProofTermEquality.strict_reject_')))
+assert.ok(!markerEvidence.accepted.some(item=>item.name.startsWith('StrictProofTermEquality.strict_reject_')
+  && !item.name.endsWith('.strict_reject_nested_id_wrapper')))
 assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
 writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_TF_56041d5 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
