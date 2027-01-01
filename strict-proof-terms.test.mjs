@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { parseStrictProofMarkers } from './strict-proof-markers.mjs'
+import { splitStrictProofTheory } from './strict-proof-split.mjs'
 
 const sourcePath = 'StrictProofTermEqualityFixture.lean'
 const outputPath = 'build/strict-proof-terms/Replay.thy'
@@ -55,6 +56,22 @@ const log = execFileSync('lean', [
 ], { encoding: 'utf8' })
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
+const certificatePlan=splitStrictProofTheory(theory)
+assert.equal(certificatePlan.certificates.length,5,
+  'generated source certificates must independently reconstruct from their raw Lean expressions')
+for(const name of ['strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right']){
+  assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
+    `${name} must pass independent raw-expression reconstruction`)
+}
+const andIntroMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_and_intro'))
+assert.ok(andIntroMarker,'generated conjunction introduction certificate marker must exist')
+const alteredAndIntroMarker=andIntroMarker.replace(
+  'SCAndIntro (SCHyp 1) (SCHyp 0)','SCAndIntro (SCHyp 0) (SCHyp 1)')
+assert.notEqual(alteredAndIntroMarker,andIntroMarker,
+  'the conjunction certificate mutation must change one exact assumption slot')
+assert.throws(()=>splitStrictProofTheory(theory.replace(andIntroMarker,alteredAndIntroMarker)),
+  /does not match|differs|certificate/,
+  'the independent parser must reject a coordinated same-typed conjunction slot swap')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
