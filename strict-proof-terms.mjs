@@ -86,7 +86,7 @@ const unusedName='strict_unused_axiom_stays_unused'
 const unusedId=accepted.find(([name])=>name===unusedName)[1]
 const unusedBlock=lemmaBlock(unusedId)
 const unusedCert=certificateFor(unusedBlock,unusedName,unusedId)
-assert.equal(firstCert.proof,'SCLam (SCLam (SCHyp 1))',
+assert.equal(firstCert.proof,'SCLam (SCLam (SCHyp (Suc 0)))',
   'the first premise certificate must select de Bruijn slot 1')
 assert.equal(secondCert.proof,'SCLam (SCLam (SCHyp 0))',
   'the second premise certificate must select de Bruijn slot 0')

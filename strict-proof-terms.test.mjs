@@ -33,6 +33,7 @@ const selected = [
   'strict_cert_and_intro',
   'strict_cert_and_left',
   'strict_cert_and_right',
+  'strict_cert_third_atom',
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
   'strict_let_true_intro',
@@ -58,16 +59,16 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
-assert.equal(certificatePlan.certificates.length,5,
+assert.equal(certificatePlan.certificates.length,6,
   'generated source certificates must independently reconstruct from their raw Lean expressions')
-for(const name of ['strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right']){
+for(const name of ['strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)
 }
 const andIntroMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_and_intro'))
 assert.ok(andIntroMarker,'generated conjunction introduction certificate marker must exist')
 const alteredAndIntroMarker=andIntroMarker.replace(
-  'SCAndIntro (SCHyp 1) (SCHyp 0)','SCAndIntro (SCHyp 0) (SCHyp 1)')
+  'SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)','SCAndIntro (SCHyp 0) (SCHyp (Suc 0))')
 assert.notEqual(alteredAndIntroMarker,andIntroMarker,
   'the conjunction certificate mutation must change one exact assumption slot')
 assert.throws(()=>splitStrictProofTheory(theory.replace(andIntroMarker,alteredAndIntroMarker)),
@@ -80,7 +81,7 @@ const expectedAccepted = [
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
-  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right'
+  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right', 'strict_cert_third_atom'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
@@ -210,7 +211,7 @@ const implicationBlock = theory.split(`lemma ${implicationMarker.lemma}:`)[1]?.s
 assert.ok((implicationBlock ?? '').includes('(x0 \\<longrightarrow> x1) \\<longrightarrow>'),
   'strict statement must keep the source implication chain')
 assert.match(theory,
-  /SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_imp_elim" line \d+ lemma l\d+ checker strict_cert_checked_l\d+ [^\n]*proof "SCLam \(SCLam \(SCApp \(SCAtom 0\) \(SCHyp 1\) \(SCHyp 0\)\)\)"/,
+  /SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_imp_elim" line \d+ lemma l\d+ checker strict_cert_checked_l\d+ [^\n]*proof "SCLam \(SCLam \(SCApp \(SCAtom 0\) \(SCHyp \(Suc 0\)\) \(SCHyp 0\)\)\)"/,
   'local implication application must name its exact function and argument proofs')
 assert.ok(!(implicationBlock ?? '').includes('unit \\<Rightarrow>') &&
     !(implicationBlock ?? '').includes('x2 \\<in>'),
@@ -219,12 +220,14 @@ for (const name of ['strict_cert_and_intro', 'strict_cert_and_left', 'strict_cer
   assert.ok(markerEvidence.accepted.some(item => item.name.endsWith(`.${name}`)),
     `${name} must have a bound Isabelle checker certificate`)
 }
-assert.match(theory, /SCAndIntro \(SCHyp 1\) \(SCHyp 0\)/,
+assert.match(theory, /SCAndIntro \(SCHyp \(Suc 0\)\) \(SCHyp 0\)/,
   'conjunction introduction must preserve both exact source slots')
-assert.match(theory, /SCAndLeft \(SCAtom 0\) \(SCAtom 1\) \(SCHyp 0\)/,
+assert.match(theory, /SCAndLeft \(SCAtom 0\) \(SCAtom \(Suc 0\)\) \(SCHyp 0\)/,
   'left projection must preserve its source conjunction type')
-assert.match(theory, /SCAndRight \(SCAtom 0\) \(SCAtom 1\) \(SCHyp 0\)/,
+assert.match(theory, /SCAndRight \(SCAtom 0\) \(SCAtom \(Suc 0\)\) \(SCHyp 0\)/,
   'right projection must preserve its source conjunction type')
+assert.match(theory, /SCAtom \(Suc \(Suc 0\)\)/,
+  'third proposition atom indices must use explicit Suc numerals for checker reduction')
 assert.match(theory, /strict_cert_bad_slot_rejected/)
 assert.match(theory, /strict_cert_bad_app_argument_rejected/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)

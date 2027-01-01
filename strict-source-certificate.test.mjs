@@ -17,7 +17,7 @@ function sameTypeCase(selected){
     lam('h0',bvar(0),lam('h1',bvar(1),bvar(selected))))
   return {typeRawJson:JSON.stringify(type),valueRawJson:JSON.stringify(proof),
     formula:'SCImp (SCAtom 0) (SCImp (SCAtom 0) (SCAtom 0))',
-    proof:`SCLam (SCLam (SCHyp ${selected===0?0:1}))`}
+    proof:`SCLam (SCLam (SCHyp ${selected===0?'0':'(Suc 0)'}))`}
 }
 
 test('reconstructs exact first and second references among same-typed assumptions',()=>{
@@ -83,21 +83,32 @@ function conjunctionProjectionCase(which){
 test('reconstructs exact conjunction introduction and projection certificates',()=>{
   const intro=conjunctionIntroCase()
   assert.deepEqual(reconstructStrictSourceCertificate({typeRaw:intro.type,valueRaw:intro.value}),{
-    formula:'SCImp (SCAtom 0) (SCImp (SCAtom 1) (SCAnd (SCAtom 0) (SCAtom 1)))',
-    proof:'SCLam (SCLam (SCAndIntro (SCHyp 1) (SCHyp 0)))',
+    formula:'SCImp (SCAtom 0) (SCImp (SCAtom (Suc 0)) (SCAnd (SCAtom 0) (SCAtom (Suc 0))))',
+    proof:'SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))',
     goalText:'(\\<forall>x0::bool. (\\<forall>x1::bool. (x0 \\<longrightarrow> (x1 \\<longrightarrow> (x0 \\<and> x1)))))',
     bodyGoalText:'(x0 \\<longrightarrow> (x1 \\<longrightarrow> (x0 \\<and> x1)))',dataNames:['x0','x1']})
   for(const [which,expectedFormula,expectedProof] of [
-    ['left','SCImp (SCAnd (SCAtom 0) (SCAtom 1)) (SCAtom 0)',
-      'SCLam (SCAndLeft (SCAtom 0) (SCAtom 1) (SCHyp 0))'],
-    ['right','SCImp (SCAnd (SCAtom 0) (SCAtom 1)) (SCAtom 1)',
-      'SCLam (SCAndRight (SCAtom 0) (SCAtom 1) (SCHyp 0))'],
+    ['left','SCImp (SCAnd (SCAtom 0) (SCAtom (Suc 0))) (SCAtom 0)',
+      'SCLam (SCAndLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))'],
+    ['right','SCImp (SCAnd (SCAtom 0) (SCAtom (Suc 0))) (SCAtom (Suc 0))',
+      'SCLam (SCAndRight (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))'],
   ]){
     const projection=conjunctionProjectionCase(which)
     const reconstructed=reconstructStrictSourceCertificate({typeRaw:projection.type,valueRaw:projection.value})
     assert.equal(reconstructed.formula,expectedFormula)
     assert.equal(reconstructed.proof,expectedProof)
   }
+})
+
+test('renders every positive atom and proof slot as an explicit Suc numeral',()=>{
+  const type=forall('P',sortProp,forall('Q',sortProp,forall('R',sortProp,
+    forall('hP',bvar(2),forall('hQ',bvar(2),forall('hR',bvar(2),bvar(3)))))))
+  const value=lam('P',sortProp,lam('Q',sortProp,lam('R',sortProp,
+    lam('hP',bvar(2),lam('hQ',bvar(2),lam('hR',bvar(2),bvar(0)))))))
+  const result=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value})
+  assert.match(result.formula,/SCAtom \(Suc \(Suc 0\)\)/)
+  assert.match(result.proof,/SCHyp 0/)
+  assert.equal(result.dataNames.length,3)
 })
 
 test('rejects changed conjunction slots and projection endpoints in raw certificates',()=>{

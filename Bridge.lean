@@ -8269,13 +8269,16 @@ private partial def strictCertSource? (type proof : Expr)
               for _ in assumptions do term := .lam term
               return .ok { formula, proof := term, dataNames }
 
+private partial def strictCertNatText (index : Nat) : String :=
+  if index == 0 then "0" else s!"(Suc {strictCertNatText (index - 1)})"
+
 private partial def strictCertFormulaText : StrictCertFormula → String
-  | .atom index => s!"SCAtom {index}"
+  | .atom index => s!"SCAtom {strictCertNatText index}"
   | .imp left right => s!"SCImp ({strictCertFormulaText left}) ({strictCertFormulaText right})"
   | .and left right => s!"SCAnd ({strictCertFormulaText left}) ({strictCertFormulaText right})"
 
 private partial def strictCertProofText : StrictCertProof → String
-  | .hyp index => s!"SCHyp {index}"
+  | .hyp index => s!"SCHyp {strictCertNatText index}"
   | .lam body => s!"SCLam ({strictCertProofText body})"
   | .app domain function argument =>
       s!"SCApp ({strictCertFormulaText domain}) ({strictCertProofText function}) ({strictCertProofText argument})"

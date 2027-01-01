@@ -15,6 +15,12 @@ function bvarIndex(expr){
 
 function sortZero(expr){return expr?.kind==='sort'&&expr.level?.kind==='zero'}
 
+function isabelleNat(index){
+  if(!Number.isSafeInteger(index)||index<0)fail('natural index is invalid')
+  if(index===0)return '0'
+  return `(${`Suc (`.repeat(index-1)}Suc 0${')'.repeat(index-1)})`
+}
+
 function appParts(expr){
   const args=[]
   let head=stripMetadata(expr)
@@ -54,13 +60,13 @@ function formulaOf(context,rawExpr){
 }
 
 function formulaText(formula){
-  return formula.kind==='atom'?`SCAtom ${formula.index}`:
+  return formula.kind==='atom'?`SCAtom ${isabelleNat(formula.index)}`:
     formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
 }
 
 function proofText(proof){
-  if(proof.kind==='hyp')return `SCHyp ${proof.index}`
+  if(proof.kind==='hyp')return `SCHyp ${isabelleNat(proof.index)}`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
   if(proof.kind==='app')return `SCApp (${formulaText(proof.domain)}) (${proofText(proof.function)}) (${proofText(proof.argument)})`
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
