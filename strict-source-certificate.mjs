@@ -132,6 +132,7 @@ function formulaText(formula){
   if(formula.kind==='true')return 'SCTrue'
   if(formula.kind==='false')return 'SCFalse'
   if(formula.kind==='natEq')return `SCNatEq (${natTermText(formula.left)}) (${natTermText(formula.right)})`
+  if(formula.kind==='propEqTrue')return `SCPropEqTrue (${formulaText(formula.proposition)})`
   return formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
 }
@@ -149,22 +150,65 @@ function appExpr(head,...args){
 function certifiedSourceDependency(evidence,name){
   if(!Array.isArray(evidence))return false
   const entry=evidence.find(item=>item?.name===name)
-  if(!entry||Object.keys(entry).sort().join(',')!=='kind,levelParams,name,type,value')return false
-  if(name==='trivial')return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&
+  if(!entry)return false
+  const keys=Object.keys(entry).sort().join(',')
+  const zero={kind:'zero'},succZero={kind:'succ',of:zero}
+  const sortZero={kind:'sort',level:zero}
+  const bvar=index=>({kind:'bvar',index:String(index)})
+  const constant=(constName,levels=[])=>({kind:'const',name:constName,levels})
+  const binder=(kind,binderName,binderInfo,domain,body)=>({kind,name:binderName,binderInfo,domain,body})
+  if(name==='propext'){
+    const iff=appExpr(constant('Iff'),bvar(1),bvar(0))
+    const result=appExpr(constant('Eq',[{kind:'succ',of:zero}]),sortZero,bvar(2),bvar(1))
+    const expectedType=binder('forallE','a','implicit',sortZero,
+      binder('forallE','b','implicit',sortZero,binder('forallE','h','default',iff,result)))
+    return keys==='kind,levelParams,name,type'&&entry.kind==='axiom'&&
+      Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&stableJson(entry.type)===stableJson(expectedType)
+  }
+  if(keys!=='kind,levelParams,name,type,value'||!Array.isArray(entry.levelParams)||
+      !entry.value||typeof entry.value!=='object')return false
+  if(name==='trivial')return entry.kind==='theorem'&&entry.levelParams.length===0&&
     exactConst(entry.type,'True')&&exactConst(entry.value,'True.intro')
   if(name==='rfl'){
     const level={kind:'param',name:'u'}
-    const bvar=index=>({kind:'bvar',index:String(index)})
-    const constant=(constName,levels)=>({kind:'const',name:constName,levels})
-    const binder=(kind,binderName,domain,body)=>({kind,name:binderName,binderInfo:'implicit',domain,body})
     const alphaSort={kind:'sort',level}
     const eqType=appExpr(constant('Eq',[level]),bvar(1),bvar(0),bvar(0))
     const reflValue=appExpr(constant('Eq.refl',[level]),bvar(1),bvar(0))
-    const expectedType=binder('forallE','α',alphaSort,binder('forallE','a',bvar(0),eqType))
-    const expectedValue=binder('lam','α',alphaSort,binder('lam','a',bvar(0),reflValue))
+    const expectedType=binder('forallE','α','implicit',alphaSort,binder('forallE','a','implicit',bvar(0),eqType))
+    const expectedValue=binder('lam','α','implicit',alphaSort,binder('lam','a','implicit',bvar(0),reflValue))
     return entry.kind==='definition'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
       entry.levelParams[0]==='u'&&stableJson(entry.type)===stableJson(expectedType)&&
       stableJson(entry.value)===stableJson(expectedValue)
+  }
+  if(name==='eq_true'){
+    const p=bvar(1),truth=constant('True')
+    const iff=appExpr(constant('Iff.intro'),p,truth,
+      binder('lam','x','default',p,constant('trivial')),
+      binder('lam','x','default',truth,bvar(1)))
+    const expectedType=binder('forallE','p','implicit',sortZero,
+      binder('forallE','h','default',bvar(0),
+        appExpr(constant('Eq',[succZero]),sortZero,bvar(1),truth)))
+    const expectedValue=binder('lam','p','implicit',sortZero,
+      binder('lam','h','default',bvar(0),appExpr(constant('propext'),p,truth,iff)))
+    return entry.kind==='theorem'&&entry.levelParams.length===0&&
+      stableJson(entry.type)===stableJson(expectedType)&&stableJson(entry.value)===stableJson(expectedValue)
+  }
+  if(name==='eq_self'){
+    if(entry.kind!=='theorem'||entry.levelParams.length!==1||typeof entry.levelParams[0]!=='string')return false
+    const level={kind:'param',name:entry.levelParams[0]},alphaSort={kind:'sort',level}
+    const inner=appExpr(constant('Eq',[level]),bvar(1),bvar(0),bvar(0))
+    const type=binder('forallE','α','implicit',alphaSort,
+      binder('forallE','a','default',bvar(0),appExpr(constant('Eq',[succZero]),sortZero,inner,constant('True'))))
+    const value=binder('lam','α','implicit',alphaSort,
+      binder('lam','a','default',bvar(0),appExpr(constant('eq_true'),inner,
+        appExpr(constant('rfl',[level]),bvar(1),bvar(0)))))
+    return stableJson(entry.type)===stableJson(type)&&stableJson(entry.value)===stableJson(value)
+  }
+  if(name==='of_eq_true'){
+    const equality=appExpr(constant('Eq',[succZero]),sortZero,bvar(0),constant('True'))
+    const type=binder('forallE','p','implicit',sortZero,
+      binder('forallE','h','default',equality,bvar(1)))
+    return entry.kind==='theorem'&&entry.levelParams.length===0&&stableJson(entry.type)===stableJson(type)
   }
   return false
 }
@@ -175,6 +219,8 @@ function proofText(proof){
   if(proof.kind==='falseElim')return `SCFalseElim (${formulaText(proof.target)}) (${proofText(proof.proof)})`
   if(proof.kind==='id')return `SCId (${proofText(proof.proof)})`
   if(proof.kind==='natRefl')return `SCNatRefl (${natTermText(proof.term)})`
+  if(proof.kind==='eqSelf')return `SCEqSelf (${proofText(proof.proof)})`
+  if(proof.kind==='ofEqTrue')return `SCOfEqTrue (${proofText(proof.proof)})`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
   if(proof.kind==='app')return `SCApp (${formulaText(proof.domain)}) (${proofText(proof.function)}) (${proofText(proof.argument)})`
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
@@ -196,6 +242,25 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
     if(!certifiedSourceDependency(dependencyEvidence,'trivial'))
       fail('trivial requires exact exported declaration type/body evidence with no universe parameters')
     return {proof:{kind:'trueIntro'},formula:{kind:'true'},dependencies:['trivial']}
+  }
+  const ofEqTrue=namedApp(expr,'of_eq_true',2)
+  if(ofEqTrue){
+    for(const name of ['of_eq_true','eq_self','eq_true','rfl','trivial','propext'])
+      if(!certifiedSourceDependency(dependencyEvidence,name)) {
+        fail(`${name} requires exact exported transitive declaration evidence`)
+      }
+    const target=formulaOf(context,ofEqTrue[0])
+    if(target.kind!=='natEq'||stableJson(target.left)!==stableJson(target.right))
+      fail('of_eq_true source target must be exact Nat reflexivity')
+    const eqSelf=namedApp(ofEqTrue[1],'eq_self',2,[{kind:'succ',of:{kind:'zero'}}])
+    if(!eqSelf||stableJson(eqSelf[0])!==stableJson(natType))
+      fail('of_eq_true premise must be exact Nat eq_self at the pinned universe')
+    const term=natTermOf(context,eqSelf[1])
+    if(stableJson(target.left)!==stableJson(term)||stableJson(target.right)!==stableJson(term))
+      fail('eq_self value differs from the exact Nat target endpoints')
+    const natEquality={kind:'natEq',left:term,right:term}
+    return {proof:{kind:'ofEqTrue',proof:{kind:'eqSelf',proof:{kind:'natRefl',term}}},
+      formula:natEquality,dependencies:['rfl','trivial','propext','eq_true','eq_self','of_eq_true']}
   }
   const expressionHead=appParts(expr).head
   if(expressionHead?.kind==='const'&&expressionHead.name==='False.elim'&&
@@ -278,6 +343,7 @@ function formulaAsGoal(formula,propNames,natNames,typedNat=false){
   if(formula.kind==='true')return 'True'
   if(formula.kind==='false')return 'False'
   if(formula.kind==='natEq')return `(${natTermGoal(formula.left,natNames,typedNat)} = ${natTermGoal(formula.right,natNames,typedNat)})`
+  if(formula.kind==='propEqTrue')return `(${formulaAsGoal(formula.proposition,propNames,natNames,typedNat)} = True)`
   return formula.kind==='imp'?`(${formulaAsGoal(formula.left,propNames,natNames,typedNat)} \\<longrightarrow> ${formulaAsGoal(formula.right,propNames,natNames,typedNat)})`:
     `(${formulaAsGoal(formula.left,propNames,natNames,typedNat)} \\<and> ${formulaAsGoal(formula.right,propNames,natNames,typedNat)})`
 }
@@ -343,7 +409,8 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
 
   const bodyProof=proofOf(context,value,dependencyEvidence)
   const evidenceNames=dependencyEvidence.map(item=>item?.name)
-  const expectedNames=['rfl','trivial'].filter(name=>bodyProof.dependencies.includes(name))
+  const expectedNames=['rfl','trivial','propext','eq_true','eq_self','of_eq_true']
+    .filter(name=>bodyProof.dependencies.includes(name))
   if(new Set(evidenceNames).size!==evidenceNames.length||stableJson(evidenceNames)!==stableJson(expectedNames))
     fail('dependency evidence must exactly match used source constants in canonical order')
   if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula))

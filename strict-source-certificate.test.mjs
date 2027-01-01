@@ -357,6 +357,61 @@ test('certifies the rfl alias only with its exact exported definition and signat
     dependencyEvidence:[rflEnvironment]}),/rfl certificate carrier is not exactly Nat/)
 })
 
+test('reconstructs of_eq_true (eq_self n) only with exact transitive declaration bodies',()=>{
+  const zero={kind:'zero'},succZero={kind:'succ',of:zero}
+  const c=(name,levels=[])=>({kind:'const',name,levels})
+  const app3=(head,a,b,d)=>apps(head,a,b,d)
+  const numeral=canonicalOfNat(1)
+  const natEqOne=natEq(numeral,numeral)
+  const value=apps(c('of_eq_true'),natEqOne,
+    apps(c('eq_self',[succZero]),natType,numeral))
+  const bvar0=bvar(0),bvar1=bvar(1),bvar2=bvar(2)
+  const sort0={kind:'sort',level:zero}
+  const rflLevel={kind:'param',name:'u'}
+  const rflType=forall('α',{kind:'sort',level:rflLevel},
+    forall('a',bvar0,app3(c('Eq',[rflLevel]),bvar1,bvar0,bvar0),'implicit'),'implicit')
+  const rflValue=lam('α',{kind:'sort',level:rflLevel},
+    lam('a',bvar0,apps(c('Eq.refl',[rflLevel]),bvar1,bvar0),'implicit'),'implicit')
+  const rfl={name:'rfl',kind:'definition',levelParams:['u'],type:rflType,value:rflValue}
+  const trivial={name:'trivial',kind:'theorem',levelParams:[],type:c('True'),value:c('True.intro')}
+  const propextType=forall('a',sort0,forall('b',sort0,
+    forall('h',apps(c('Iff'),bvar1,bvar0),
+      app3(c('Eq',[succZero]),sort0,bvar2,bvar1),'default'),'implicit'),'implicit')
+  const propext={name:'propext',kind:'axiom',levelParams:[],type:propextType}
+  const eqTrueType=forall('p',sort0,forall('h',bvar0,
+    apps(c('Eq',[succZero]),sort0,bvar1,c('True')),'default'),'implicit')
+  const eqTrueValue=lam('p',sort0,lam('h',bvar0,
+    app3(c('propext'),bvar1,c('True'),
+      apps(c('Iff.intro'),bvar1,c('True'),lam('x',bvar1,c('trivial')),lam('x',c('True'),bvar1))),'default'),'implicit')
+  const eqTrue={name:'eq_true',kind:'theorem',levelParams:[],type:eqTrueType,value:eqTrueValue}
+  const eqSelfType=forall('α',{kind:'sort',level:{kind:'param',name:'u_1'}},
+    forall('a',bvar0,app3(c('Eq',[succZero]),sort0,
+      app3(c('Eq',[{kind:'param',name:'u_1'}]),bvar1,bvar0,bvar0),c('True')),'default'),'implicit')
+  const eqSelfValue=lam('α',{kind:'sort',level:{kind:'param',name:'u_1'}},
+    lam('a',bvar0,apps(c('eq_true'),
+      app3(c('Eq',[{kind:'param',name:'u_1'}]),bvar1,bvar0,bvar0),
+      apps(c('rfl',[{kind:'param',name:'u_1'}]),bvar1,bvar0)),'default'),'implicit')
+  const eqSelf={name:'eq_self',kind:'theorem',levelParams:['u_1'],type:eqSelfType,value:eqSelfValue}
+  const ofEqTrue={name:'of_eq_true',kind:'theorem',levelParams:[],
+    type:forall('p',sort0,forall('h',apps(c('Eq',[succZero]),sort0,bvar0,c('True')),bvar1,'default'),'implicit'),
+    value:lam('p',sort0,lam('h',apps(c('Eq',[succZero]),sort0,bvar0,c('True')),bvar0,'default'),'implicit')}
+  const deps=[rfl,trivial,propext,eqTrue,eqSelf,ofEqTrue]
+  const result=reconstructStrictSourceCertificate({typeRaw:natEqOne,valueRaw:value,dependencyEvidence:deps})
+  assert.equal(result.proof,'SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 1)))')
+  for(const [name,mutate] of [
+    ['propext',entry=>entry.type.body.body.body.domain={kind:'const',name:'False',levels:[]}],
+    ['eq_true',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
+    ['eq_self',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
+    ['of_eq_true',entry=>entry.type.body.body=bvar(0)]
+  ]){
+    const changed=structuredClone(deps)
+    mutate(changed.find(entry=>entry.name===name))
+    assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEqOne,valueRaw:value,dependencyEvidence:changed}),
+      /exact exported transitive declaration evidence/,
+      `tampered ${name} evidence must fail closed`)
+  }
+})
+
 test('rejects altered Eq.refl endpoints, universes, carriers, and computed or malformed Nat terms',()=>{
   const n=bvar(0)
   const type=forall('n',natType,natEq(n,n))
