@@ -45,6 +45,10 @@ const selected = [
   'strict_cert_third_atom',
   'strict_cert_true_intro',
   'strict_generated_proof_aux',
+  'strict_generated_applied_aux',
+  'strict_generated_dependent_aux',
+  'strict_reject_generated_aux_unused_argument',
+  'strict_generated_aux_argument_dependency',
   'strict_cert_false_elim',
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
@@ -77,6 +81,8 @@ const expectedCertificateNames=[
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
   'strict_generated_proof_aux',
+  'strict_generated_applied_aux','strict_generated_dependent_aux',
+  'strict_generated_aux_argument_dependency',
   'strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
   'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable'
 ].sort()
@@ -94,6 +100,12 @@ const generatedAuxCertificate=certificatePlan.certificates.find(item=>item.name.
 assert.ok(generatedAuxCertificate,'a closed theorem that depends on private proof auxiliaries must be certified')
 assert.equal(generatedAuxCertificate.formula,'SCTrue')
 assert.equal(generatedAuxCertificate.proof,'SCTrueIntro')
+for(const name of ['strict_generated_applied_aux','strict_generated_dependent_aux']){
+  assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
+    `${name} must retain exact applied helper arguments and recursively checked body evidence`)
+}
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_reject_generated_aux_unused_argument')),
+  'an unused helper proof argument with an axiom must still reject the certificate')
 const trivialCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_trivial_wrapper'))
 assert.ok(trivialCertificate,'trivial must be certified only with its exact exported declaration body/type evidence')
 assert.equal(trivialCertificate.formula,'SCTrue')

@@ -8203,7 +8203,8 @@ private inductive StrictCertProof where
   | trueIntro
   | trivial
   | rflNatRefl (term : StrictCertNatTerm)
-  | dependency (name : Name) (proof : StrictCertProof)
+  | dependency (name : Name) (argumentProofs : Array StrictCertProof)
+      (proof : StrictCertProof)
   | falseElim (target : StrictCertFormula) (proof : StrictCertProof)
   | id (proof : StrictCertProof)
   | natRefl (term : StrictCertNatTerm)
@@ -8225,7 +8226,8 @@ private structure StrictCertData where
 private partial def strictCertDependencies : StrictCertProof → Array Name
   | .trivial => #[``trivial]
   | .rflNatRefl _ => #[``rfl]
-  | .dependency name proof => #[name] ++ strictCertDependencies proof
+  | .dependency name argumentProofs proof =>
+      #[name] ++ argumentProofs.flatMap strictCertDependencies ++ strictCertDependencies proof
   | .falseElim _ proof => strictCertDependencies proof
   | .id proof => strictCertDependencies proof
   | .lam body => strictCertDependencies body
@@ -8391,7 +8393,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
   | _ =>
       let head := proof.getAppFn
       let args := proof.getAppArgs
-      if let .const name levels := proof.consumeMData then
+      if let .const name levels := head.consumeMData then
         if strictGeneratedProofAuxName name then
           if dependencyStack.contains name then
             return .error "generated proof auxiliary dependency cycle"
@@ -8399,20 +8401,58 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
             return .error "generated proof auxiliary has unsupported universe arguments"
           match env.find? name with
           | some (.thmInfo info) =>
-              unless info.levelParams.isEmpty && info.type.consumeMData == goal.consumeMData do
-                return .error "generated proof auxiliary has a different exact declaration type"
+              unless info.levelParams.isEmpty do
+                return .error "generated proof auxiliary has declaration universe parameters"
               if info.value.hasSorry || info.value.hasMVar || info.value.hasFVar then
                 return .error "generated proof auxiliary body is not a closed kernel term"
-              if info.type.isForall then
-                return .error "generated proof auxiliary theorem telescope is unsupported"
-              let child ← strictCertProof? env context goal info.value (dependencyStack.push name)
+              let mut helperType := info.type.consumeMData
+              let mut helperValue := info.value.consumeMData
+              let mut argumentProofs : Array StrictCertProof := #[]
+              let mut argumentIndex := 0
+              while let .forallE _ domain codomain binderInfo := helperType do
+                unless argumentIndex < args.size do
+                  return .error "generated proof auxiliary application is under-applied"
+                let some argument := args[argumentIndex]? | return .error "missing generated auxiliary argument"
+                let .lam _ valueDomain valueBody valueBinderInfo := helperValue
+                  | return .error "generated proof auxiliary value does not preserve its declaration binders"
+                unless domain.consumeMData == valueDomain.consumeMData && binderInfo == valueBinderInfo do
+                  return .error "generated proof auxiliary lambda domain differs from its exact declaration binder"
+                let argumentType ← Meta.inferType argument
+                unless argumentType.consumeMData == domain.consumeMData do
+                  return .error "generated proof auxiliary argument has a different exact binder type"
+                if domain.consumeMData == mkSort .zero then
+                  match ← strictCertFormula? context argument with
+                  | .error error => return .error s!"generated proof auxiliary proposition argument: {error}"
+                  | .ok _ => pure ()
+                else if domain.consumeMData == mkConst ``Nat then
+                  match ← strictCertNatTerm? context argument with
+                  | .error error => return .error s!"generated proof auxiliary Nat argument: {error}"
+                  | .ok _ => pure ()
+                else
+                  let domainSort ← Meta.inferType domain
+                  unless ← Meta.isDefEq domainSort (mkSort .zero) do
+                    return .error "generated proof auxiliary has an unsupported data or instance binder"
+                  let expectedFormula ← strictCertFormula? context domain
+                  match expectedFormula with
+                  | .error error => return .error s!"generated proof auxiliary proof binder: {error}"
+                  | .ok _ => pure ()
+                  match ← strictCertProof? env context domain argument (dependencyStack.push name) with
+                  | .error error => return .error s!"generated proof auxiliary proof argument: {error}"
+                  | .ok argumentProof => argumentProofs := argumentProofs.push argumentProof
+                helperType := codomain.instantiate1 argument
+                helperValue := valueBody.instantiate1 argument
+                argumentIndex := argumentIndex + 1
+              unless argumentIndex == args.size do
+                return .error "generated proof auxiliary application has extra arguments"
+              if helperValue.isLambda then
+                return .error "generated proof auxiliary value has unmatched lambda binders"
+              unless helperType.consumeMData == goal.consumeMData do
+                return .error "generated proof auxiliary application has a different exact result type"
+              let child ← strictCertProof? env context goal helperValue (dependencyStack.push name)
               match child with
-              | .ok term => return .ok (.dependency name term)
+              | .ok term => return .ok (.dependency name argumentProofs term)
               | .error error => return .error error
           | _ => return .error "generated proof auxiliary is not a theorem declaration"
-      else if let some name := head.constName? then
-        if strictGeneratedProofAuxName name then
-          return .error "generated proof auxiliary applications are unsupported"
       if strictConstExact head ``True.intro && args.isEmpty then
         unless goal.isConstOf ``True do
           return .error "True.intro has a non-True exact goal"
@@ -8625,7 +8665,7 @@ private partial def strictCertProofText : StrictCertProof → String
   | .trueIntro => "SCTrueIntro"
   | .trivial => "SCTrueIntro"
   | .rflNatRefl term => s!"SCNatRefl ({strictCertNatTermText term})"
-  | .dependency _ proof => strictCertProofText proof
+  | .dependency _ _ proof => strictCertProofText proof
   | .falseElim target proof => s!"SCFalseElim ({strictCertFormulaText target}) ({strictCertProofText proof})"
   | .id proof => s!"SCId ({strictCertProofText proof})"
   | .natRefl term => s!"SCNatRefl ({strictCertNatTermText term})"

@@ -386,9 +386,71 @@ test('recursively checks exact generated private proof auxiliaries and rejects c
     /unsupported universe arguments/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
     valueRaw:apps(sourceValue,constExpr('True')),dependencyEvidence:[outer,inner]}),
-    /applications are unsupported/)
+    /application has extra arguments/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
     dependencyEvidence:[outer,inner,{...inner,name:'Other._proof_3'}]}),/exactly match used source constants/)
+})
+
+test('checks applied auxiliary binders, dependent argument types, and unused proof arguments',()=>{
+  const propHelperName='StrictProofTermEquality._proof_7'
+  const propHelperType=forall('P',sortProp,forall('h',bvar(0),bvar(1)))
+  const propHelperValue=lam('P',sortProp,lam('h',bvar(0),bvar(0)))
+  const propSourceType=forall('P',sortProp,forall('h',bvar(0),bvar(1)))
+  const propSourceValue=lam('P',sortProp,lam('h',bvar(0),
+    apps(constExpr(propHelperName),bvar(1),bvar(0))))
+  const propEntry={name:propHelperName,kind:'theorem',levelParams:[],type:propHelperType,value:propHelperValue}
+  const propResult=reconstructStrictSourceCertificate({typeRaw:propSourceType,valueRaw:propSourceValue,
+    dependencyEvidence:[propEntry]})
+  assert.equal(propResult.formula,'SCImp (SCAtom 0) (SCAtom 0)')
+  assert.equal(propResult.proof,'SCLam (SCHyp 0)')
+
+  const argumentInnerName='StrictProofTermEquality._proof_10'
+  const argumentOuterName='StrictProofTermEquality._proof_11'
+  const argumentInner={name:argumentInnerName,kind:'theorem',levelParams:[],type:constExpr('True'),
+    value:constExpr('True.intro')}
+  const argumentOuter={name:argumentOuterName,kind:'theorem',levelParams:[],
+    type:forall('unused',constExpr('True'),constExpr('True')),
+    value:lam('unused',constExpr('True'),constExpr('True.intro'))}
+  const nestedArgumentValue=apps(constExpr(argumentOuterName),constExpr(argumentInnerName))
+  const nestedArgument=reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:nestedArgumentValue,
+    dependencyEvidence:[argumentOuter,argumentInner]})
+  assert.equal(nestedArgument.proof,'SCTrueIntro')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:nestedArgumentValue,
+    dependencyEvidence:[argumentOuter]}),/generated proof auxiliary requires an exact theorem declaration/)
+
+  const natHelperName='StrictProofTermEquality._proof_8'
+  const natHelperType=forall('n',natType,forall('h',natEq(bvar(0),bvar(0)),natEq(bvar(1),bvar(1))))
+  const natHelperValue=lam('n',natType,lam('h',natEq(bvar(0),bvar(0)),bvar(0)))
+  const natSourceType=forall('n',natType,forall('h',natEq(bvar(0),bvar(0)),natEq(bvar(1),bvar(1))))
+  const natSourceValue=lam('n',natType,lam('h',natEq(bvar(0),bvar(0)),
+    apps(constExpr(natHelperName),bvar(1),bvar(0))))
+  const natEntry={name:natHelperName,kind:'theorem',levelParams:[],type:natHelperType,value:natHelperValue}
+  const natResult=reconstructStrictSourceCertificate({typeRaw:natSourceType,valueRaw:natSourceValue,
+    dependencyEvidence:[natEntry]})
+  assert.equal(natResult.formula,
+    'SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable (0))) (SCNatEq (SCNatVariable (0)) (SCNatVariable (0)))')
+  assert.equal(natResult.proof,'SCLam (SCHyp 0)')
+
+  const unusedHelperName='StrictProofTermEquality._proof_9'
+  const unusedType=forall('P',sortProp,forall('h',bvar(0),forall('unused',constExpr('True'),bvar(2))))
+  const unusedValue=lam('P',sortProp,lam('h',bvar(0),lam('unused',constExpr('True'),bvar(0))))
+  const forbidden={kind:'const',name:'Forbidden.sourceAxiom',levels:[]}
+  const unusedSourceValue=lam('P',sortProp,lam('h',bvar(0),
+    apps(constExpr(unusedHelperName),bvar(1),bvar(0),forbidden)))
+  const unusedEntry={name:unusedHelperName,kind:'theorem',levelParams:[],type:unusedType,value:unusedValue}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:propSourceType,valueRaw:unusedSourceValue,
+    dependencyEvidence:[unusedEntry]}),/not a supported local proof/)
+
+  const wrongProofArgument=lam('P',sortProp,lam('h',bvar(0),
+    apps(constExpr(propHelperName),bvar(1),constExpr('True.intro'))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:propSourceType,valueRaw:wrongProofArgument,
+    dependencyEvidence:[propEntry]}),/different exact binder formula|different exact declaration conclusion/)
+  const wrongHelperLambda={...propEntry,value:lam('P',sortProp,lam('h',constExpr('False'),bvar(0)))}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:propSourceType,valueRaw:propSourceValue,
+    dependencyEvidence:[wrongHelperLambda]}),/lambda domain differs/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:propSourceType,
+    valueRaw:lam('P',sortProp,lam('h',bvar(0),app(constExpr(propHelperName),bvar(1)))),
+    dependencyEvidence:[propEntry]}),/under-applied/)
 })
 
 test('rejects altered Eq.refl endpoints, universes, carriers, and computed or malformed Nat terms',()=>{
