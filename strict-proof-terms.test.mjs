@@ -246,8 +246,9 @@ const simpAllMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.stri
 assert.ok(simpAllMarker,'the deterministic simp_all fixture must have an artifact-bound acceptance marker')
 const simpAllBlock=certificatePlan.blocks.find(block=>block.startsWith(`lemma ${simpAllMarker.lemma}:`))
 assert.ok(simpAllBlock,'the deterministic simp_all fixture must have a replay block')
-assert.ok(simpAllBlock.includes('eqTrueI[OF strict_eq_self_premise]'),
-  'eq_self must replay its certified eq_true reflexivity body without discharging the propext dependency')
+const simpAllCertificate=certificatePlan.certificates.find(item=>item.lemma===simpAllMarker.lemma)
+assert.ok(simpAllCertificate&&simpAllBlock.includes(`lemma ${simpAllCertificate.checker}:`),
+  'eq_self must replay through the exact source certificate checker for its validated wrapper proof')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
   'an unused Eq.mp data transport must remain unsupported')

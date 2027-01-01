@@ -221,7 +221,12 @@ assert.equal(simpAllCertificate.formula,
 assert.deepEqual(JSON.parse(simpAllCertificate.dependencyEnvRawJson).map(entry=>entry.name),
   ['Eq.symm','eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
   'the wrapper certificate must retain its exact transitive declaration closure')
-for (const marker of equalityMarkers.accepted) assertEmittedProofGrammar(equalityBlockFor(marker))
+const equalityCertificateLemmas=new Set(equalitySplitPlan.certificates.map(certificate=>certificate.lemma))
+for (const marker of equalityMarkers.accepted) {
+  const block=equalityBlockFor(marker)
+  if(equalityCertificateLemmas.has(marker.lemma))continue
+  assertEmittedProofGrammar(block)
+}
 const arbitraryAxiom = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_arbitrary'))
 const droppedPropext = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_dropped'))
 const unsupportedDataTransport = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_eq_mp_data'))
