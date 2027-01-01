@@ -141,13 +141,45 @@ checked and four were not. The four unchecked certificate cases are the three
 `SurveyExample1` in `tests/elab/8815.lean`. Their generated final fact retained
 the lookup `[x0, x1] ! 1`, so Isabelle could not close the translated
 implication. They receive no replay credit. A follow-up changes the explicit
-list-lookup rewrite order and unfolds `One_nat_def`; that candidate still
-requires a clean Isabelle result before these four are counted as checked.
-This run is incomplete coverage, not a full-coverage result.
+list-lookup rewrite order and unfolds `One_nat_def`; the later run 53059489631
+replayed all four cases. This run is incomplete coverage, not a full-coverage
+result.
 
 The durable report is
 [`proof-term-coverage-53055911797.json`](../reports/proof-term-coverage-53055911797.json),
 SHA-256 `24480dea04da46eeceae150778efd0abf24825ebf7a568df37e70408ed82ebac`.
+
+### Full-scope measurement 8
+
+Run [53059489631](https://github.com/stockedge/lean4-isabelle/actions/runs/53059489631),
+at translator commit `7edad2844c6a1813e2f12818c6c7240f5069a39e`, selected all
+23,039 candidates. It accepted 312 strict proof terms and Isabelle replayed
+all 312. The report records 19,918 rejections, including 2,070 independently
+validated non-proof classifications; 17,848 rejections remain unclassified.
+Another 2,809 candidates have no marker and 177 markers remain unmatched,
+leaving 20,657 unresolved inventory candidates. This is incomplete full-scope
+coverage.
+
+Relative to run 53055911797, this run accepted four additional declarations:
+`tests/elab/1549.lean:8` and `tests/elab/skipAssignedInstances.lean:41`
+(`iff_of_true`), `tests/elab/753.lean:8` (`true_iff_true`), and
+`tests/elab/etaStructMajor.lean:19` (`tautext`). One declaration accepted in
+run 53055911797, `tests/elab/try_eval_suggest.lean:36`, was rejected here with
+an `of_eq_true` proof depending on `propext`. Its `first | rfl | simp_all`
+choice can vary with the first tactic that succeeds, so the earlier acceptance
+is not counted as evidence in this run.
+
+The report records 12 accepted source-term certificates, all 12 checked by
+Isabelle. These certificates are a subset of the 312 strict proof-term
+acceptances. The other 300 accepted terms do not yet have an independently
+reconstructed source-term certificate, so the separate strict full-coverage
+gate remains failing. The inventory unresolved count above follows the
+proof-term classification and does not include this additional certificate
+coverage gap.
+
+The durable report is
+[`proof-term-coverage-53059489631.json`](../reports/proof-term-coverage-53059489631.json),
+SHA-256 `0de66086a2fe3cdec8fc74d580870ecff425d7ddb58e68df2e74a88ac8861878`.
 
 ### Earlier full-scope measurement
 
