@@ -9440,14 +9440,18 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       let axiomUsesMatch := proofAxioms == strictUniqueNames axs
       let onlyDeclaredPropext := axs.size == 1 && axs[0]! == ``propext && strictPropextSignatureCertified env
       let propextOnly := onlyDeclaredPropext && proofAxioms == #[``propext]
+      if value.hasSorry then
+        let why := "proof-hole"
+        out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+        IO.println s!"PROOF_TERM_REJECT {n} {why}"
+        continue
       if !strictProofHasVisibleEqBodies env value then
         let why := "missing-exported-declaration-body"
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"
         continue
-      if value.hasSorry || !axiomUsesMatch || (!axs.isEmpty && !propextOnly) then
-        let why := if value.hasSorry then "proof-hole"
-          else if !axs.isEmpty && !onlyDeclaredPropext then "axiom-dependency"
+      if !axiomUsesMatch || (!axs.isEmpty && !propextOnly) then
+        let why := if !axs.isEmpty && !onlyDeclaredPropext then "axiom-dependency"
           else "axiom-use-mismatch"
         out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
         IO.println s!"PROOF_TERM_REJECT {n} {why}"

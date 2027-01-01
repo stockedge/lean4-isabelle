@@ -138,4 +138,8 @@ theorem strict_reject_of_eq_true_axiom (P : Prop) : P := of_eq_true (strict_forb
 theorem strict_reject_axiom_symm (a b : Nat) : b = a :=
   Eq.symm (strict_forbidden_equality a b)
 
+theorem strict_reject_proof_hole_eq_trans (a b c : Nat) (hbc : b = c) : a = c := by
+  have hab : a = b := by sorry
+  exact Eq.trans hab hbc
+
 end StrictProofTermEquality
