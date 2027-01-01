@@ -8566,7 +8566,7 @@ private def strictCertIsabellePreamble : String :=
   "  then show ?case by (auto intro: strict_cert_typing.strict_cert_id)\n" ++
   "next\n" ++
   "  case (SCNatRefl n)\n" ++
-  "  then show ?case by (auto intro: strict_cert_typing.strict_cert_nat_refl)\n" ++
+  "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_nat_refl)\n" ++
   "next\n" ++
   "  case (SCLam p)\n" ++
   "  then show ?case\n" ++
@@ -8634,7 +8634,7 @@ private def strictCertIsabellePreamble : String :=
   "lemma strict_cert_bad_nat_refl_rejected: \"\\<not> strict_cert_check [] (SCNatRefl (SCNatLiteral 0)) (SCNatEq (SCNatLiteral 0) (SCNatLiteral 1))\" by simp\n" ++
   "fun strict_cert_nat_value :: \"nat list \\<Rightarrow> strict_cert_nat \\<Rightarrow> nat\" where\n" ++
   "  \"strict_cert_nat_value xs (SCNatVariable n) = nth xs n\"\n" ++
-  "  \"strict_cert_nat_value xs SCNatZero = 0\"\n| \"strict_cert_nat_value xs (SCNatOfNat n) = n\"\n| \"strict_cert_nat_value xs (SCNatLiteral n) = n\"\n| \"strict_cert_nat_value xs (SCNatSuccessor n) = Suc (strict_cert_nat_value xs n)\"\n" ++
+  "| \"strict_cert_nat_value xs SCNatZero = 0\"\n| \"strict_cert_nat_value xs (SCNatOfNat n) = n\"\n| \"strict_cert_nat_value xs (SCNatLiteral n) = n\"\n| \"strict_cert_nat_value xs (SCNatSuccessor n) = Suc (strict_cert_nat_value xs n)\"\n" ++
   "fun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> nat list \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_holds r xs (SCAtom n) = r n\"\n| \"strict_cert_holds r xs (SCNatEq a b) = (strict_cert_nat_value xs a = strict_cert_nat_value xs b)\"\n| \"strict_cert_holds r xs (SCImp A B) = (strict_cert_holds r xs A \\<longrightarrow> strict_cert_holds r xs B)\"\n| \"strict_cert_holds r xs (SCAnd A B) = (strict_cert_holds r xs A \\<and> strict_cert_holds r xs B)\"\n" ++
   "| \"strict_cert_holds r xs SCTrue = True\"\n| \"strict_cert_holds r xs SCFalse = False\"\n" ++

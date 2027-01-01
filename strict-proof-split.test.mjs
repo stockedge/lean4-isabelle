@@ -48,7 +48,7 @@ next
   then show ?case by (auto intro: strict_cert_typing.strict_cert_id)
 next
   case (SCNatRefl n)
-  then show ?case by (auto intro: strict_cert_typing.strict_cert_nat_refl)
+  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_nat_refl)
 next
   case (SCLam p)
   then show ?case
@@ -116,7 +116,7 @@ lemma strict_cert_bad_id_rejected: "\<not> strict_cert_check [] (SCId (SCHyp 0))
 lemma strict_cert_bad_nat_refl_rejected: "\<not> strict_cert_check [] (SCNatRefl (SCNatLiteral 0)) (SCNatEq (SCNatLiteral 0) (SCNatLiteral 1))" by simp
 fun strict_cert_nat_value :: "nat list \<Rightarrow> strict_cert_nat \<Rightarrow> nat" where
   "strict_cert_nat_value xs (SCNatVariable n) = nth xs n"
-  "strict_cert_nat_value xs SCNatZero = 0"
+| "strict_cert_nat_value xs SCNatZero = 0"
 | "strict_cert_nat_value xs (SCNatOfNat n) = n"
 | "strict_cert_nat_value xs (SCNatLiteral n) = n"
 | "strict_cert_nat_value xs (SCNatSuccessor n) = Suc (strict_cert_nat_value xs n)"
@@ -205,7 +205,7 @@ test('splitter independently binds True, False, and direct id source certificate
     sourceCertificateBlock({id:'l3',name:'nat_refl',line:4,typeRaw:natVariableType,valueRaw:natVariableValue})+'end\n'
   const plan=splitStrictProofTheory(checkedTheory)
   assert.deepEqual(plan.certificates.map(item=>item.name),['truth','false_elim','id_wrapper','nat_refl'])
-  assert.match(checkedTheory,/strict_cert_check \[\] \(SCNatRefl \(SCNatVariable 0\)\) \(SCNatEq \(SCNatVariable 0\) \(SCNatVariable 0\)\)/)
+  assert.match(checkedTheory,/strict_cert_check \[\] \(SCNatRefl \(SCNatVariable \(0\)\)\) \(SCNatEq \(SCNatVariable \(0\)\) \(SCNatVariable \(0\)\)\)/)
   assert.match(checkedTheory,/fix x0 :: nat/)
   assert.ok(checkedTheory.includes('strict_cert_holds (\\<lambda>i. nth [] i) [x0]'),
     'Nat variables must be supplied through the typed Nat valuation')
@@ -220,8 +220,8 @@ test('splitter independently binds True, False, and direct id source certificate
   const malformedId=checkedTheory.replace('proof "SCLam (SCId (SCHyp 0))"',
     'proof "SCLam (SCId (SCHyp 1))"')
   assert.throws(()=>splitStrictProofTheory(malformedId),/does not match|differs|certificate/)
-  const malformedNatRefl=checkedTheory.replace('proof "SCNatRefl (SCNatVariable 0)"',
-    'proof "SCNatRefl (SCNatVariable (Suc 0))"')
+  const malformedNatRefl=checkedTheory.replace('proof "SCNatRefl (SCNatVariable (0))"',
+    'proof "SCNatRefl (SCNatVariable ((Suc 0)))"')
   assert.throws(()=>splitStrictProofTheory(malformedNatRefl),/does not match|differs|certificate/)
 })
 

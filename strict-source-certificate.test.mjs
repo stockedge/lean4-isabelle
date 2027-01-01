@@ -224,27 +224,43 @@ test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical O
   assert.equal(zeroProof.formula,'SCNatEq (SCNatLiteral 0) (SCNatLiteral 0)')
   assert.equal(zeroProof.proof,'SCNatRefl (SCNatLiteral 0)')
   assert.equal(zeroProof.bodyGoalText,'(0 = 0)')
+  assert.equal(zeroProof.goalText,'((0::nat) = (0::nat))')
   const zeroConstructor=constExpr('Nat.zero')
   const zeroConstructorProof=reconstructStrictSourceCertificate({
     typeRaw:natEq(zeroConstructor,zeroConstructor),valueRaw:eqRefl(zeroConstructor)})
   assert.equal(zeroConstructorProof.formula,'SCNatEq (SCNatZero) (SCNatZero)')
   assert.equal(zeroConstructorProof.proof,'SCNatRefl (SCNatZero)')
+  assert.equal(zeroConstructorProof.goalText,'((0::nat) = (0::nat))')
 
   const successor=natSucc(natLit(1))
   const succProof=reconstructStrictSourceCertificate({typeRaw:natEq(successor,successor),valueRaw:eqRefl(successor)})
   assert.equal(succProof.formula,'SCNatEq (SCNatSuccessor (SCNatLiteral 1)) (SCNatSuccessor (SCNatLiteral 1))')
   assert.equal(succProof.proof,'SCNatRefl (SCNatSuccessor (SCNatLiteral 1))')
+  assert.equal(succProof.goalText,'((Suc (1::nat)) = (Suc (1::nat)))')
+  assert.equal(succProof.bodyGoalText,'(Suc (1) = Suc (1))')
 
   const ofNat=canonicalOfNat(7)
   const ofNatProof=reconstructStrictSourceCertificate({typeRaw:natEq(ofNat,ofNat),valueRaw:eqRefl(ofNat)})
   assert.equal(ofNatProof.formula,'SCNatEq (SCNatOfNat 7) (SCNatOfNat 7)')
   assert.equal(ofNatProof.proof,'SCNatRefl (SCNatOfNat 7)')
+  assert.equal(ofNatProof.goalText,'((7::nat) = (7::nat))')
+  assert.equal(ofNatProof.bodyGoalText,'(7 = 7)')
+
+  const zeroOfNat=canonicalOfNat(0)
+  const natEqPremise=natEq(zeroOfNat,zeroOfNat)
+  const natEqImplication=reconstructStrictSourceCertificate({
+    typeRaw:forall('h',natEqPremise,constExpr('True')),
+    valueRaw:lam('h',natEqPremise,constExpr('True.intro'))})
+  assert.deepEqual(natEqImplication,{formula:'SCImp (SCNatEq (SCNatOfNat 0) (SCNatOfNat 0)) (SCTrue)',
+    proof:'SCLam (SCTrueIntro)',
+    goalText:'(((0::nat) = (0::nat)) \\<longrightarrow> True)',
+    bodyGoalText:'((0 = 0) \\<longrightarrow> True)',dataNames:[],propNames:[],natNames:[]})
 
   const variableType=forall('n',natType,natEq(bvar(0),bvar(0)))
   const variableValue=lam('n',natType,eqRefl(bvar(0)))
   const variableProof=reconstructStrictSourceCertificate({typeRaw:variableType,valueRaw:variableValue})
-  assert.deepEqual(variableProof,{formula:'SCNatEq (SCNatVariable 0) (SCNatVariable 0)',
-    proof:'SCNatRefl (SCNatVariable 0)',
+  assert.deepEqual(variableProof,{formula:'SCNatEq (SCNatVariable (0)) (SCNatVariable (0))',
+    proof:'SCNatRefl (SCNatVariable (0))',
     goalText:'(\\<forall>x0::nat. (x0 = x0))',bodyGoalText:'(x0 = x0)',
     dataNames:['x0'],propNames:[],natNames:['x0']})
   assertStrictSourceCertificate({typeRawJson:JSON.stringify(variableType),valueRawJson:JSON.stringify(variableValue),
@@ -257,7 +273,7 @@ test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical O
   const mixedValue=lam('P',sortProp,lam('n',natType,eqRefl(bvar(0))))
   const mixed=reconstructStrictSourceCertificate({typeRaw:mixedType,valueRaw:mixedValue})
   assert.equal(mixed.goalText,'(\\<forall>x0::bool. (\\<forall>x1::nat. (x1 = x1)))')
-  assert.equal(mixed.formula,'SCNatEq (SCNatVariable 0) (SCNatVariable 0)')
+  assert.equal(mixed.formula,'SCNatEq (SCNatVariable (0)) (SCNatVariable (0))')
 })
 
 test('rejects altered Eq.refl endpoints, universes, carriers, and computed or malformed Nat terms',()=>{

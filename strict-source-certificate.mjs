@@ -75,7 +75,7 @@ function natTermOf(context,rawExpr){
 }
 
 function natTermText(term){
-  if(term.kind==='variable')return `SCNatVariable ${isabelleNat(term.index)}`
+  if(term.kind==='variable')return `SCNatVariable (${isabelleNat(term.index)})`
   if(term.kind==='zero')return 'SCNatZero'
   if(term.kind==='ofNat')return `SCNatOfNat ${term.value}`
   if(term.kind==='literal')return `SCNatLiteral ${term.value}`
@@ -83,15 +83,16 @@ function natTermText(term){
   fail(`Nat certificate node ${term.kind} is unsupported`)
 }
 
-function natTermGoal(term,natNames){
+function natTermGoal(term,natNames,typed=false){
   if(term.kind==='variable'){
     if(!natNames[term.index])fail('Nat certificate variable has no source Nat binder')
     return natNames[term.index]
   }
-  if(term.kind==='zero')return '0'
-  if(term.kind==='ofNat')return term.value
-  if(term.kind==='literal')return term.value
-  if(term.kind==='successor')return `(Suc ${natTermGoal(term.term,natNames)})`
+  if(term.kind==='zero')return typed?'(0::nat)':'0'
+  if(term.kind==='ofNat')return typed?`(${term.value}::nat)`:term.value
+  if(term.kind==='literal')return typed?`(${term.value}::nat)`:term.value
+  if(term.kind==='successor')return typed?
+    `(Suc ${natTermGoal(term.term,natNames,true)})`:`Suc (${natTermGoal(term.term,natNames,false)})`
   fail(`Nat certificate node ${term.kind} is unsupported`)
 }
 
@@ -221,13 +222,13 @@ function proofOf(context,rawExpr){
   fail(`proof node ${expr?.kind??'missing'} is not a supported local proof or checked conjunction constructor`)
 }
 
-function formulaAsGoal(formula,propNames,natNames){
+function formulaAsGoal(formula,propNames,natNames,typedNat=false){
   if(formula.kind==='atom')return propNames[formula.index]
   if(formula.kind==='true')return 'True'
   if(formula.kind==='false')return 'False'
-  if(formula.kind==='natEq')return `(${natTermGoal(formula.left,natNames)} = ${natTermGoal(formula.right,natNames)})`
-  return formula.kind==='imp'?`(${formulaAsGoal(formula.left,propNames,natNames)} \\<longrightarrow> ${formulaAsGoal(formula.right,propNames,natNames)})`:
-    `(${formulaAsGoal(formula.left,propNames,natNames)} \\<and> ${formulaAsGoal(formula.right,propNames,natNames)})`
+  if(formula.kind==='natEq')return `(${natTermGoal(formula.left,natNames,typedNat)} = ${natTermGoal(formula.right,natNames,typedNat)})`
+  return formula.kind==='imp'?`(${formulaAsGoal(formula.left,propNames,natNames,typedNat)} \\<longrightarrow> ${formulaAsGoal(formula.right,propNames,natNames,typedNat)})`:
+    `(${formulaAsGoal(formula.left,propNames,natNames,typedNat)} \\<and> ${formulaAsGoal(formula.right,propNames,natNames,typedNat)})`
 }
 
 function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[]){
@@ -246,13 +247,13 @@ function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[]){
         propNames:rest.propNames,natNames:rest.natNames}
     }
     const premise=formulaOf(context,expr.domain)
-    const left=formulaAsGoal(premise,propNames,natNames)
+    const left=formulaAsGoal(premise,propNames,natNames,true)
     const rest=goalFromExpr([...context,{kind:'proof',formula:premise}],expr.body,dataNames,propNames,natNames)
     return {full:`(${left} \\<longrightarrow> ${rest.full})`,body:rest.body,names:rest.names,
       propNames:rest.propNames,natNames:rest.natNames}
   }
   const conclusion=formulaOf(context,expr)
-  const body=formulaAsGoal(conclusion,propNames,natNames)
+  const body=formulaAsGoal(conclusion,propNames,natNames,true)
   return {full:body,body,names:dataNames,propNames,natNames}
 }
 
