@@ -9044,6 +9044,37 @@ private partial def strictCertFormula? (context : Array StrictProofBinder)
       if let .mdata _ body := expression then strictCertFormula? context body
       else return .error "proposition is outside the atom/implication/conjunction fragment"
 
+private partial def strictCertNatAddSourceTerm? (context : Array StrictProofBinder)
+    (expression : Expr) : MetaM (Except String String) := do
+  let expression := expression.consumeMData
+  match expression with
+  | .letE _ domain value body _ =>
+      unless domain.consumeMData == mkConst ``Nat do
+        return .error "Nat addition source has a non-Nat let binder"
+      match ← strictCertNatTerm? context value with
+      | .error error => return .error error
+      | .ok _ => strictCertNatAddSourceTerm? context (body.instantiate1 value)
+  | _ =>
+      let head := expression.getAppFn
+      let args := expression.getAppArgs
+      if strictConstExact head ``HAdd.hAdd [Level.zero, Level.zero, Level.zero] && args.size == 6 then
+        unless args[0]!.consumeMData == mkConst ``Nat && args[1]!.consumeMData == mkConst ``Nat &&
+            args[2]!.consumeMData == mkConst ``Nat && strictNatAddInstanceCertified (← getEnv) args[3]! do
+          return .error "Nat addition source does not use the exact standard Nat instance"
+        let left ← strictCertNatAddSourceTerm? context args[4]!
+        let right ← strictCertNatAddSourceTerm? context args[5]!
+        match left, right with
+        | .ok leftText, .ok rightText => return .ok s!"({leftText} + {rightText})"
+        | .error error, _ => return .error error
+        | _, .error error => return .error error
+      let term ← strictCertNatTerm? context expression
+      match term with
+      | .error error => return .error error
+      | .ok term =>
+          let some value := strictCertClosedNatValue term
+            | return .error "Nat addition source operand is not closed"
+          return .ok s!"({value}::nat)"
+
 private partial def strictCertNatAddNormalizationFactsVisit (expression : Expr)
     (context : Array StrictProofBinder) : MetaM (Except String (Array (String × String))) := do
   let expression := expression.consumeMData
@@ -9061,7 +9092,13 @@ private partial def strictCertNatAddNormalizationFactsVisit (expression : Expr)
       let some leftValue := strictCertClosedNatValue leftTerm | return .error "Nat addition left operand is not closed"
       let some rightValue := strictCertClosedNatValue rightTerm | return .error "Nat addition right operand is not closed"
       let result := leftValue + rightValue
-      let source := s!"((({leftValue}::nat) + ({rightValue}::nat)) = ({result}::nat))"
+      let leftSource ← match ← strictCertNatAddSourceTerm? context args[4]! with
+        | .ok text => pure text
+        | .error error => return .error error
+      let rightSource ← match ← strictCertNatAddSourceTerm? context args[5]! with
+        | .ok text => pure text
+        | .error error => return .error error
+      let source := s!"(({leftSource} + {rightSource}) = ({result}::nat))"
       let smallLiteral := leftValue <= 1 || rightValue <= 1
       let rules := if smallLiteral then
           "One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0"

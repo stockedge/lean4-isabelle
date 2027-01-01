@@ -991,6 +991,21 @@ test('normalizes only closed Nat addition through the exact exported standard de
     'outer addition witness must be ordered before its nested operand witness')
   assert.match(nestedResult.normalizationProof,/by \(simp only: strict_cert_normalization_add_0; simp only: strict_cert_normalization_add_1; rule refl\)/,
     'nested addition rewrites must apply from the outer operation inward')
+  const deepNestedTarget=natEq(
+    addNat(addNat(addNat(canonicalOfNat(0),canonicalOfNat(1)),canonicalOfNat(2)),canonicalOfNat(3)),
+    canonicalOfNat(6))
+  const deepNestedValue=apps(constExpr('of_eq_true'),deepNestedTarget,
+    apps({kind:'const',name:'eq_self',levels:[succZero]},natType,canonicalOfNat(6)))
+  const deepNestedResult=reconstructStrictSourceCertificate({typeRaw:deepNestedTarget,
+    valueRaw:deepNestedValue,dependencyEvidence:dependencies})
+  assert.deepEqual(deepNestedResult.normalizationFacts.map(fact=>fact.source),[
+    '(((((0::nat) + (1::nat)) + (2::nat)) + (3::nat)) = (6::nat))',
+    '((((0::nat) + (1::nat)) + (2::nat)) = (3::nat))',
+    '(((0::nat) + (1::nat)) = (1::nat))'
+  ],'nested addition witnesses must retain exact operand trees in outer-to-inner order')
+  assert.match(deepNestedResult.normalizationProof,
+    /by \(simp only: strict_cert_normalization_add_0; simp only: strict_cert_normalization_add_1; simp only: strict_cert_normalization_add_2; rule refl\)/,
+    'deep nested addition rewrites must apply from the outer operation inward')
   assert.throws(()=>assertStrictSourceCertificateBlock({block:block.replace(`unfolding ${normalizationName}`,''),
     name,line,lemma,checker,marker,proofTermMarker,typeRawJson,valueRawJson,dependencyEnvRawJson,
     formula:result.formula,proof:result.proof}),/differs/)
