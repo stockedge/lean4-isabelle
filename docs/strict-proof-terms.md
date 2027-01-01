@@ -226,3 +226,27 @@ only the 29 replayed certificates receive certificate credit.
 The durable report is
 [`proof-term-coverage-53063284320.json`](../reports/proof-term-coverage-53063284320.json),
 SHA-256 `9ea8294c6394377f9717aaedb1b40b2c5cc98b5259395970bec929f61fcf948b`.
+
+### Full-scope measurement 10
+
+Run [53066230529](https://github.com/stockedge/lean4-isabelle/actions/runs/53066230529),
+at translator commit `b59d2402022eaa3adfb8e341ea95c69f85ba6f45`, selected all
+23,039 candidates. It accepted 314 strict proof terms and Isabelle replayed
+all 314. The report records 19,917 rejections, including 2,070 independently
+validated non-proof classifications and 17,846 unclassified rejections. A
+further 2,809 candidates had no strict marker and 177 markers were unmatched,
+leaving 20,655 unresolved inventory candidates. This remains incomplete
+coverage.
+
+All 35 accepted source-term certificates were replayed by Isabelle; they are a
+subset of the 314 accepted strict proof terms. Relative to run 53063284320,
+this run added `tests/elab/try_eval_suggest.lean:36` and lost no accepted
+proofs. Its source uses `first_par | rfl | simp_all`, so the selected branch
+can depend on which branch finishes first; this one-run acceptance should not
+be treated as stable support across runs.
+
+The focused strict fixture had a stale assertion expecting five source
+certificate markers when six were emitted. The assertion is corrected to six
+in this archive branch. The durable report is
+[`proof-term-coverage-53066230529.json`](../reports/proof-term-coverage-53066230529.json),
+SHA-256 `b1f274d7a237aba12fe4345dffffd90974286ddee8c0348a2789edf55bb7bae8`.
