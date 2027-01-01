@@ -581,3 +581,31 @@ passed.
 
 The durable report is
 [`proof-term-coverage-53091810539.json`](../reports/proof-term-coverage-53091810539.json).
+
+### Full-scope measurement 25
+
+Run [53094997502](https://github.com/stockedge/lean4-isabelle/actions/runs/53094997502)
+used translator commit `ff1d4a841094a2ab29c1a009dcfcb26748057607` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shards
+completed. The run replayed all 314 accepted strict proof terms and checked
+252 source-term certificates; 62 accepted terms remain uncertified. The
+certificates are a subset of the replayed proofs.
+
+Compared with measurement 24, the run gained 25 `SCNatTrans` and eight
+`SCNatSymm` certificates with zero certificate losses. This observed gain can
+vary when Lean selects a different proof shape. The new checks verify premise
+and endpoint structure for those named rules; they do not independently check
+the declarations' bodies, so these 33 gains are not full source-declaration
+validation.
+
+The report records 2,070 independently validated non-proof classifications,
+17,846 unclassified rejections, 2,809 declarations without strict markers, and
+177 unmatched markers. In total, 20,655 candidates remain unclassified. Four
+files have resource-error status, and the logs contain nine timeout lines.
+Only the completeness gate failed; full coverage remains incomplete.
+
+The archived report SHA-256 is
+`77f389b744255e5ddab8e61638669f801b927d53b5a47e88dd5b834110c36164`.
+
+The durable report is
+[`proof-term-coverage-53094997502.json`](../reports/proof-term-coverage-53094997502.json).
