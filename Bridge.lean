@@ -8409,6 +8409,15 @@ private def strictCertDependenciesJsonField (env : Environment) (proof : StrictC
   let evidence := names.filterMap (strictCertDependencyEvidence env)
   return strictJsonString (Json.arr evidence).compress
 
+private def strictProofHasVisibleEqBodies (env : Environment) (proof : Expr) : Bool := Id.run do
+  let constants := proof.getUsedConstants
+  for name in #[``Eq.symm, ``Eq.trans] do
+    if constants.contains name then
+      match env.find? name with
+      | some (.thmInfo _) => pure ()
+      | _ => return false
+  return true
+
 private def strictConstExact (expression : Expr) (name : Name)
     (levels : List Level := []) : Bool :=
   match expression with
@@ -9387,6 +9396,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       let axiomUsesMatch := proofAxioms == strictUniqueNames axs
       let onlyDeclaredPropext := axs.size == 1 && axs[0]! == ``propext && strictPropextSignatureCertified env
       let propextOnly := onlyDeclaredPropext && proofAxioms == #[``propext]
+      if !strictProofHasVisibleEqBodies env value then
+        let why := "missing-exported-declaration-body"
+        out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+        IO.println s!"PROOF_TERM_REJECT {n} {why}"
+        continue
       if value.hasSorry || !axiomUsesMatch || (!axs.isEmpty && !propextOnly) then
         let why := if value.hasSorry then "proof-hole"
           else if !axs.isEmpty && !onlyDeclaredPropext then "axiom-dependency"
