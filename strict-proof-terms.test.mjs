@@ -152,8 +152,10 @@ for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime','
     `${name} must preserve the exact Array Nat carrier in its separate HOL type`)
   assert.equal(certificate?.proof,'SCArrayRefl (SCArrayVariable (0))',
     `${name} must certify only its exact Array Nat reflexivity proof`)
-  assert.match(certificate?.goalText??'',/strict_cert_array/)
-  assert.doesNotMatch(certificate?.goalText??'',/nat list/)
+  const block=certificatePlan.lemmaBlocks.get(certificate?.lemma)
+  assert.ok(block,`${name} must be paired with its exact source lemma block`)
+  assert.match(block,/strict_cert_array/,`${name} must retain its Array Nat source type`)
+  assert.doesNotMatch(block,/nat list/,`${name} must not be confused with List Nat`)
 }
 for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
   const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))

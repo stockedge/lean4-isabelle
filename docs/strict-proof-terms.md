@@ -696,3 +696,88 @@ passed.
 
 The durable report is
 [`proof-term-coverage-53118867886.json`](../reports/proof-term-coverage-53118867886.json).
+
+### Full-scope measurement 28
+
+Run [53127936686](https://github.com/stockedge/lean4-isabelle/actions/runs/53127936686)
+used translator commit `2551f0a5bf8538a94b83d201aa40f08b9ed80f68` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 survey
+shards completed. Isabelle replayed all 301 accepted strict proof terms and
+checked 262 source-term certificates, a subset of those replays; 39 accepted
+terms remain uncertified. Compared with measurement 32, it added seven
+`List Nat` reflexivity certificates and lost no accepted proof-term keys.
+
+The exact List certificate accepts the pinned `List Nat` carrier and reflexive
+endpoints, emits a quoted Isar binder type, and unfolds the list valuation when
+checking the translated theorem. Other containers remain outside this
+certificate case. The stricter carrier check reduced uncertified replays by 20:
+two Array cases in `list_variables_linter`, two `rflTacticErrors` cases, and 16
+cases in string-related files.
+
+The report records 20,651 unclassified candidates, 2,070 verified kernel
+proof-hole rejections, and 17 verified typed-non-proposition rejections; there
+were no verified official-negative-fixture rejections. The independent
+classification artifact itemizes the 17 cases: 10 in `tests/elab` (six Nat,
+three Bool, one Int) and seven in `tests/server_interactive` (all Nat).
+
+| File | Source lines | Type |
+| --- | --- | --- |
+| `tests/elab/1420.lean` | 1 | Nat |
+| `tests/elab/1850.lean` | 1 | Nat |
+| `tests/elab/change.lean` | 37 | Nat |
+| `tests/elab/classical.lean` | 1, 9, 14 | Bool |
+| `tests/elab/replace_tac.lean` | 23, 28, 33 | Nat |
+| `tests/elab/showTests.lean` | 7 | Int |
+| `tests/server_interactive/explicitAppInstHole.lean` | 5 | Nat |
+| `tests/server_interactive/highlight.lean` | 28, 34, 45 | Nat |
+| `tests/server_interactive/hoverTacticHoleSibling.lean` | 8, 11, 14 | Nat |
+
+Each credited non-proposition is bound to its exact pinned source line and
+source hash, Bridge's raw declaration type AST, and the matching global
+constant signature. Four files had resource-error status. The only failed gate
+was completeness, since full coverage remains incomplete. Focused runs
+[53127919294](https://github.com/stockedge/lean4-isabelle/actions/runs/53127919294)
+and [53127918921](https://github.com/stockedge/lean4-isabelle/actions/runs/53127918921)
+passed.
+
+The archived report matches the supplied CI artifact byte-for-byte. Its
+SHA-256 is
+`002226538def4d43af439e621c0b4b4f1f64ea83dc8fc9250f739c952b1a976c`.
+
+The durable report is
+[`proof-term-coverage-53127936686.json`](../reports/proof-term-coverage-53127936686.json).
+
+### Full-scope measurement 29
+
+Run [53134981573](https://github.com/stockedge/lean4-isabelle/actions/runs/53134981573)
+used translator commit `9a58e17d1f5998c62853b28c5bde2b97f4987976` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shards
+succeeded. Isabelle replayed all 303 accepted strict proof terms and checked
+264 source-term certificates, a subset of those replays; 39 accepted terms
+remain uncertified. Compared with measurement 28, it gained two Array Nat
+reflexivity certificates at `tests/elab/list_variables_linter.lean:52` and
+`:70`, with no accepted certificate losses. Both source terms replay as
+`SCArrayRefl (SCArrayVariable (0))`. This Array Nat case uses its own
+`strict_cert_array` carrier and remains distinct from the List Nat reflexivity
+certificates; it does not broaden the supported grammar to other Array proofs.
+
+The report records 20,649 unclassified candidates, 2,070 verified kernel
+proof-hole rejections, and 17 verified typed-non-proposition rejections; there
+were no verified official-negative-fixture rejections. Four files had
+resource-error status. The only failed gate was completeness, since full
+coverage remains incomplete. Focused strict runs
+[53134976696](https://github.com/stockedge/lean4-isabelle/actions/runs/53134976696)
+and [53134976615](https://github.com/stockedge/lean4-isabelle/actions/runs/53134976615)
+passed.
+
+The evidence checks exact exported declaration payloads and private-import
+origin for recovered declarations. The supported certificate grammar and
+pinned source declarations remain trust boundaries, and the counts do not
+establish complete proof-term coverage.
+
+The archived report matches the supplied CI artifact byte-for-byte. Its
+SHA-256 is
+`5a65f1b11d902c618b0308769d6981a4734607d558548c5664f4e03443b14ba9`.
+
+The durable report is
+[`proof-term-coverage-53134981573.json`](../reports/proof-term-coverage-53134981573.json).
