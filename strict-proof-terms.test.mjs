@@ -20,7 +20,12 @@ const selected = [
   'strict_iff_propext_assumption',
   'strict_iff_mp',
   'strict_iff_mpr',
+  'strict_eq_mp_prop',
+  'strict_eq_mpr_prop',
+  'strict_eq_mp_propext',
+  'strict_eq_mpr_propext',
   'strict_reject_propext_arbitrary',
+  'strict_reject_eq_mp_data',
   'strict_eq_trans',
   'strict_eq_congr_succ',
   'strict_quoted_compound_binders',
@@ -51,6 +56,7 @@ const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
+  'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped'
 ]
@@ -58,7 +64,7 @@ const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
-  'strict_reject_propext_arbitrary'
+  'strict_reject_propext_arbitrary', 'strict_reject_eq_mp_data'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -112,6 +118,12 @@ assert.ok((iffIntroBlock ?? '').includes('from strict_backward strict_right show
 assert.ok(theory.includes('iffD1[OF strict_iff_premise strict_iff_argument]') &&
   theory.includes('iffD2[OF strict_iff_premise strict_iff_argument]'),
   'Iff.mp and Iff.mpr must replay through exact HOL direction rules')
+assert.ok(theory.includes('iffD1[OF strict_eq_premise strict_eq_argument]') &&
+  theory.includes('iffD2[OF strict_eq_premise strict_eq_argument]'),
+  'Eq.mp and Eq.mpr on propositions must replay the exact HOL equality and argument')
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
+  'an unused Eq.mp data transport must remain unsupported')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_propext_arbitrary" "axiom-dependency" .*deps \[.*"StrictProofTermEquality\.strict_forbidden_forward".*"propext"|PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_propext_arbitrary" "axiom-dependency" .*deps \[.*"propext".*"StrictProofTermEquality\.strict_forbidden_forward"/,
   'propext support must reject any additional arbitrary source axiom')

@@ -7318,6 +7318,8 @@ private partial def strictProofUsesPropext : Expr → Bool
             strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
           else if (name == ``Iff.mp || name == ``Iff.mpr) && args.size == 4 then
             strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
+          else if (name == ``Eq.mp || name == ``Eq.mpr) && args.size == 4 then
+            strictProofUsesPropext args[2]! || strictProofUsesPropext args[3]!
           else if name == ``id && args.size == 2 then strictProofUsesPropext args[1]!
           else false
       | none => strictProofUsesPropext arg
@@ -7748,6 +7750,55 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
               s!"\" by (rule {rule}[OF strict_iff_premise strict_iff_argument])\nqed")
         | .error error, _ => return .error error
         | _, .error error => return .error error
+      if proof.isAppOfArity ``Eq.mp 4 || proof.isAppOfArity ``Eq.mpr 4 then
+        let forward := proof.isAppOfArity ``Eq.mp 4
+        let name := if forward then ``Eq.mp else ``Eq.mpr
+        let .const head levels := proof.getAppFn
+          | return .error "equality transport has no exact constant head"
+        unless head == name && levels == [Level.zero] do
+          return .error "equality transport universe instantiation is unsupported"
+        let args := proof.getAppArgs
+        let leftSort ← Meta.inferType args[0]!
+        let rightSort ← Meta.inferType args[1]!
+        unless leftSort.consumeMData == mkSort .zero && rightSort.consumeMData == mkSort .zero do
+          return .error "equality transport is restricted to propositions"
+        let equalityType ← Meta.inferType args[2]!
+        let .const equalityHead equalityLevels := equalityType.getAppFn
+          | return .error "equality transport premise has no exact equality head"
+        unless equalityHead == ``Eq && equalityLevels == [Level.succ .zero] do
+          return .error "equality transport premise has an unsupported equality universe"
+        let some (carrier, equalityLeft, equalityRight) := strictEqArgs? equalityType
+          | return .error "equality transport premise is not a fully applied equality"
+        unless carrier.consumeMData == mkSort .zero &&
+            equalityLeft.consumeMData == args[0]!.consumeMData &&
+            equalityRight.consumeMData == args[1]!.consumeMData do
+          return .error "equality transport premise has different exact proposition endpoints"
+        let expectedArgumentType := if forward then args[0]! else args[1]!
+        let expectedGoal := if forward then args[1]! else args[0]!
+        let argumentType ← Meta.inferType args[3]!
+        unless argumentType.consumeMData == expectedArgumentType.consumeMData &&
+            goal.consumeMData == expectedGoal.consumeMData do
+          return .error "equality transport argument or result has a different exact endpoint"
+        let equalityBody ← strictProofTermBody env ds equalityType args[2]! context
+        let argumentBody ← strictProofTermBody env ds expectedArgumentType args[3]! context
+        let equalityText ← match strictProofEmit equalityType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported proposition equality premise"
+        let argumentText ← match strictProofEmit expectedArgumentType context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported equality transport argument"
+        let goalText ← match strictProofEmit goal context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported equality transport result"
+        match equalityBody, argumentBody with
+        | .ok equalityProof, .ok argumentProof =>
+            let rule := if forward then "iffD1" else "iffD2"
+            return .ok ("proof -\n  have strict_eq_premise: \"" ++ equalityText ++ "\"\n" ++
+              strictIndent equalityProof 4 ++ "\n  have strict_eq_argument: \"" ++ argumentText ++ "\"\n" ++
+              strictIndent argumentProof 4 ++ "\n  show \"" ++ goalText ++
+              s!"\" by (rule {rule}[OF strict_eq_premise strict_eq_argument])\nqed")
+        | .error error, _ => return .error error
+        | _, .error error => return .error error
       if proof.isAppOfArity ``id 2 then
         let some argument := strictIdentityArgument? env proof goal
           | return .error "identity wrapper failed exact declaration/application checks"
@@ -7978,6 +8029,30 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     let type := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) (mkFVar a.fvarId!) (mkNatLit 0)
     let proof := mkApp2 (mkConst ``rfl [Level.succ .zero]) (mkConst ``Nat) (mkFVar a.fvarId!)
     strictProofTermBody env ds type proof #[]
+  let nonPropEqMpRejected ← try
+      Meta.withLocalDecl `A .default (mkSort (.succ .zero)) fun a => do
+        Meta.withLocalDecl `B .default (mkSort (.succ .zero)) fun b => do
+          let equalityType := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkSort (.succ .zero))
+            (mkFVar a.fvarId!) (mkFVar b.fvarId!)
+          Meta.withLocalDecl `h .default equalityType fun h => do
+            Meta.withLocalDecl `x .default (mkFVar a.fvarId!) fun x => do
+              let proof := mkAppN (mkConst ``Eq.mp [Level.succ .zero])
+                #[mkFVar a.fvarId!, mkFVar b.fvarId!, mkFVar h.fvarId!, mkFVar x.fvarId!]
+              let result ← strictProofTermBody env ds (mkFVar b.fvarId!) proof #[]
+              pure (match result with | .error _ => true | .ok _ => false)
+    catch _ => pure true
+  let wrongEqMpArgumentRejected ← try
+      Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
+        Meta.withLocalDecl `Q .default (mkSort .zero) fun q => do
+          let equalityType := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkSort .zero)
+            (mkFVar p.fvarId!) (mkFVar q.fvarId!)
+          Meta.withLocalDecl `h .default equalityType fun h => do
+            Meta.withLocalDecl `hQ .default (mkFVar q.fvarId!) fun hQ => do
+              let proof := mkAppN (mkConst ``Eq.mp [Level.zero])
+                #[mkFVar p.fvarId!, mkFVar q.fvarId!, mkFVar h.fvarId!, mkFVar hQ.fvarId!]
+              let result ← strictProofTermBody env ds (mkFVar q.fvarId!) proof #[]
+              pure (match result with | .error _ => true | .ok _ => false)
+    catch _ => pure true
   let malformedDataApp := mkApp (mkConst ``Nat.succ) (mkConst ``Bool.true)
   let malformedDataAppRejected ← match ← strictDataExpr? env #[] malformedDataApp with
     | .error _ => pure true
@@ -8038,7 +8113,8 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     | .error _ => true
     | .ok _ => false
   pure (isRejected topMismatch && isRejected malformedAnd && isRejected malformedPremise &&
-    isRejected malformedRefl && malformedDataAppRejected && malformedUniverseRejected &&
+    isRejected malformedRefl && nonPropEqMpRejected && wrongEqMpArgumentRejected &&
+    malformedDataAppRejected && malformedUniverseRejected &&
     malformedNatNumeralRejected && malformedNestedReflRejected && reducibleReflRejected &&
     partialEqSymmDiagnosticSafe && gtLtMutationSafe && idMutationSafe && trivialMutationSafe)
 

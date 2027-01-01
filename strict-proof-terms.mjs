@@ -104,7 +104,9 @@ const equalitySourcePath = 'StrictProofTermEqualityFixture.lean'
 const equalitySource = readFileSync(equalitySourcePath, 'utf8')
 const equalityNames = [
   'strict_iff_propext_intro', 'strict_iff_propext_assumption',
-  'strict_iff_mp', 'strict_iff_mpr', 'strict_reject_propext_arbitrary'
+  'strict_iff_mp', 'strict_iff_mpr', 'strict_eq_mp_prop', 'strict_eq_mpr_prop',
+  'strict_eq_mp_propext', 'strict_eq_mpr_propext',
+  'strict_reject_propext_arbitrary', 'strict_reject_eq_mp_data'
 ]
 const equalityLineFor = name => {
   const index = equalitySource.split(/\r?\n/).findIndex(line => line.startsWith(`theorem ${name} `))
@@ -121,9 +123,12 @@ execFileSync('lean', [
 const equalityTheory = readFileSync(equalityTheoryPath, 'utf8')
 const equalityMarkers = parseStrictProofMarkers(equalityTheory)
 assert.deepEqual(equalityMarkers.accepted.map(marker => marker.name.split('.').at(-1)).sort(), [
-  'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr'
+  'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
+  'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext'
 ].sort())
-assert.deepEqual(equalityMarkers.rejected.map(marker => marker.name.split('.').at(-1)), ['strict_reject_propext_arbitrary'])
+assert.deepEqual(equalityMarkers.rejected.map(marker => marker.name.split('.').at(-1)).sort(), [
+  'strict_reject_propext_arbitrary', 'strict_reject_eq_mp_data'
+].sort())
 const introMarker = equalityMarkers.accepted.find(marker => marker.name.endsWith('.strict_iff_propext_intro'))
 assert.ok(introMarker)
 assert.equal(introMarker.line, equalityLineFor('strict_iff_propext_intro'))
@@ -142,11 +147,15 @@ assert.equal((equalityBlock.match(/by \(rule mp\)/g) || []).length, 2)
 assertEmittedProofGrammar(equalityBlock)
 assert.ok(equalityTheory.includes('iffD1[OF strict_iff_premise strict_iff_argument]'))
 assert.ok(equalityTheory.includes('iffD2[OF strict_iff_premise strict_iff_argument]'))
+assert.ok(equalityTheory.includes('iffD1[OF strict_eq_premise strict_eq_argument]'))
+assert.ok(equalityTheory.includes('iffD2[OF strict_eq_premise strict_eq_argument]'))
 for (const marker of equalityMarkers.accepted) assertEmittedProofGrammar(equalityBlockFor(marker))
-const arbitrary = equalityMarkers.rejected[0]
-assert.equal(arbitrary.reason, 'axiom-dependency')
-assert.ok(arbitrary.deps.includes('propext'))
-assert.ok(arbitrary.deps.includes('StrictProofTermEquality.strict_forbidden_forward'))
+const arbitraryAxiom = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_arbitrary'))
+const unsupportedDataTransport = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_eq_mp_data'))
+assert.equal(arbitraryAxiom.reason, 'axiom-dependency')
+assert.ok(arbitraryAxiom.deps.includes('propext'))
+assert.ok(arbitraryAxiom.deps.includes('StrictProofTermEquality.strict_forbidden_forward'))
+assert.match(unsupportedDataTransport.reason, /^unsupported proof-term node: let/)
 writeFileSync(`${equalityDir}ROOT`, 'session StrictProofTermPropextReplay = HOL + theories Replay\n')
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', equalityDir

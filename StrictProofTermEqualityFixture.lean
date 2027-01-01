@@ -23,10 +23,24 @@ theorem strict_iff_mp (P Q : Prop) (h : P ↔ Q) (hP : P) : Q := Iff.mp h hP
 
 theorem strict_iff_mpr (P Q : Prop) (h : P ↔ Q) (hQ : Q) : P := Iff.mpr h hQ
 
+theorem strict_eq_mp_prop (P Q : Prop) (h : P = Q) (hP : P) : Q := Eq.mp h hP
+
+theorem strict_eq_mpr_prop (P Q : Prop) (h : P = Q) (hQ : Q) : P := Eq.mpr h hQ
+
+theorem strict_eq_mp_propext (P Q : Prop) (h : P ↔ Q) (hP : P) : Q :=
+  Eq.mp (propext h) hP
+
+theorem strict_eq_mpr_propext (P Q : Prop) (h : P ↔ Q) (hQ : Q) : P :=
+  Eq.mpr (propext h) hQ
+
 axiom strict_forbidden_forward (P Q : Prop) : P → Q
 
 theorem strict_reject_propext_arbitrary (P Q : Prop) (hQP : Q → P) : P = Q :=
   propext (Iff.intro (strict_forbidden_forward P Q) hQP)
+
+theorem strict_reject_eq_mp_data (a : Nat) : True :=
+  let transported := Eq.mp (Eq.refl Nat) a
+  True.intro
 
 theorem strict_eq_trans (a b c : Nat) (hab : a = b) (hbc : b = c) : a = c := Eq.trans hab hbc
 
