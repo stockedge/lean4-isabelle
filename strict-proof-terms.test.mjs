@@ -34,6 +34,8 @@ const selected = [
   'strict_cert_and_left',
   'strict_cert_and_right',
   'strict_cert_third_atom',
+  'strict_cert_true_intro',
+  'strict_cert_false_elim',
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
   'strict_let_true_intro',
@@ -59,11 +61,15 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
-assert.equal(certificatePlan.certificates.length,6,
+assert.equal(certificatePlan.certificates.length,8,
   'generated source certificates must independently reconstruct from their raw Lean expressions')
 for(const name of ['strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)
+}
+for(const name of ['strict_cert_true_intro','strict_cert_false_elim']){
+  assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
+    `${name} must independently reconstruct from its raw Lean expressions`)
 }
 const andIntroMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_and_intro'))
 assert.ok(andIntroMarker,'generated conjunction introduction certificate marker must exist')
@@ -74,6 +80,15 @@ assert.notEqual(alteredAndIntroMarker,andIntroMarker,
 assert.throws(()=>splitStrictProofTheory(theory.replace(andIntroMarker,alteredAndIntroMarker)),
   /does not match|differs|certificate/,
   'the independent parser must reject a coordinated same-typed conjunction slot swap')
+const trueMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_true_intro'))
+assert.ok(trueMarker,'generated True.intro certificate marker must exist')
+assert.match(trueMarker,/formula "SCTrue" proof "SCTrueIntro"/)
+const falseMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_false_elim'))
+assert.ok(falseMarker,'generated False.elim certificate marker must exist')
+assert.match(falseMarker,/formula "SCImp \(SCFalse\) \(SCAtom 0\)" proof "SCLam \(SCFalseElim \(SCAtom 0\) \(SCHyp 0\)\)"/)
+assert.throws(()=>splitStrictProofTheory(theory.replace(falseMarker,falseMarker.replace('SCFalseElim (SCAtom 0) (SCHyp 0)','SCFalseElim (SCAtom 1) (SCHyp 0)'))),
+  /does not match|differs|certificate/,
+  'the independent parser must reject a False.elim certificate with a changed target')
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_refl_explicit', 'strict_id_wrapper', 'strict_trivial_wrapper',
@@ -81,7 +96,8 @@ const expectedAccepted = [
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
-  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right', 'strict_cert_third_atom'
+  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right', 'strict_cert_third_atom',
+  'strict_cert_true_intro', 'strict_cert_false_elim'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
@@ -165,8 +181,8 @@ for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 5,
-  'only supported assumption, implication-elimination, and conjunction proofs are certified')
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 8,
+  'only supported assumption, implication-elimination, conjunction, and truth proofs are certified')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
 assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,
@@ -216,7 +232,7 @@ assert.match(theory,
 assert.ok(!(implicationBlock ?? '').includes('unit \\<Rightarrow>') &&
     !(implicationBlock ?? '').includes('x2 \\<in>'),
   'proposition-valued premises must remain HOL implications')
-for (const name of ['strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right']) {
+for (const name of ['strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right', 'strict_cert_third_atom']) {
   assert.ok(markerEvidence.accepted.some(item => item.name.endsWith(`.${name}`)),
     `${name} must have a bound Isabelle checker certificate`)
 }
@@ -230,11 +246,14 @@ assert.match(theory, /SCAtom \(Suc \(Suc 0\)\)/,
   'third proposition atom indices must use explicit Suc numerals for checker reduction')
 assert.match(theory, /strict_cert_bad_slot_rejected/)
 assert.match(theory, /strict_cert_bad_app_argument_rejected/)
+assert.match(theory, /strict_cert_bad_false_elim_rejected/)
+assert.match(theory, /SCTrueIntro/)
+assert.match(theory, /SCFalseElim \(SCAtom 0\) \(SCHyp 0\)/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
 assert.ok(!markerEvidence.accepted.some(item=>item.name.startsWith('StrictProofTermEquality.strict_reject_')))
 assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
-writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_EqTransport_d97234d = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
+writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_TF_56041d5 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=300',
   '-D', 'build/strict-proof-terms'

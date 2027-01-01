@@ -8070,12 +8070,16 @@ private def strictProofTermTranslation? (env : Environment) (ds : DataEnv)
    emitted theorem from the checker soundness theorem. -/
 private inductive StrictCertFormula where
   | atom (index : Nat)
+  | true
+  | false
   | imp (left right : StrictCertFormula)
   | and (left right : StrictCertFormula)
   deriving Inhabited, Repr
 
 private inductive StrictCertProof where
   | hyp (index : Nat)
+  | trueIntro
+  | falseElim (target : StrictCertFormula) (proof : StrictCertProof)
   | lam (body : StrictCertProof)
   | app (domain : StrictCertFormula) (function argument : StrictCertProof)
   | andIntro (left right : StrictCertProof)
@@ -8089,9 +8093,19 @@ private structure StrictCertData where
   dataNames : Array String
   deriving Inhabited, Repr
 
+private def strictConstExact (expression : Expr) (name : Name)
+    (levels : List Level := []) : Bool :=
+  match expression with
+  | .const actual actualLevels => actual == name && actualLevels == levels
+  | _ => false
+
 private partial def strictCertFormula? (context : Array StrictProofBinder)
     (expression : Expr) : MetaM (Except String StrictCertFormula) := do
   match expression.consumeMData with
+  | .const name levels =>
+      if name == ``True && levels.isEmpty then return .ok .true
+      if name == ``False && levels.isEmpty then return .ok .false
+      return .error "proposition constant has unsupported universe arguments"
   | .fvar id =>
       match context.findIdx? (fun binder => binder.fvarId == id) with
       | some index =>
@@ -8120,7 +8134,7 @@ private partial def strictCertFormula? (context : Array StrictProofBinder)
             | .error error => return .error error
             | .ok rightFormula => return .ok (.imp leftFormula rightFormula)
   | expression =>
-      if expression.isAppOfArity ``And 2 then
+      if strictConstExact expression.getAppFn ``And && expression.getAppArgs.size == 2 then
         let args := expression.getAppArgs
         let left ← strictCertFormula? context args[0]!
         let right ← strictCertFormula? context args[1]!
@@ -8151,7 +8165,25 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
   | _ =>
       let head := proof.getAppFn
       let args := proof.getAppArgs
-      if head.isConstOf ``And.intro && args.size == 4 then
+      if strictConstExact head ``True.intro && args.isEmpty then
+        unless goal.isConstOf ``True do
+          return .error "True.intro has a non-True exact goal"
+        return .ok .trueIntro
+      if strictConstExact head ``False.elim [Level.zero] && args.size == 2 then
+        unless ← Meta.isDefEq args[0]! goal do
+          return .error "False.elim target differs from its exact goal"
+        let falseFormula ← strictCertFormula? context (mkConst ``False)
+        let targetFormula ← strictCertFormula? context args[0]!
+        match falseFormula, targetFormula with
+        | .ok .false, .ok target =>
+            let contradiction ← strictCertProof? context (mkConst ``False) args[1]!
+            match contradiction with
+            | .ok term => return .ok (.falseElim target term)
+            | .error error => return .error error
+        | .error error, _ => return .error error
+        | _, .error error => return .error error
+        | _, _ => return .error "False.elim target is outside the certificate fragment"
+      if strictConstExact head ``And.intro && args.size == 4 then
         unless goal.isAppOfArity ``And 2 do
           return .error "conjunction introduction has a non-conjunction goal"
         let goalArgs := goal.getAppArgs
@@ -8177,7 +8209,7 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
             | _, .error error => return .error error
         | .error error, _ => return .error error
         | _, .error error => return .error error
-      if (head.isConstOf ``And.left || head.isConstOf ``And.right) && args.size == 3 then
+      if (strictConstExact head ``And.left || strictConstExact head ``And.right) && args.size == 3 then
         let premiseExpr ← Meta.inferType args[2]!
         unless premiseExpr.isAppOfArity ``And 2 do
           return .error "conjunction projection input is not an exact conjunction premise"
@@ -8191,7 +8223,7 @@ private partial def strictCertProof? (context : Array StrictProofBinder)
             match premise with
             | .error error => return .error error
             | .ok term =>
-                if head.isConstOf ``And.left then
+                if strictConstExact head ``And.left then
                   unless ← Meta.isDefEq actualType pairArgs[0]! do
                     return .error "left projection result differs from its exact premise"
                   return .ok (.andLeft left right term)
@@ -8274,11 +8306,15 @@ private partial def strictCertNatText (index : Nat) : String :=
 
 private partial def strictCertFormulaText : StrictCertFormula → String
   | .atom index => s!"SCAtom {strictCertNatText index}"
+  | .true => "SCTrue"
+  | .false => "SCFalse"
   | .imp left right => s!"SCImp ({strictCertFormulaText left}) ({strictCertFormulaText right})"
   | .and left right => s!"SCAnd ({strictCertFormulaText left}) ({strictCertFormulaText right})"
 
 private partial def strictCertProofText : StrictCertProof → String
   | .hyp index => s!"SCHyp {strictCertNatText index}"
+  | .trueIntro => "SCTrueIntro"
+  | .falseElim target proof => s!"SCFalseElim ({strictCertFormulaText target}) ({strictCertProofText proof})"
   | .lam body => s!"SCLam ({strictCertProofText body})"
   | .app domain function argument =>
       s!"SCApp ({strictCertFormulaText domain}) ({strictCertProofText function}) ({strictCertProofText argument})"
@@ -8294,6 +8330,8 @@ private partial def strictCertGoalBodyText (dataNames : Array String) :
       match dataNames[index]? with
       | some name => .ok name
       | none => .error "certificate atom has no source proposition binder"
+  | .true => .ok "True"
+  | .false => .ok "False"
   | .imp left right => do
       let leftText ← strictCertGoalBodyText dataNames left
       let rightText ← strictCertGoalBodyText dataNames right
@@ -8304,10 +8342,12 @@ private partial def strictCertGoalBodyText (dataNames : Array String) :
       return s!"({leftText} \\<and> {rightText})"
 
 private def strictCertIsabellePreamble : String :=
-  "datatype strict_cert_formula = SCAtom nat | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula\n" ++
-  "datatype strict_cert_proof = SCHyp nat | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
+  "datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula\n" ++
+  "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
   "fun strict_cert_check :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_check G (SCHyp n) A = (n < length G \\<and> nth G n = A)\"\n" ++
+  "| \"strict_cert_check G SCTrueIntro A = (A = SCTrue)\"\n" ++
+  "| \"strict_cert_check G (SCFalseElim A p) B = (A = B \\<and> strict_cert_check G p SCFalse)\"\n" ++
   "| \"strict_cert_check G (SCLam p) (SCImp A B) = strict_cert_check (A # G) p B\"\n" ++
   "| \"strict_cert_check G (SCLam p) (SCAnd A B) = False\"\n" ++
   "| \"strict_cert_check G (SCApp A f x) B = (strict_cert_check G f (SCImp A B) \\<and> strict_cert_check G x A)\"\n" ++
@@ -8318,6 +8358,8 @@ private def strictCertIsabellePreamble : String :=
   "| \"strict_cert_check G (SCLam p) A = False\"\n" ++
   "inductive strict_cert_typing :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  strict_cert_hyp: \"n < length G \\<Longrightarrow> nth G n = A \\<Longrightarrow> strict_cert_typing G (SCHyp n) A\"\n" ++
+  "| strict_cert_true: \"strict_cert_typing G SCTrueIntro SCTrue\"\n" ++
+  "| strict_cert_false_elim: \"strict_cert_typing G p SCFalse \\<Longrightarrow> strict_cert_typing G (SCFalseElim A p) A\"\n" ++
   "| strict_cert_lam: \"strict_cert_typing (A # G) p B \\<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)\"\n" ++
   "| strict_cert_app: \"strict_cert_typing G f (SCImp A B) \\<Longrightarrow> strict_cert_typing G x A \\<Longrightarrow> strict_cert_typing G (SCApp A f x) B\"\n" ++
   "| strict_cert_and: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G q B \\<Longrightarrow> strict_cert_typing G (SCAndIntro p q) (SCAnd A B)\"\n" ++
@@ -8328,10 +8370,22 @@ private def strictCertIsabellePreamble : String :=
   "  case (SCHyp n)\n" ++
   "  then show ?case by (auto intro: strict_cert_typing.strict_cert_hyp)\n" ++
   "next\n" ++
+  "  case SCTrueIntro\n" ++
+  "  then show ?case by (auto intro: strict_cert_typing.strict_cert_true)\n" ++
+  "next\n" ++
+  "  case (SCFalseElim A p)\n" ++
+  "  then show ?case by (auto intro: strict_cert_typing.strict_cert_false_elim)\n" ++
+  "next\n" ++
   "  case (SCLam p)\n" ++
   "  then show ?case\n" ++
   "  proof (cases A)\n" ++
   "    case (SCAtom n)\n" ++
+  "    then show ?thesis using SCLam.prems by simp\n" ++
+  "  next\n" ++
+  "    case SCTrue\n" ++
+  "    then show ?thesis using SCLam.prems by simp\n" ++
+  "  next\n" ++
+  "    case SCFalse\n" ++
   "    then show ?thesis using SCLam.prems by simp\n" ++
   "  next\n" ++
   "    case (SCAnd B C)\n" ++
@@ -8350,6 +8404,12 @@ private def strictCertIsabellePreamble : String :=
   "  show ?case\n" ++
   "  proof (cases A)\n" ++
   "    case (SCAtom n)\n" ++
+  "    then show ?thesis using SCAndIntro.prems by simp\n" ++
+  "  next\n" ++
+  "    case SCTrue\n" ++
+  "    then show ?thesis using SCAndIntro.prems by simp\n" ++
+  "  next\n" ++
+  "    case SCFalse\n" ++
   "    then show ?thesis using SCAndIntro.prems by simp\n" ++
   "  next\n" ++
   "    case (SCImp B C)\n" ++
@@ -8371,8 +8431,10 @@ private def strictCertIsabellePreamble : String :=
   "qed\n" ++
   "lemma strict_cert_bad_slot_rejected: \"\\<not> strict_cert_check [] (SCHyp 2) (SCAtom 0)\" by simp\n" ++
   "lemma strict_cert_bad_app_argument_rejected: \"\\<not> strict_cert_check [SCAtom 0, SCImp (SCAtom 1) (SCAtom 0)] (SCApp (SCAtom 1) (SCHyp 1) (SCHyp 0)) (SCAtom 0)\" by simp\n" ++
+  "lemma strict_cert_bad_false_elim_rejected: \"\\<not> strict_cert_check [SCFalse] (SCFalseElim (SCAtom 0) (SCHyp 0)) (SCAtom 1)\" by simp\n" ++
   "fun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_holds r (SCAtom n) = r n\"\n| \"strict_cert_holds r (SCImp A B) = (strict_cert_holds r A \\<longrightarrow> strict_cert_holds r B)\"\n| \"strict_cert_holds r (SCAnd A B) = (strict_cert_holds r A \\<and> strict_cert_holds r B)\"\n" ++
+  "| \"strict_cert_holds r SCTrue = True\"\n| \"strict_cert_holds r SCFalse = False\"\n" ++
   "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\<in> set G. strict_cert_holds r B) \\<Longrightarrow> strict_cert_holds r A\"\n" ++
   "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem)\n" ++
   "lemma strict_cert_sound: \"strict_cert_check [] p A \\<Longrightarrow> strict_cert_holds r A\"\n" ++
@@ -8418,6 +8480,11 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
         let result ← strictCertProof? #[] p (mkFVar outside.fvarId!)
         pure (match result with | .error _ => true | .ok _ => false)
       catch _ => pure true
+  let malformedUniverseHeadsRejected :=
+    !strictConstExact (mkConst ``True.intro [Level.zero]) ``True.intro &&
+    !strictConstExact (mkConst ``And.intro [Level.zero]) ``And.intro &&
+    !strictConstExact (mkConst ``And.left [Level.zero]) ``And.left &&
+    !strictConstExact (mkConst ``False.elim [Level.succ .zero]) ``False.elim [Level.zero]
   let malformedPremise ← Meta.withLocalDecl `P .default (mkSort .zero) fun p => do
     Meta.withLocalDecl `Q .default (mkSort .zero) fun q => do
       Meta.withLocalDecl `h .default p fun h => do
@@ -8515,7 +8582,8 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     malformedDataAppRejected && malformedUniverseRejected &&
     malformedNatNumeralRejected && malformedNestedReflRejected && reducibleReflRejected &&
     partialEqSymmDiagnosticSafe && gtLtMutationSafe && idMutationSafe && trivialMutationSafe &&
-    malformedCertAndRejected && malformedCertAppRejected && malformedCertSlotRejected)
+    malformedCertAndRejected && malformedCertAppRejected && malformedCertSlotRejected &&
+    malformedUniverseHeadsRejected)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
     (recoveredExamples : Array (Name × Nat) := #[]) (recoverySupport : Array Name := #[])
@@ -8637,7 +8705,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             s!"  fix {name} :: bool"
           let checker := s!"lemma {checkerName}: \"strict_cert_check [] ({proofTermText}) ({formulaText})\"\n" ++
             "  by (simp add: strict_cert_check.simps)\n"
-          let proof := "proof (rule allI)+\n" ++ fixed ++ "\n" ++
+          let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
+          let proof := proofStart ++ fixed ++ "\n" ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
             s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n" ++
