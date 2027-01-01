@@ -16,6 +16,7 @@ const selected = [
   'strict_eq_refl_local',
   'strict_eq_refl_explicit',
   'strict_id_wrapper',
+  'strict_reject_nested_id_wrapper',
   'strict_trivial_wrapper',
   'strict_iff_propext_intro',
   'strict_iff_propext_assumption',
@@ -63,9 +64,9 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
-assert.equal(certificatePlan.certificates.length,8,
+assert.equal(certificatePlan.certificates.length,9,
   'generated source certificates must independently reconstruct from their raw Lean expressions')
-for(const name of ['strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
+for(const name of ['strict_id_wrapper','strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)
 }
@@ -73,6 +74,10 @@ for(const name of ['strict_cert_true_intro','strict_cert_false_elim']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently reconstruct from its raw Lean expressions`)
 }
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_trivial_wrapper')),
+  'the `trivial` theorem constant must not be rewritten to True.intro without its dependency body in the certificate')
+assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_trivial_wrapper')),
+  'the ordinary strict replay may accept `trivial` only through its separate exact dependency-body check')
 const andIntroMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_and_intro'))
 assert.ok(andIntroMarker,'generated conjunction introduction certificate marker must exist')
 const alteredAndIntroMarker=andIntroMarker.replace(
@@ -99,15 +104,16 @@ const expectedAccepted = [
   'strict_of_eq_true',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
-  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right', 'strict_cert_third_atom',
-  'strict_cert_true_intro', 'strict_cert_false_elim'
+  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
+  'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim',
+  'strict_id_wrapper', 'strict_trivial_wrapper'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
-  'strict_reject_of_eq_true_axiom'
+  'strict_reject_of_eq_true_axiom', 'strict_reject_nested_id_wrapper'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -253,6 +259,7 @@ assert.match(theory, /SCAtom \(Suc \(Suc 0\)\)/,
 assert.match(theory, /strict_cert_bad_slot_rejected/)
 assert.match(theory, /strict_cert_bad_app_argument_rejected/)
 assert.match(theory, /strict_cert_bad_false_elim_rejected/)
+assert.match(theory, /strict_cert_bad_id_rejected/)
 assert.match(theory, /SCTrueIntro/)
 assert.match(theory, /SCFalseElim \(SCAtom 0\) \(SCHyp 0\)/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
