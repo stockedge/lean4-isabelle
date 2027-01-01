@@ -69,7 +69,15 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
-assert.equal(certificatePlan.certificates.length,15,
+const expectedCertificateNames = [
+  'strict_eq_refl_local', 'strict_eq_refl_explicit', 'strict_cert_refl_nat_zero',
+  'strict_cert_refl_nat_succ', 'strict_cert_refl_nat_ofNat', 'strict_cert_refl_nat_variable',
+  'strict_id_wrapper', 'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
+  'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim',
+  'strict_imp_elim', 'strict_same_type_second_slot'
+]
+const actualCertificateNames=certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort()
+assert.deepEqual(actualCertificateNames,[...expectedCertificateNames].sort(),
   'generated source certificates must independently reconstruct from their raw Lean expressions')
 for(const name of ['strict_id_wrapper','strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
@@ -210,8 +218,8 @@ for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 9,
-  'only supported assumption, implication-elimination, conjunction, and truth proofs are certified')
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length,certificatePlan.certificates.length,
+  'every source certificate marker must bind to exactly one independently reconstructed certificate')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
 assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,
