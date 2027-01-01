@@ -93,6 +93,10 @@ theorem strict_cert_refl_bool_false : false = false := Eq.refl false
 
 theorem strict_cert_refl_bool_variable (b : Bool) : b = b := Eq.refl b
 
+theorem strict_cert_let_nat (n : Nat) : (let x : Nat := n; x = x) := rfl
+
+theorem strict_cert_let_prop (P : Prop) : (let Q : Prop := P; Q → Q) := fun h => h
+
 theorem strict_reject_refl_array_int (xs : Array Int) : xs = xs := rfl
 
 theorem strict_reject_cert_refl_nat_computed (n : Nat) : Nat.add n 0 = Nat.add n 0 :=

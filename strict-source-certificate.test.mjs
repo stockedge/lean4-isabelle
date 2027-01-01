@@ -15,6 +15,7 @@ const app=(fn,arg)=>({kind:'app',function:fn,argument:arg})
 const apps=(fn,...args)=>args.reduce(app,fn)
 const forall=(name,domain,body,binderInfo='default')=>({kind:'forallE',name,binderInfo,domain,body})
 const lam=(name,domain,body,binderInfo='default')=>({kind:'lam',name,binderInfo,domain,body})
+const letE=(name,domain,value,body,nondep=false)=>({kind:'letE',name,domain,value,body,nondep})
 const and=(left,right)=>apps(constExpr('And'),left,right)
 const natType=constExpr('Nat')
 const boolType=constExpr('Bool')
@@ -1154,4 +1155,47 @@ test('accepts only closed numeral defeq across the exact of_eq_true eq_self wrap
     /exact declaration conclusion type/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:sourceType,valueRaw:eqRefl(canonicalOfNat(0))}),
     /exact declaration conclusion type/)
+})
+
+test('certifies exact lets with capture avoiding substitution and rejects malformed let binders',()=>{
+  const natLet=(name,value,body)=>letE(name,natType,natLit(value),body)
+  const shadowed=natLet('x',9,natLet('x',2,natEq(bvar(0),bvar(0))))
+  const shadowedProof=eqRefl(natLit(2))
+  assert.equal(reconstructStrictSourceCertificate({typeRaw:shadowed,valueRaw:shadowedProof}).formula,
+    'SCNatEq (SCNatLiteral 2) (SCNatLiteral 2)')
+
+  const openLet=forall('n',natType,letE('x',natType,bvar(0),natEq(bvar(0),bvar(0))))
+  const openLetProof=lam('n',natType,eqRefl(bvar(0)))
+  assert.equal(reconstructStrictSourceCertificate({typeRaw:openLet,valueRaw:openLetProof}).formula,
+    'SCNatEq (SCNatVariable (0)) (SCNatVariable (0))')
+
+  const nestedUnderProofBinder=forall('P',sortProp,forall('h',bvar(0),
+    letE('q',sortProp,bvar(1),bvar(0))))
+  const nestedProof=lam('P',sortProp,lam('h',bvar(0),bvar(0)))
+  assert.equal(reconstructStrictSourceCertificate({typeRaw:nestedUnderProofBinder,valueRaw:nestedProof}).formula,
+    'SCImp (SCAtom 0) (SCAtom 0)')
+
+  const letWrappingBinder=forall('P',sortProp,
+    letE('q',sortProp,bvar(0),forall('h',bvar(0),bvar(1))))
+  const letWrappingProof=lam('P',sortProp,lam('h',bvar(0),bvar(0)))
+  assert.equal(reconstructStrictSourceCertificate({typeRaw:letWrappingBinder,valueRaw:letWrappingProof}).formula,
+    'SCImp (SCAtom 0) (SCAtom 0)')
+  const encodedLet=letE('unused',natType,natLit(1),constExpr('True'))
+  const encodedCertificate=reconstructStrictSourceCertificate({typeRaw:encodedLet,valueRaw:constExpr('True.intro')})
+  assert.equal(encodedCertificate.formula,'SCTrue','an exact but unused let value is checked before elimination')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(encodedLet),
+    valueRawJson:JSON.stringify(constExpr('True.intro')),formula:'SCTrue',proof:'SCTrueIntro'})
+
+  const malformed=letE('x',natType,natLit(1),natEq(bvar(2),bvar(2)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:malformed,valueRaw:eqRefl(natLit(1))}),
+    /out-of-range or non-Nat data binder/)
+  const wrongValue=letE('x',natType,boolTrue,natEq(bvar(0),bvar(0)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongValue,valueRaw:eqRefl(natLit(1))}),
+    /Bool term node|Nat term node const/)
+  const wrongDomain=letE('x',boolType,natLit(1),natEq(bvar(0),bvar(0)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongDomain,valueRaw:eqRefl(natLit(1))}),
+    /let certificate binder domain|Bool term node/)
+  const proofTermLet=letE('h',constExpr('True'),constExpr('True.intro'),constExpr('True'))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:proofTermLet,valueRaw:constExpr('True.intro')}),
+    /let certificate binder domain/,'a proof term type must not be confused with the Prop carrier')
 })
