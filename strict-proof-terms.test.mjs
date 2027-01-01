@@ -115,7 +115,6 @@ const expectedCertificateNames=[
   'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
   'strict_cert_let_nat','strict_cert_let_prop',
   'strict_let_true_intro',
-  'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three',
   'strict_simp_all_eq_true',
   'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four',
   'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three','namespaceTheorem',
