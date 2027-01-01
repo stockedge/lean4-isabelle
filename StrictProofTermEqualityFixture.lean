@@ -10,6 +10,10 @@ theorem strict_cert_and_left (P Q : Prop) (h : P ∧ Q) : P := h.left
 
 theorem strict_cert_and_right (P Q : Prop) (h : P ∧ Q) : Q := h.right
 
+theorem strict_cert_true_intro : True := True.intro
+
+theorem strict_cert_false_elim (P : Prop) (h : False) : P := False.elim h
+
 theorem strict_eq_symm (a b : Nat) (hab : a = b) : b = a := Eq.symm hab
 
 theorem strict_eq_refl_local (a : Nat) : a = a := rfl

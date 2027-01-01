@@ -2,13 +2,16 @@
 
 Strict source-term certificates cover a small fragment of the opt-in strict
 survey: proposition parameters, implication premises, fully applied local
-implication hypotheses, conjunction introduction and projection, and exact
-references to local premises. Lean exports the declaration's original
+implication hypotheses, conjunction introduction and projection, `True.intro`,
+`False.elim`, and exact references to local premises. Lean exports the declaration's original
 `type` and `value` representations alongside a structural formula and proof
 term. An application records its exact premise formula and requires the source
 argument to have that formula. The supported fragment rejects other
 proposition syntax, data binders, proof constructors, and computed proof
-applications.
+applications. `False.elim` is accepted only when its contradiction proof is a
+supported exact premise and its target matches the source conclusion. Logical
+constants and constructors are matched with exact universe arguments; the
+`False.elim` universe must be zero for a proposition-valued target.
 
 For a supported declaration, the generated Isabelle theory contains a closed
 checker theorem for the exported certificate. The source lemma then follows
