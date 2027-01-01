@@ -212,6 +212,11 @@ assert.equal(letTrueRawType.kind,'letE')
 assert.equal(letTrueRawType.domain.name,'Nat')
 assert.equal(letTrueRawType.body.name,'True')
 assert.equal(letTrueRawValue.name,'True.intro')
+const letTrueBlock=certificatePlan.lemmaBlocks.get(letTrueCertificate.lemma)??''
+assert.match(letTrueBlock,new RegExp(`strict_cert_sound\\[OF ${letTrueCertificate.checker}\\]`),
+  'the raw let type must be reduced only through its independently checked source certificate')
+assert.match(letTrueBlock,/show "True" using strict_cert_valid_l\d+ \./,
+  'the exact checked source certificate must discharge the let-reduced proposition')
 for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
   const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
   assert.deepEqual(certificate?.dependencyEnvRawJson.map(entry=>entry.name),['rfl'],
@@ -346,8 +351,6 @@ assert.match(theory,
 assert.match(theory,
   /PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_let_true_intro" l\d+ line \d+/,
   'let-reduced proposition must use an explicit strict conversion')
-assert.match(theory, /unfolding Let_def/,
-  'let reduction must be justified by the explicit HOL Let_def theorem')
 const gtLtMarker = theory.match(/PROOF_TERM_ACCEPT "StrictProofTermEquality\.strict_gt_lt_swapped" (l\d+) line/)
 assert.ok(gtLtMarker, 'canonical greater/less abbreviation conversion must be credited')
 const gtLtBlock = theory.split(`lemma ${gtLtMarker[1]}:`)[1]?.split(/\nlemma |\nML /)[0]
@@ -477,7 +480,7 @@ assert.match(checkerBlock ?? '', /strict_cert_check \[\] \(SCLam \(SCLam \(SCHyp
   'certificate must encode the second same-typed source premise as de Bruijn slot zero')
 assert.match(sameTypeBlock ?? '', /strict_cert_holds \(\\<lambda>i\. nth \[x0\] i\)/,
   'source proposition slots must be interpreted by their exact ordered list')
-assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps strict_cert_nat_value\.simps nth_Cons_Suc nth_Cons_0\]/,
+assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps strict_cert_nat_value\.simps strict_cert_bool_value\.simps nth_Cons_Suc nth_Cons_0\]/,
   'only the checker-derived fact may be normalized to the emitted goal')
 assert.match(sameTypeBlock ?? '', /show "\(x0 \\<longrightarrow> \(x0 \\<longrightarrow> x0\)\)" using strict_cert_valid_l\d+ \./,
   'emitted user goal must close by the exact normalized certificate fact')
