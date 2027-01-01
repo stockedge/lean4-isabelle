@@ -17,6 +17,7 @@ const selected = [
   'strict_eq_refl_explicit',
   'strict_cert_refl_nat_zero',
   'strict_cert_refl_nat_succ',
+  'strict_cert_refl_nat_literal',
   'strict_cert_refl_nat_ofNat',
   'strict_cert_refl_nat_variable',
   'strict_reject_cert_refl_nat_computed',
@@ -74,8 +75,8 @@ const expectedCertificateNames=[
   'strict_id_wrapper','strict_imp_elim','strict_same_type_second_slot','strict_cert_and_intro',
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
-  'strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero',
-  'strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable'
+  'strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
+  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
@@ -95,13 +96,17 @@ const nestedTrivialCertificate=certificatePlan.certificates.find(item=>item.name
 assert.ok(nestedTrivialCertificate,'trivial nested in a data lambda and conjunction must be certified')
 assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
 assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
-for(const name of ['strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero',
-  'strict_cert_refl_nat_succ','strict_cert_refl_nat_ofNat','strict_cert_refl_nat_variable']){
+for(const name of ['strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
+  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently certify its exact Nat Eq.refl term`)
 }
 assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_reject_cert_refl_nat_computed')),
   'computed Nat expressions must not be simplified into certificate literals')
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_cert_refl_nat_ofNat')),
+  'a frontend-expanded numeral must not be normalized to canonical raw OfNat')
+assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_eq_refl_local')),
+  'rfl remains ordinary replay evidence until its exact checked body is certified')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_trivial_wrapper')),
   'the ordinary strict replay may accept `trivial` only through its separate exact dependency-body check')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_reject_nested_id_wrapper')),
@@ -129,7 +134,7 @@ assert.throws(()=>splitStrictProofTheory(theory.replace(falseMarker,falseMarker.
 const expectedAccepted = [
   'strict_imp_elim', 'strict_same_type_second_slot', 'strict_eq_symm', 'strict_eq_refl_local',
   'strict_eq_refl_explicit', 'strict_cert_refl_nat_zero', 'strict_cert_refl_nat_succ',
-  'strict_cert_refl_nat_ofNat', 'strict_cert_refl_nat_variable',
+  'strict_cert_refl_nat_literal', 'strict_cert_refl_nat_variable',
   'strict_id_wrapper', 'strict_trivial_wrapper', 'strict_trivial_nested_certificate',
   'strict_reject_nested_id_wrapper',
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',

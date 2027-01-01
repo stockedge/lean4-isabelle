@@ -157,7 +157,7 @@ proof (rule allI)+
   fix x0 :: bool
   have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) [] (${formula})"
     by (rule strict_cert_sound[OF strict_cert_checked_l1])
-  note strict_cert_valid_l1 = strict_cert_valid_l1[unfolded strict_cert_holds.simps strict_cert_nat_value.simps One_nat_def nth_Cons_Suc nth_Cons_0]
+  note strict_cert_valid_l1 = strict_cert_valid_l1[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]
   show "(x0 \<longrightarrow> x0)" using strict_cert_valid_l1 .
 qed
 ML \<open>if null (Thm_Deps.all_oracles @{thms l1 strict_cert_checked_l1}) then () else error "oracle dependency: l1"\<close>
@@ -178,7 +178,7 @@ function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,trivialEnvironmen
   const proofBody=proofStart+`${fixed}\n`+
     `  have strict_cert_valid_${id}: "strict_cert_holds (\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i) [${reconstructed.natNames.join(', ')}] (${reconstructed.formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n`+
+    `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using strict_cert_valid_${id} .\nqed`
   const checkerLemma=`lemma ${checker}: "strict_cert_check [] (${reconstructed.proof}) (${reconstructed.formula})"\n  by (simp add: strict_cert_check.simps)\n`
   const lemma=`lemma ${id}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n`+

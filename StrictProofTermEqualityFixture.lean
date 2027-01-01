@@ -40,6 +40,8 @@ theorem strict_cert_refl_nat_ofNat :
     OfNat.ofNat (α := Nat) 7 = OfNat.ofNat (α := Nat) 7 :=
   Eq.refl (OfNat.ofNat (α := Nat) 7)
 
+theorem strict_cert_refl_nat_literal : (5 : Nat) = 5 := Eq.refl (5 : Nat)
+
 theorem strict_cert_refl_nat_variable (n : Nat) : n = n := Eq.refl n
 
 theorem strict_reject_cert_refl_nat_computed (n : Nat) : Nat.add n 0 = Nat.add n 0 :=
