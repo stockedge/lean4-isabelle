@@ -7251,9 +7251,46 @@ private def strictTrivialBodyCertified (env : Environment) : Bool :=
         info.value.consumeMData == mkConst ``True.intro
   | _ => false
 
+private def strictRflBodyCertified (env : Environment) : Bool :=
+  match env.find? ``rfl with
+  | some (.defnInfo info) =>
+      if info.levelParams.length != 1 then false else
+      let u := Level.param info.levelParams[0]!
+      let alpha := mkSort u
+      let expectedType := mkForall `α .implicit alpha <|
+        mkForall `a .implicit (.bvar 0) <|
+          mkApp3 (mkConst ``Eq [u]) (.bvar 1) (.bvar 0) (.bvar 0)
+      let expectedValue := mkLambda `α .implicit alpha <|
+        mkLambda `a .implicit (.bvar 0) <|
+          mkApp2 (mkConst ``Eq.refl [u]) (.bvar 1) (.bvar 0)
+      info.type.consumeMData == expectedType && info.value.consumeMData == expectedValue
+  | _ => false
+
+private def strictSourceDependencyCertified (env : Environment) (name : Name) : Bool :=
+  match name with
+  | ``trivial => strictTrivialBodyCertified env
+  | ``rfl => strictRflBodyCertified env
+  | _ => false
+
 private def strictTrivialApplication? (env : Environment) (proof goal : Expr) : Bool :=
-  proof.consumeMData == mkConst ``trivial && strictTrivialBodyCertified env &&
+  proof.consumeMData == mkConst ``trivial && strictSourceDependencyCertified env ``trivial &&
     goal.consumeMData == mkConst ``True
+
+private def strictRflApplication? (env : Environment) (proof goal : Expr) : Option Expr := do
+  guard (strictSourceDependencyCertified env ``rfl)
+  guard (proof.isAppOfArity ``rfl 2)
+  let .const name levels := proof.getAppFn | failure
+  guard (name == ``rfl && levels == [Level.succ .zero])
+  let args := proof.getAppArgs
+  guard (args[0]!.consumeMData == mkConst ``Nat)
+  guard (goal.isAppOfArity ``Eq 3)
+  let .const goalName goalLevels := goal.getAppFn | failure
+  guard (goalName == ``Eq && goalLevels == [Level.succ .zero])
+  let goalArgs := goal.getAppArgs
+  guard (goalArgs[0]!.consumeMData == mkConst ``Nat)
+  guard (args[1]!.consumeMData == goalArgs[1]!.consumeMData)
+  guard (args[1]!.consumeMData == goalArgs[2]!.consumeMData)
+  return args[1]!
 
 private def strictIffProjectionBodyCertified (env : Environment) (name : Name) (field : Nat) : Bool :=
   match env.find? name with
@@ -8138,6 +8175,7 @@ private inductive StrictCertProof where
   | hyp (index : Nat)
   | trueIntro
   | trivial
+  | rflNatRefl (term : StrictCertNatTerm)
   | falseElim (target : StrictCertFormula) (proof : StrictCertProof)
   | id (proof : StrictCertProof)
   | natRefl (term : StrictCertNatTerm)
@@ -8156,29 +8194,40 @@ private structure StrictCertData where
   natNames : Array String
   deriving Inhabited, Repr
 
-private partial def strictCertUsesTrivial : StrictCertProof → Bool
-  | .trivial => true
-  | .falseElim _ proof => strictCertUsesTrivial proof
-  | .id proof => strictCertUsesTrivial proof
-  | .lam body => strictCertUsesTrivial body
-  | .app _ function argument => strictCertUsesTrivial function || strictCertUsesTrivial argument
-  | .andIntro left right => strictCertUsesTrivial left || strictCertUsesTrivial right
-  | .andLeft _ _ proof => strictCertUsesTrivial proof
-  | .andRight _ _ proof => strictCertUsesTrivial proof
-  | .hyp _ | .trueIntro | .natRefl _ => false
+private partial def strictCertDependencies : StrictCertProof → Array Name
+  | .trivial => #[``trivial]
+  | .rflNatRefl _ => #[``rfl]
+  | .falseElim _ proof => strictCertDependencies proof
+  | .id proof => strictCertDependencies proof
+  | .lam body => strictCertDependencies body
+  | .app _ function argument => strictCertDependencies function ++ strictCertDependencies argument
+  | .andIntro left right => strictCertDependencies left ++ strictCertDependencies right
+  | .andLeft _ _ proof => strictCertDependencies proof
+  | .andRight _ _ proof => strictCertDependencies proof
+  | .hyp _ | .trueIntro | .natRefl _ => #[]
 
-private def strictCertTrivialEnvJsonField (env : Environment) (proof : StrictCertProof) : String :=
-  if !strictCertUsesTrivial proof then strictJsonString "null" else
-  match env.find? ``trivial with
-  | some (.thmInfo info) =>
-      let levelParams := Json.arr (info.levelParams.toArray.map fun name => Json.str name.toString)
-      let evidence := Json.mkObj [
-        ("name", Json.str "trivial"),
-        ("levelParams", levelParams),
-        ("type", strictCertExprJson info.type.consumeMData),
-        ("value", strictCertExprJson info.value.consumeMData)]
-      strictJsonString evidence.compress
-  | _ => strictJsonString "null"
+private def strictCertDependencyEvidence (env : Environment) (name : Name) : Option Json := do
+  let info ← env.find? name
+  match info with
+  | .thmInfo declaration =>
+      return Json.mkObj [
+        ("name", Json.str name.toString), ("kind", Json.str "theorem"),
+        ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
+        ("type", strictCertExprJson declaration.type.consumeMData),
+        ("value", strictCertExprJson declaration.value.consumeMData)]
+  | .defnInfo declaration =>
+      return Json.mkObj [
+        ("name", Json.str name.toString), ("kind", Json.str "definition"),
+        ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
+        ("type", strictCertExprJson declaration.type.consumeMData),
+        ("value", strictCertExprJson declaration.value.consumeMData)]
+  | _ => none
+
+private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
+  let allNames := strictCertDependencies proof
+  let names := #[``rfl, ``trivial].filter fun name => allNames.contains name
+  let evidence := names.filterMap (strictCertDependencyEvidence env)
+  return strictJsonString (Json.arr evidence).compress
 
 private def strictConstExact (expression : Expr) (name : Name)
     (levels : List Level := []) : Bool :=
@@ -8317,6 +8366,21 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
         unless strictTrivialApplication? env proof goal do
           return .error "trivial declaration body/type differs from exact True.intro"
         return .ok .trivial
+      if head.isConstOf ``rfl then
+        unless strictSourceDependencyCertified env ``rfl do
+          return .error "rfl declaration body/type differs from exact Eq.refl"
+        let some value := strictRflApplication? env proof goal
+          | return .error "rfl application is not exact Nat reflexivity"
+        let term ← match ← strictCertNatTerm? context value with
+          | .ok term => pure term
+          | .error error => return .error error
+        match ← strictCertFormula? context goal with
+        | .ok (.natEq left right) =>
+            unless left == term && right == term do
+              return .error "rfl value differs from its exact Nat equality endpoints"
+            return .ok (.rflNatRefl term)
+        | .error error => return .error error
+        | .ok _ => return .error "rfl has a non-Nat-equality exact goal"
       if head.isConstOf ``id then
         unless strictConstExact head ``id [Level.zero] && args.size == 2 do
           return .error "id wrapper has unsupported universe or application shape"
@@ -8505,6 +8569,7 @@ private partial def strictCertProofText : StrictCertProof → String
   | .hyp index => s!"SCHyp {strictCertNatText index}"
   | .trueIntro => "SCTrueIntro"
   | .trivial => "SCTrueIntro"
+  | .rflNatRefl term => s!"SCNatRefl ({strictCertNatTermText term})"
   | .falseElim target proof => s!"SCFalseElim ({strictCertFormulaText target}) ({strictCertProofText proof})"
   | .id proof => s!"SCId ({strictCertProofText proof})"
   | .natRefl term => s!"SCNatRefl ({strictCertNatTermText term})"
@@ -8731,6 +8796,19 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     let proof := mkAppN (mkConst ``Eq.refl [Level.succ .zero]) #[mkConst ``Nat, ofNat]
     let result ← strictCertProof? env #[] goal proof
     pure (match result with | .ok (.natRefl (.ofNat 7)) => true | _ => false)
+  let exactRflAliasPositive ← Meta.withLocalDecl `n .default (mkConst ``Nat) fun n => do
+    let value := mkFVar n.fvarId!
+    let goal := mkAppN (mkConst ``Eq [Level.succ .zero]) #[mkConst ``Nat, value, value]
+    let proof := mkAppN (mkConst ``rfl [Level.succ .zero]) #[mkConst ``Nat, value]
+    let result ← strictCertProof? env #[{ fvarId := n.fvarId!, valueName := "x0", proofName := none }] goal proof
+    pure (strictRflBodyCertified env &&
+      (match result with | .ok (.rflNatRefl (.variable 0)) => true | _ => false))
+  let malformedRflAliasRejected ← Meta.withLocalDecl `n .default (mkConst ``Nat) fun n => do
+    let value := mkFVar n.fvarId!
+    let goal := mkAppN (mkConst ``Eq [Level.succ .zero]) #[mkConst ``Nat, value, value]
+    let proof := mkAppN (mkConst ``rfl [Level.zero]) #[mkConst ``Nat, value]
+    let result ← strictCertProof? env #[{ fvarId := n.fvarId!, valueName := "x0", proofName := none }] goal proof
+    pure (match result with | .error _ => true | _ => false)
   let malformedNatReflUniverseRejected ← Meta.withLocalDecl `n .default (mkConst ``Nat) fun n => do
     let value := mkFVar n.fvarId!
     let context : Array StrictProofBinder := #[
@@ -8867,6 +8945,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
     partialEqSymmDiagnosticSafe && gtLtMutationSafe && idMutationSafe && trivialMutationSafe &&
     malformedCertAndRejected && malformedCertAppRejected && malformedCertSlotRejected &&
     malformedUniverseHeadsRejected && malformedIdWrapperRejected && exactNatReflPositive &&
+    exactRflAliasPositive && malformedRflAliasRejected &&
     exactCanonicalNatReflPositive && malformedNatReflUniverseRejected && malformedComputedNatReflRejected)
 
 def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
@@ -8998,10 +9077,10 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
-          let trivialEnv := strictCertTrivialEnvJsonField env certificate.proof
+          let dependencyEnv := strictCertDependenciesJsonField env certificate.proof
           let formulaJson := strictJsonString formulaText
           let proofJson := strictJsonString proofTermText
-          let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} trivial-env-raw-json {trivialEnv} formula {formulaJson} proof {proofJson} *)"
+          let comment := s!"(* SOURCE_TERM_CERTIFICATE_ACCEPT {nameText} line {sourceLine} lemma {lemmaName} checker {checkerName} expr-schema strict-raw-expr-v1 type-raw-json {typeExpr} value-raw-json {valueExpr} dependency-env-raw-json {dependencyEnv} formula {formulaJson} proof {proofJson} *)"
           let proofComment := s!"(* PROOF_TERM_ACCEPT {nameText} {lemmaName} line {sourceLine} *)"
           out := out ++ checker ++ s!"lemma {lemmaName}: \"{goalText}\"\n{proofComment}\n{comment}\n{proof}\n"
           out := out ++ "ML \\<open>if null (Thm_Deps.all_oracles @{thms " ++ lemmaName ++

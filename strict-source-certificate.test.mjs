@@ -202,15 +202,15 @@ test('reconstructs exact direct id and True.intro, and validates trivial body ev
   assert.equal(trueIntro.proof,'SCTrueIntro')
   const trivialType=constExpr('True')
   const trivialValue=constExpr('trivial')
-  const trivialEnvironment={name:'trivial',levelParams:[],type:constExpr('True'),value:constExpr('True.intro')}
+  const trivialEnvironment={name:'trivial',kind:'theorem',levelParams:[],type:constExpr('True'),value:constExpr('True.intro')}
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trivialValue}),
     /exact exported declaration type\/body evidence/,
     'a raw trivial reference without exact exported environment evidence must not be certified')
   const trivial=reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trivialValue,
-    trivialEnvironment})
+    dependencyEvidence:[trivialEnvironment]})
   assert.equal(trivial.proof,'SCTrueIntro')
   assertStrictSourceCertificate({typeRawJson:JSON.stringify(trivialType),valueRawJson:JSON.stringify(trivialValue),
-    trivialEnvRawJson:JSON.stringify(trivialEnvironment),formula:trivial.formula,proof:trivial.proof})
+    dependencyEnvRawJson:JSON.stringify([trivialEnvironment]),formula:trivial.formula,proof:trivial.proof})
   for(const invalidEnvironment of [
     {...trivialEnvironment,value:constExpr('False')},
     {...trivialEnvironment,type:constExpr('False')},
@@ -221,29 +221,30 @@ test('reconstructs exact direct id and True.intro, and validates trivial body ev
     {...trivialEnvironment,type:{...constExpr('True'),proof:'hidden dependency'}}
   ]){
     assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:trivialValue,
-      trivialEnvironment:invalidEnvironment}),/exact exported declaration type\/body evidence/)
+      dependencyEvidence:[invalidEnvironment]}),/exact exported declaration type\/body evidence/)
   }
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('False'),valueRaw:trivialValue,
-    trivialEnvironment}),/exact declaration conclusion type/)
+    dependencyEvidence:[trivialEnvironment]}),/exact declaration conclusion type/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trivialType,valueRaw:constExpr('True.intro'),
-    trivialEnvironment}),/not bound to an exact supported source proof occurrence/,
+    dependencyEvidence:[trivialEnvironment]}),/dependency evidence must exactly match/,
     'environment evidence cannot be attached to an unrelated source expression')
   const lambdaType=forall('P',sortProp,constExpr('True'))
   const lambdaValue=lam('P',sortProp,constExpr('trivial'))
   const lambdaTrivial=reconstructStrictSourceCertificate({typeRaw:lambdaType,valueRaw:lambdaValue,
-    trivialEnvironment})
+    dependencyEvidence:[trivialEnvironment]})
   assert.equal(lambdaTrivial.proof,'SCTrueIntro',
     'the exported environment evidence must remain bound after peeling a theorem lambda')
 
   const andType=apps(constExpr('And'),constExpr('True'),constExpr('True'))
   const andValue=apps({kind:'const',name:'And.intro',levels:[]},constExpr('True'),constExpr('True'),
     constExpr('trivial'),constExpr('True.intro'))
-  const nestedAnd=reconstructStrictSourceCertificate({typeRaw:andType,valueRaw:andValue,trivialEnvironment})
+  const nestedAnd=reconstructStrictSourceCertificate({typeRaw:andType,valueRaw:andValue,
+    dependencyEvidence:[trivialEnvironment]})
   assert.equal(nestedAnd.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)',
     'the exported environment evidence must be gathered from conjunction proof children')
   const unusedMetadataType={kind:'mdata',metadataRepr:'mentions trivial only in metadata',body:trivialType}
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:unusedMetadataType,valueRaw:constExpr('True.intro'),
-    trivialEnvironment}),/not bound to an exact supported source proof occurrence/,
+    dependencyEvidence:[trivialEnvironment]}),/dependency evidence must exactly match/,
     'type metadata must not count as a proof dependency')
   const nested=structuredClone(identityValue)
   nested.body.body.argument=apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))
@@ -316,6 +317,44 @@ test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical O
   const mixed=reconstructStrictSourceCertificate({typeRaw:mixedType,valueRaw:mixedValue})
   assert.equal(mixed.goalText,'(\\<forall>x0::bool. (\\<forall>x1::nat. (x1 = x1)))')
   assert.equal(mixed.formula,'SCNatEq (SCNatVariable (0)) (SCNatVariable (0))')
+})
+
+test('certifies the rfl alias only with its exact exported definition and signature',()=>{
+  const param={kind:'param',name:'u'}
+  const implicitForall=(name,domain,body)=>({kind:'forallE',name,binderInfo:'implicit',domain,body})
+  const implicitLam=(name,domain,body)=>({kind:'lam',name,binderInfo:'implicit',domain,body})
+  const universeConst=name=>({kind:'const',name,levels:[param]})
+  const rflEnvironment={name:'rfl',kind:'definition',levelParams:['u'],
+    type:implicitForall('α',{kind:'sort',level:param},implicitForall('a',bvar(0),
+      apps(universeConst('Eq'),bvar(1),bvar(0),bvar(0)))),
+    value:implicitLam('α',{kind:'sort',level:param},implicitLam('a',bvar(0),
+      apps(universeConst('Eq.refl'),bvar(1),bvar(0))))}
+  const type=natEq(natLit(5),natLit(5))
+  const value=apps({kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]},natType,natLit(5))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value}),
+    /rfl requires exact exported declaration type\/body evidence/)
+  const result=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,
+    dependencyEvidence:[rflEnvironment]})
+  assert.equal(result.proof,'SCNatRefl (SCNatLiteral 5)')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(type),valueRawJson:JSON.stringify(value),
+    dependencyEnvRawJson:JSON.stringify([rflEnvironment]),formula:result.formula,proof:result.proof})
+  for(const malformed of [
+    {...rflEnvironment,kind:'theorem'},
+    {...rflEnvironment,levelParams:['v']},
+    {...rflEnvironment,name:'rfl_alias'},
+    {...rflEnvironment,type:{...rflEnvironment.type,body:{...rflEnvironment.type.body,body:constExpr('True')}}},
+    {...rflEnvironment,value:{...rflEnvironment.value,body:{...rflEnvironment.value.body,body:constExpr('True.intro')}}}
+  ]){
+    assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,
+      dependencyEvidence:[malformed]}),/exact exported declaration type\/body evidence/)
+  }
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,
+    dependencyEvidence:[rflEnvironment,rflEnvironment]}),/exactly match used source constants/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:constExpr('True.intro'),
+    dependencyEvidence:[rflEnvironment]}),/exactly match used source constants/)
+  const wrongCarrier=apps({kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]},constExpr('Bool'),natLit(5))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:wrongCarrier,
+    dependencyEvidence:[rflEnvironment]}),/rfl certificate carrier is not exactly Nat/)
 })
 
 test('rejects altered Eq.refl endpoints, universes, carriers, and computed or malformed Nat terms',()=>{

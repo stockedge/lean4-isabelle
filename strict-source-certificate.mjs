@@ -142,11 +142,31 @@ function exactConst(expr,name){
     value.kind==='const'&&value.name===name&&Array.isArray(value.levels)&&value.levels.length===0
 }
 
-function certifiedTrivialEnvironment(evidence){
-  return evidence!==null&&typeof evidence==='object'&&
-    Object.keys(evidence).sort().join(',')==='levelParams,name,type,value'&&
-    evidence.name==='trivial'&&Array.isArray(evidence.levelParams)&&evidence.levelParams.length===0&&
-    exactConst(evidence.type,'True')&&exactConst(evidence.value,'True.intro')
+function appExpr(head,...args){
+  return args.reduce((fn,argument)=>({kind:'app',function:fn,argument}),head)
+}
+
+function certifiedSourceDependency(evidence,name){
+  if(!Array.isArray(evidence))return false
+  const entry=evidence.find(item=>item?.name===name)
+  if(!entry||Object.keys(entry).sort().join(',')!=='kind,levelParams,name,type,value')return false
+  if(name==='trivial')return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&
+    exactConst(entry.type,'True')&&exactConst(entry.value,'True.intro')
+  if(name==='rfl'){
+    const level={kind:'param',name:'u'}
+    const bvar=index=>({kind:'bvar',index:String(index)})
+    const constant=(constName,levels)=>({kind:'const',name:constName,levels})
+    const binder=(kind,binderName,domain,body)=>({kind,name:binderName,binderInfo:'implicit',domain,body})
+    const alphaSort={kind:'sort',level}
+    const eqType=appExpr(constant('Eq',[level]),bvar(1),bvar(0),bvar(0))
+    const reflValue=appExpr(constant('Eq.refl',[level]),bvar(1),bvar(0))
+    const expectedType=binder('forallE','α',alphaSort,binder('forallE','a',bvar(0),eqType))
+    const expectedValue=binder('lam','α',alphaSort,binder('lam','a',bvar(0),reflValue))
+    return entry.kind==='definition'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
+      entry.levelParams[0]==='u'&&stableJson(entry.type)===stableJson(expectedType)&&
+      stableJson(entry.value)===stableJson(expectedValue)
+  }
+  return false
 }
 
 function proofText(proof){
@@ -163,51 +183,61 @@ function proofText(proof){
   fail(`proof constructor ${proof.kind} is unsupported`)
 }
 
-function proofOf(context,rawExpr,trivialEnvironment=null){
+function proofOf(context,rawExpr,dependencyEvidence=[]){
   const expr=stripMetadata(rawExpr)
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
     if(position<0||context[position]?.kind!=='proof')fail('proof references an out-of-range or non-proof binder')
     const proofIndex=context.slice(position+1).filter(item=>item.kind==='proof').length
-    return {proof:{kind:'hyp',index:proofIndex},formula:context[position].formula,usesTrivial:false}
+    return {proof:{kind:'hyp',index:proofIndex},formula:context[position].formula,dependencies:[]}
   }
   if(exactConst(expr,'trivial')){
-    if(!certifiedTrivialEnvironment(trivialEnvironment))
+    if(!certifiedSourceDependency(dependencyEvidence,'trivial'))
       fail('trivial requires exact exported declaration type/body evidence with no universe parameters')
-    return {proof:{kind:'trueIntro'},formula:{kind:'true'},usesTrivial:true}
+    return {proof:{kind:'trueIntro'},formula:{kind:'true'},dependencies:['trivial']}
   }
   const expressionHead=appParts(expr).head
   if(expressionHead?.kind==='const'&&expressionHead.name==='False.elim'&&
       stableJson(expressionHead.levels)!==stableJson([{kind:'zero'}]))
     fail('False.elim has an unsupported universe level')
   const trueIntro=namedApp(expr,'True.intro',0)
-  if(trueIntro)return {proof:{kind:'trueIntro'},formula:{kind:'true'},usesTrivial:false}
+  if(trueIntro)return {proof:{kind:'trueIntro'},formula:{kind:'true'},dependencies:[]}
   const eqRefl=namedApp(expr,'Eq.refl',2,natReflLevels)
   if(eqRefl){
     if(stableJson(eqRefl[0])!==stableJson(natType))fail('Eq.refl certificate carrier is not exactly Nat')
     const term=natTermOf(context,eqRefl[1])
-    return {proof:{kind:'natRefl',term},formula:{kind:'natEq',left:term,right:term},usesTrivial:false}
+    return {proof:{kind:'natRefl',term},formula:{kind:'natEq',left:term,right:term},dependencies:[]}
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.refl')
     fail('Eq.refl has an unsupported exact universe or application shape')
+  const rfl=namedApp(expr,'rfl',2,natReflLevels)
+  if(rfl){
+    if(!certifiedSourceDependency(dependencyEvidence,'rfl'))
+      fail('rfl requires exact exported declaration type/body evidence')
+    if(stableJson(rfl[0])!==stableJson(natType))fail('rfl certificate carrier is not exactly Nat')
+    const term=natTermOf(context,rfl[1])
+    return {proof:{kind:'natRefl',term},formula:{kind:'natEq',left:term,right:term},dependencies:['rfl']}
+  }
+  if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='rfl')
+    fail('rfl has an unsupported exact universe or application shape')
   const falseElim=namedApp(expr,'False.elim',2,[{kind:'zero'}])
   if(falseElim){
     const target=formulaOf(context,falseElim[0])
-    const contradiction=proofOf(context,falseElim[1],trivialEnvironment)
+    const contradiction=proofOf(context,falseElim[1],dependencyEvidence)
     if(contradiction.formula?.kind!=='false')fail('False.elim argument is not an exact False proof')
     return {proof:{kind:'falseElim',target,proof:contradiction.proof},formula:target,
-      usesTrivial:contradiction.usesTrivial}
+      dependencies:contradiction.dependencies}
   }
   const idWrapper=namedApp(expr,'id',2,[{kind:'zero'}])
   if(idWrapper){
     if(bvarIndex(stripMetadata(idWrapper[1]))===undefined)
       fail('id wrapper must contain one direct local proof reference')
     const declaredType=formulaOf(context,idWrapper[0])
-    const argument=proofOf(context,idWrapper[1],trivialEnvironment)
+    const argument=proofOf(context,idWrapper[1],dependencyEvidence)
     if(stableJson(declaredType)!==stableJson(argument.formula))
       fail('id wrapper type argument differs from its exact proof argument')
-    return {proof:{kind:'id',proof:argument.proof},formula:argument.formula,usesTrivial:argument.usesTrivial}
+    return {proof:{kind:'id',proof:argument.proof},formula:argument.formula,dependencies:argument.dependencies}
   }
   const idHead=appParts(expr).head
   if(idHead?.kind==='const'&&idHead.name==='id')
@@ -215,30 +245,30 @@ function proofOf(context,rawExpr,trivialEnvironment=null){
   const intro=namedApp(expr,'And.intro',4)
   if(intro){
     const left=formulaOf(context,intro[0]),right=formulaOf(context,intro[1])
-    const leftProof=proofOf(context,intro[2],trivialEnvironment),rightProof=proofOf(context,intro[3],trivialEnvironment)
+    const leftProof=proofOf(context,intro[2],dependencyEvidence),rightProof=proofOf(context,intro[3],dependencyEvidence)
     if(stableJson(leftProof.formula)!==stableJson(left)||stableJson(rightProof.formula)!==stableJson(right))
       fail('conjunction introduction proofs do not match their exact component types')
     return {proof:{kind:'andIntro',left:leftProof.proof,right:rightProof.proof},formula:{kind:'and',left,right},
-      usesTrivial:leftProof.usesTrivial||rightProof.usesTrivial}
+      dependencies:[...new Set([...leftProof.dependencies,...rightProof.dependencies])]}
   }
   const leftProjection=namedApp(expr,'And.left',3)
   const rightProjection=namedApp(expr,'And.right',3)
   if(leftProjection||rightProjection){
     const args=leftProjection||rightProjection
     const left=formulaOf(context,args[0]),right=formulaOf(context,args[1])
-    const pair=proofOf(context,args[2],trivialEnvironment)
+    const pair=proofOf(context,args[2],dependencyEvidence)
     if(stableJson(pair.formula)!==stableJson({kind:'and',left,right}))
       fail('conjunction projection argument has a different exact pair type')
     const isLeft=Boolean(leftProjection)
     return {proof:{kind:isLeft?'andLeft':'andRight',left,right,proof:pair.proof},formula:isLeft?left:right,
-      usesTrivial:pair.usesTrivial}
+      dependencies:pair.dependencies}
   }
   if(expr?.kind==='app'){
-    const fn=proofOf(context,expr.function,trivialEnvironment),argument=proofOf(context,expr.argument,trivialEnvironment)
+    const fn=proofOf(context,expr.function,dependencyEvidence),argument=proofOf(context,expr.argument,dependencyEvidence)
     if(fn.formula?.kind!=='imp'||stableJson(fn.formula.left)!==stableJson(argument.formula))
       fail('proof application argument does not match the exact implication premise')
     return {proof:{kind:'app',domain:fn.formula.left,function:fn.proof,argument:argument.proof},
-      formula:fn.formula.right,usesTrivial:fn.usesTrivial||argument.usesTrivial}
+      formula:fn.formula.right,dependencies:[...new Set([...fn.dependencies,...argument.dependencies])]}
   }
   fail(`proof node ${expr?.kind??'missing'} is not a supported local proof or checked conjunction constructor`)
 }
@@ -284,9 +314,10 @@ function stableJson(value){
   return JSON.stringify(value)
 }
 
-export function reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvironment=null}){
+export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyEvidence=[]}){
   if(!typeRaw||!valueRaw||typeof typeRaw!=='object'||typeof valueRaw!=='object')
     fail('type/value must be raw Expr JSON objects')
+  if(!Array.isArray(dependencyEvidence))fail('dependency evidence must be an array')
   const context=[],assumptions=[]
   let type=stripMetadata(typeRaw),value=stripMetadata(valueRaw)
   while(type?.kind==='forallE'){
@@ -310,9 +341,11 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvi
   let formula=conclusionFormula
   for(const premise of assumptions.reverse())formula={kind:'imp',left:premise,right:formula}
 
-  const bodyProof=proofOf(context,value,trivialEnvironment)
-  if((trivialEnvironment!==null)!==bodyProof.usesTrivial)
-    fail('trivial environment evidence is not bound to an exact supported source proof occurrence')
+  const bodyProof=proofOf(context,value,dependencyEvidence)
+  const evidenceNames=dependencyEvidence.map(item=>item?.name)
+  const expectedNames=['rfl','trivial'].filter(name=>bodyProof.dependencies.includes(name))
+  if(new Set(evidenceNames).size!==evidenceNames.length||stableJson(evidenceNames)!==stableJson(expectedNames))
+    fail('dependency evidence must exactly match used source constants in canonical order')
   if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula))
     fail('source proof term does not have the exact declaration conclusion type')
   let proof=bodyProof.proof
@@ -323,21 +356,21 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvi
     propNames:goal.propNames,natNames:goal.natNames}
 }
 
-export function assertStrictSourceCertificate({typeRawJson,valueRawJson,trivialEnvRawJson='null',formula,proof}){
+export function assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson='[]',formula,proof}){
   if(typeof typeRawJson!=='string'||typeof valueRawJson!=='string')
     fail('raw Expr payloads must be encoded as JSON strings')
-  if(typeof trivialEnvRawJson!=='string')fail('trivial declaration evidence must be an encoded JSON string')
-  const trivialEnvironment=JSON.parse(trivialEnvRawJson)
+  if(typeof dependencyEnvRawJson!=='string')fail('dependency evidence must be an encoded JSON string')
+  const dependencyEvidence=JSON.parse(dependencyEnvRawJson)
   const reconstructed=reconstructStrictSourceCertificate({
-    typeRaw:JSON.parse(typeRawJson),valueRaw:JSON.parse(valueRawJson),trivialEnvironment})
+    typeRaw:JSON.parse(typeRawJson),valueRaw:JSON.parse(valueRawJson),dependencyEvidence})
   if(reconstructed.formula!==formula||reconstructed.proof!==proof)
     throw Error('source certificate AST does not match the exact raw Lean type/value expressions')
   return reconstructed
 }
 
 export function assertStrictSourceCertificateBlock({block,name,line,lemma,checker,marker,
-  proofTermMarker,typeRawJson,valueRawJson,trivialEnvRawJson='null',formula,proof}){
-  const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,trivialEnvRawJson,formula,proof})
+  proofTermMarker,typeRawJson,valueRawJson,dependencyEnvRawJson='[]',formula,proof}){
+  const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson,formula,proof})
   const validName=`strict_cert_valid_${lemma}`
   const valuation=`(\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i)`
   const natValuation=`[${reconstructed.natNames.join(', ')}]`

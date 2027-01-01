@@ -23,13 +23,15 @@ and the exact canonical `OfNat.ofNat` application with `instOfNatNat`. Computed
 terms such as `n + 0`, aliases, and merely definitionally equal endpoints do
 not receive a certificate. The Isabelle checker represents Nat variables by
 typed Nat valuation slots and proves only syntactic reflexivity.
-The surface proof `trivial` is accepted by ordinary strict replay only when
-Lean's environment contains the exact non-polymorphic declaration with type
-`True` and body `True.intro`. The source-certificate checker does not rewrite a
-raw reference to `trivial` into `SCTrueIntro`, because that certificate does
-not carry the dependency body. The fixture checks that distinction: the
-ordinary strict acceptance marker is present, while the source-certificate
-marker is absent for `trivial`.
+The `rfl` and `trivial` constants are supported only through an explicit
+dependency table. For each used constant, the exporter records its full raw
+declaration type, body, universe parameters, declaration kind, and exact name.
+The independent JavaScript validator checks each entry against a closed AST
+shape: `rfl` must be the pinned polymorphic definition with body exactly
+`Eq.refl`, and `trivial` must have type `True` and body `True.intro`. The
+certificate marker must contain exactly the dependency entries used by its
+proof, with no duplicate, missing, or unused entries. This does not allow
+arbitrary aliases to be normalized into certificate constructors.
 
 For a supported declaration, the generated Isabelle theory contains a closed
 checker theorem for the exported certificate. The source lemma then follows
@@ -43,7 +45,9 @@ The `SOURCE_TERM_CERTIFICATE_ACCEPT` comment is separate from the existing
 name, checker lemma name, canonical recursive JSON for the untouched Lean type
 and value expressions, and certificate formula and proof terms. The raw JSON
 preserves expression constructors, binder names and kinds, universe levels,
-application nodes, literals, and de Bruijn indices. A comment alone is not verification evidence: the
+application nodes, literals, and de Bruijn indices. The `dependency-env-raw-json`
+field carries the exact raw AST evidence for the used constant declarations. A
+comment alone is not verification evidence: the
 report must bind it to the pinned source file and generated lemma, and require
 a completed Isabelle session with the oracle guard. Certificate counts are a
 subset of strict proof-term acceptances; ordinary strict proof-term replays

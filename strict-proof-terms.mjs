@@ -70,15 +70,15 @@ const firstId = accepted.find(([name]) => name === 'strict_slots_first')[1]
 const secondId = accepted.find(([name]) => name === 'strict_slots_second')[1]
 const firstBlock = lemmaBlock(firstId)
 const secondBlock = lemmaBlock(secondId)
-const certificatePattern=/\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") trivial-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)/
+const certificatePattern=/\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") dependency-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)/
 function certificateFor(block,name,id){
   const match=block.match(certificatePattern)
   assert.ok(match,`${name} must include its source-term certificate marker`)
-  const [,_name,line,lemma,checker,typeRawJson,valueRawJson,trivialEnvRawJson,formulaJson,proofJson]=match
+  const [,_name,line,lemma,checker,typeRawJson,valueRawJson,dependencyEnvRawJson,formulaJson,proofJson]=match
   assert.equal(JSON.parse(_name),name)
   assert.equal(lemma,id)
   return {checker,typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),
-    trivialEnvRawJson:JSON.parse(trivialEnvRawJson),
+    dependencyEnvRawJson:JSON.parse(dependencyEnvRawJson),
     formula:JSON.parse(formulaJson),proof:JSON.parse(proofJson)}
 }
 const firstCert=certificateFor(firstBlock,'strict_slots_first',firstId)

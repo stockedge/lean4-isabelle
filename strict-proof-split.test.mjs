@@ -152,7 +152,7 @@ ${preamble}lemma strict_cert_checked_l1: "strict_cert_check [] (${proof}) (${for
   by (simp add: strict_cert_check.simps)
 lemma l1: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
 (* PROOF_TERM_ACCEPT "strict_certificate" l1 line 2 *)
-(* SOURCE_TERM_CERTIFICATE_ACCEPT "strict_certificate" line 2 lemma l1 checker strict_cert_checked_l1 expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} trivial-env-raw-json ${JSON.stringify('null')} formula ${JSON.stringify(formula)} proof ${JSON.stringify(proof)} *)
+(* SOURCE_TERM_CERTIFICATE_ACCEPT "strict_certificate" line 2 lemma l1 checker strict_cert_checked_l1 expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} dependency-env-raw-json ${JSON.stringify('[]')} formula ${JSON.stringify(formula)} proof ${JSON.stringify(proof)} *)
 proof (rule allI)+
   fix x0 :: bool
   have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) [] (${formula})"
@@ -166,13 +166,13 @@ lemma l2: "True"
 end
 `
 
-function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,trivialEnvironment=null}){
+function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,dependencyEvidence=[]}){
   const typeRawJson=JSON.stringify(typeRaw),valueRawJson=JSON.stringify(valueRaw)
-  const trivialEnvJson=JSON.stringify(trivialEnvironment)
-  const reconstructed=reconstructStrictSourceCertificate({typeRaw,valueRaw,trivialEnvironment})
+  const dependencyEnvJson=JSON.stringify(dependencyEvidence)
+  const reconstructed=reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyEvidence})
   const checker=`strict_cert_checked_${id}`
   const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${id} line ${line} *)`
-  const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${id} checker ${checker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} trivial-env-raw-json ${JSON.stringify(trivialEnvJson)} formula ${JSON.stringify(reconstructed.formula)} proof ${JSON.stringify(reconstructed.proof)} *)`
+  const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${id} checker ${checker} expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} dependency-env-raw-json ${JSON.stringify(dependencyEnvJson)} formula ${JSON.stringify(reconstructed.formula)} proof ${JSON.stringify(reconstructed.proof)} *)`
   const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
   const proofStart=reconstructed.dataNames.length?'proof (rule allI)+\n':'proof -\n'
   const proofBody=proofStart+`${fixed}\n`+
@@ -195,7 +195,7 @@ test('splitter independently binds True, False, and direct id source certificate
   const identityValue=rawLam('P',rawSort,rawLam('h',rawBvar(0),
     rawApps({kind:'const',name:'id',levels:[{kind:'zero'}]},rawBvar(1),rawBvar(0))))
   const trivialType=rawConst('True'),trivialValue=rawConst('trivial')
-  const trivialEnvironment={name:'trivial',levelParams:[],type:rawConst('True'),value:rawConst('True.intro')}
+  const trivialEnvironment=[{name:'trivial',kind:'theorem',levelParams:[],type:rawConst('True'),value:rawConst('True.intro')}]
   const nestedTrivialType=rawForall('P',rawSort,rawApps(rawConst('And'),rawConst('True'),rawConst('True')))
   const nestedTrivialValue=rawLam('P',rawSort,rawApps({kind:'const',name:'And.intro',levels:[]},
     rawConst('True'),rawConst('True'),rawConst('trivial'),rawConst('True.intro')))
@@ -204,18 +204,31 @@ test('splitter independently binds True, False, and direct id source certificate
   const reflConst={kind:'const',name:'Eq.refl',levels:[{kind:'succ',of:{kind:'zero'}}]}
   const natVariableType=rawForall('n',natType,rawApps(eqConst,natType,rawBvar(0),rawBvar(0)))
   const natVariableValue=rawLam('n',natType,rawApps(reflConst,natType,rawBvar(0)))
+  const natLiteralType=rawApps(eqConst,natType,{kind:'lit',literalKind:'nat',value:'5'},{kind:'lit',literalKind:'nat',value:'5'})
+  const rflConst={kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]}
+  const natLiteralRfl=rawApps(rflConst,natType,{kind:'lit',literalKind:'nat',value:'5'})
+  const param={kind:'param',name:'u'},b0=rawBvar(0),b1=rawBvar(1)
+  const depForall=(name,domain,body)=>({kind:'forallE',name,binderInfo:'implicit',domain,body})
+  const depLam=(name,domain,body)=>({kind:'lam',name,binderInfo:'implicit',domain,body})
+  const rflEnvironment=[...trivialEnvironment,{name:'rfl',kind:'definition',levelParams:['u'],
+    type:depForall('α',{kind:'sort',level:param},depForall('a',b0,
+      rawApps({kind:'const',name:'Eq',levels:[param]},b1,b0,b0))),
+    value:depLam('α',{kind:'sort',level:param},depLam('a',b0,
+      rawApps({kind:'const',name:'Eq.refl',levels:[param]},b1,b0)))}]
   const checkedTheory=`theory TruthCertificate imports Main begin\n${preamble}`+
     sourceCertificateBlock({id:'l0',name:'truth',line:1,typeRaw:trueType,valueRaw:trueValue})+
     sourceCertificateBlock({id:'l1',name:'false_elim',line:2,typeRaw:falseType,valueRaw:falseValue})+
     sourceCertificateBlock({id:'l2',name:'id_wrapper',line:3,typeRaw:identityType,valueRaw:identityValue})+
     sourceCertificateBlock({id:'l3',name:'trivial_wrapper',line:4,typeRaw:trivialType,valueRaw:trivialValue,
-      trivialEnvironment})+
+      dependencyEvidence:trivialEnvironment})+
     sourceCertificateBlock({id:'l4',name:'nested_trivial',line:5,typeRaw:nestedTrivialType,
-      valueRaw:nestedTrivialValue,trivialEnvironment})+
-    sourceCertificateBlock({id:'l5',name:'nat_refl',line:6,typeRaw:natVariableType,valueRaw:natVariableValue})+'end\n'
+      valueRaw:nestedTrivialValue,dependencyEvidence:trivialEnvironment})+
+    sourceCertificateBlock({id:'l5',name:'nat_refl',line:6,typeRaw:natVariableType,valueRaw:natVariableValue})+
+    sourceCertificateBlock({id:'l6',name:'rfl_literal',line:7,typeRaw:natLiteralType,valueRaw:natLiteralRfl,
+      dependencyEvidence:[rflEnvironment[1]]})+'end\n'
   const plan=splitStrictProofTheory(checkedTheory)
   assert.deepEqual(plan.certificates.map(item=>item.name),
-    ['truth','false_elim','id_wrapper','trivial_wrapper','nested_trivial','nat_refl'])
+    ['truth','false_elim','id_wrapper','trivial_wrapper','nested_trivial','nat_refl','rfl_literal'])
   const nestedTrivialCertificate=plan.certificates.find(item=>item.name==='nested_trivial')
   assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
   assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
@@ -234,9 +247,16 @@ test('splitter independently binds True, False, and direct id source certificate
   const malformedId=checkedTheory.replace('proof "SCLam (SCId (SCHyp 0))"',
     'proof "SCLam (SCId (SCHyp 1))"')
   assert.throws(()=>splitStrictProofTheory(malformedId),/does not match|differs|certificate/)
+  const forgedTrivialEvidence=structuredClone(trivialEnvironment)
+  forgedTrivialEvidence[0].value=rawConst('False')
   const forgedTrivial=checkedTheory.replace(JSON.stringify(JSON.stringify(trivialEnvironment)),
-    JSON.stringify(JSON.stringify({...trivialEnvironment,value:rawConst('False')})))
+    JSON.stringify(JSON.stringify(forgedTrivialEvidence)))
   assert.throws(()=>splitStrictProofTheory(forgedTrivial),/exact exported declaration type\/body evidence/)
+  const forgedRflEvidence=structuredClone(rflEnvironment[1])
+  forgedRflEvidence.value.body.body=rawConst('True.intro')
+  const forgedRfl=checkedTheory.replace(JSON.stringify(JSON.stringify([rflEnvironment[1]])),
+    JSON.stringify(JSON.stringify([forgedRflEvidence])))
+  assert.throws(()=>splitStrictProofTheory(forgedRfl),/exact exported declaration type\/body evidence/)
   const malformedNatRefl=checkedTheory.replace('proof "SCNatRefl (SCNatVariable (0))"',
     'proof "SCNatRefl (SCNatVariable ((Suc 0)))"')
   assert.throws(()=>splitStrictProofTheory(malformedNatRefl),/does not match|differs|certificate/)
