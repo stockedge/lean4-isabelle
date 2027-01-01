@@ -39,6 +39,7 @@ jobs:
         run: |
           node strict-proof-terms.mjs
           node strict-proof-terms.test.mjs
+          node strict-module-eqtrans.test.mjs
           node strict-rejected-only.mjs
           node strict-module-replay.mjs
           node strict-official-certificate-replay.mjs
@@ -63,6 +64,11 @@ jobs:
             build/strict-module-replay/lines.csv
             build/strict-module-replay/bridge.log
             build/strict-module-replay/isabelle.log
+            build/strict-module-eqtrans/Replay.thy
+            build/strict-module-eqtrans/ROOT
+            build/strict-module-eqtrans/lines.csv
+            build/strict-module-eqtrans/bridge.log
+            build/strict-module-eqtrans/isabelle.log
             build/strict-official-certificate-replay/*.lean
             build/strict-official-certificate-replay/*.thy
             build/strict-official-certificate-replay/*.csv
