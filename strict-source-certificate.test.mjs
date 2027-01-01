@@ -396,6 +396,22 @@ test('rejects altered Eq.refl endpoints, universes, carriers, and computed or ma
   badOfNat.argument.argument=natLit(8)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(badOfNat,badOfNat),valueRaw:eqRefl(badOfNat)}),
     /exact canonical Nat instance/)
+  const badOfNatInstance=structuredClone(canonicalOfNat(7))
+  badOfNatInstance.argument.function.name='instOfNatNatAlias'
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(badOfNatInstance,badOfNatInstance),
+    valueRaw:eqRefl(badOfNatInstance)}),/exact canonical Nat instance/)
+  const badOfNatUniverse=structuredClone(canonicalOfNat(7))
+  badOfNatUniverse.function.function.function.levels=[{kind:'succ',of:{kind:'zero'}}]
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(badOfNatUniverse,badOfNatUniverse),
+    valueRaw:eqRefl(badOfNatUniverse)}),/unsupported exact application or universe shape/)
+  const badOfNatCarrier=structuredClone(canonicalOfNat(7))
+  badOfNatCarrier.function.function.argument=constExpr('Bool')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(badOfNatCarrier,badOfNatCarrier),
+    valueRaw:eqRefl(badOfNatCarrier)}),/carrier is not exactly Nat/)
+  const badOfNatNumeral=structuredClone(canonicalOfNat(7))
+  badOfNatNumeral.argument.argument.value='07'
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(badOfNatNumeral,badOfNatNumeral),
+    valueRaw:eqRefl(badOfNatNumeral)}),/canonical natural literal/)
   const badNatSlot=forall('n',natType,natEq(bvar(1),bvar(1)))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:badNatSlot,valueRaw:lam('n',natType,eqRefl(bvar(0)))}),
     /out-of-range or non-Nat data binder/)
