@@ -119,7 +119,9 @@ theorem strict_simp_all_eq_true : (1 : Nat) = 1 := by
 theorem strict_reject_binder_nat_add (P : Prop) (h : P) : (2 : Nat) + 2 = 4 := by
   simp
 
-theorem strict_reject_binder_nat_add_proposition (h : (2 : Nat) + 3 = 5) : True := fun _ => True.intro
+theorem strict_reprove_binder_nat_add_one_two (h : (1 : Nat) + 2 = 3) : True := fun _ => True.intro
+
+theorem strict_reprove_binder_nat_add_two_three (h : (2 : Nat) + 3 = 5) : True := fun _ => True.intro
 
 theorem strict_reprove_two_plus_two : 2 + 2 = 4 := by simp
 

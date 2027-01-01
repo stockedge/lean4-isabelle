@@ -815,7 +815,7 @@ function formulaSourceGoal(context,rawExpr,propNames,natNames,listNames,arrayNam
   if(equality&&stableJson(equality[0])===stableJson(natType))
     return `(${natTermSourceGoal(context,equality[1],natNames)} = ${natTermSourceGoal(context,equality[2],natNames)})`
   if(expr?.kind==='forallE'){
-    const left=formulaAsGoal(formulaOf(context,expr.domain),propNames,natNames,listNames,arrayNames,true)
+    const left=formulaSourceGoal(context,expr.domain,propNames,natNames,listNames,arrayNames)
     const domain=stripMetadata(expr.domain)
     const binderKind=sortZero(domain)?{kind:'atom'}:
       stableJson(domain)===stableJson(natType)?{kind:'nat'}:
@@ -855,7 +855,7 @@ function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[],listNam
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames}
     }
     const premise=formulaOf(context,expr.domain)
-    const left=formulaAsGoal(premise,propNames,natNames,listNames,arrayNames,true)
+    const left=formulaSourceGoal(context,expr.domain,propNames,natNames,listNames,arrayNames)
     const rest=goalFromExpr([...context,{kind:'proof',formula:premise}],expr.body,dataNames,propNames,natNames,listNames,arrayNames)
     return {full:`(${left} \\<longrightarrow> ${rest.full})`,body:rest.body,names:rest.names,
       propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames}
@@ -937,11 +937,11 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   for(const _premise of assumptions)proof={kind:'lam',body:proof}
   const goal=goalFromExpr([],typeRaw,[])
   const bodyGoalText=formulaAsGoal(formula,goal.propNames,goal.natNames,goal.listNames,goal.arrayNames,true)
-  const normalization=collectRawConstants(typeRaw).has('HAdd.hAdd')&&goal.body!==bodyGoalText
+  const normalization=collectRawConstants(typeRaw).has('HAdd.hAdd')&&goal.full!==bodyGoalText
   return {formula:formulaText(formula),proof:proofText(proof),goalText:goal.full,
     bodyGoalText,dataNames:goal.names,propNames:goal.propNames,natNames:goal.natNames,
     listNames:goal.listNames,arrayNames:goal.arrayNames,
-    ...(normalization?{normalization:true,sourceBodyGoalText:goal.body}:{})}
+    ...(normalization?{normalization:true,sourceBodyGoalText:goal.full}:{})}
 }
 
 export function assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson='[]',formula,proof}){

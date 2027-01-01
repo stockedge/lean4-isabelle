@@ -845,6 +845,25 @@ test('normalizes only closed Nat addition through the exact exported standard de
     dependencyEvidence:dependencies}),/closed canonical numerals/)
 })
 
+test('preserves closed Nat addition in proof-binder premises with an exact whole-goal witness',()=>{
+  const zero={kind:'zero'}
+  const addNat=(left,right)=>apps({kind:'const',name:'HAdd.hAdd',levels:[zero,zero,zero]},
+    natType,natType,natType,
+    apps({kind:'const',name:'instHAdd',levels:[zero]},natType,constExpr('instAddNat')),left,right)
+  const premise=natEq(addNat(canonicalOfNat(2),canonicalOfNat(3)),canonicalOfNat(5))
+  const type=forall('h',premise,constExpr('True'))
+  const value=lam('h',premise,constExpr('True.intro'))
+  const result=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,
+    dependencyEvidence:[...natAddDependencyEvidence].sort((left,right)=>left.name<right.name?-1:left.name>right.name?1:0)})
+  assert.equal(result.formula,'SCImp (SCNatEq (SCNatOfNat 5) (SCNatOfNat 5)) (SCTrue)')
+  assert.equal(result.normalization,true)
+  assert.equal(result.sourceBodyGoalText,result.goalText)
+  assert.match(result.goalText,/\(2::nat\) \+ \(3::nat\)/)
+  assert.match(result.goalText,/\\<longrightarrow> True/)
+  assert.match(result.bodyGoalText,/\(5::nat\) = \(5::nat\)/)
+  assert.doesNotMatch(result.bodyGoalText,/\(2::nat\) \+ \(3::nat\)/)
+})
+
 test('recursively checks exact generated private proof auxiliaries and rejects cycles, axioms, and forged evidence',()=>{
   const outerName='StrictProofTermEquality._proof_1'
   const innerName='StrictProofTermEquality._proof_2'

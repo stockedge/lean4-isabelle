@@ -10021,7 +10021,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             | .error _ => continue
           let hasNatAddNormalization := info.type.getUsedConstants.contains ``HAdd.hAdd
           if goalText != bodyGoalText && hasNatAddNormalization &&
-              (info.type.isForall || !certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then
+              (!certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then
             let why := "closed Nat addition normalization does not support binders"
             out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
             IO.println s!"PROOF_TERM_REJECT {n} {why}"

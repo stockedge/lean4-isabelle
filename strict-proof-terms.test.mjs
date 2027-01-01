@@ -56,7 +56,8 @@ const selected = [
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
   'strict_reject_binder_nat_add',
-  'strict_reject_binder_nat_add_proposition',
+  'strict_reprove_binder_nat_add_one_two',
+  'strict_reprove_binder_nat_add_two_three',
   'strict_eq_trans',
   'strict_eq_congr_succ',
   'strict_cert_and_intro',
@@ -269,9 +270,25 @@ assert.equal(proofHoleReject?.reason,'proof-hole',
 const binderNatAddReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_binder_nat_add'))
 assert.equal(binderNatAddReject?.reason,'closed Nat addition normalization does not support binders',
   'open Nat addition normalization must produce an explicit rejection marker')
-const binderNatAddPropReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_binder_nat_add_proposition'))
-assert.equal(binderNatAddPropReject?.reason,'closed Nat addition normalization does not support binders',
-  'Nat normalization in a proof-binder premise must produce an explicit rejection marker')
+for(const [suffix,n] of [
+  ['strict_reprove_binder_nat_add_one_two',3],
+  ['strict_reprove_binder_nat_add_two_three',5]
+]){
+  const marker=markerEvidence.accepted.find(item=>item.name.endsWith(`.${suffix}`))
+  assert.ok(marker,`${suffix} must be accepted with its source proof-binder premise`)
+  const certificate=certificatePlan.certificates.find(item=>item.lemma===marker.lemma)
+  assert.ok(certificate,`${suffix} must have an independently reconstructed certificate`)
+  assert.equal(certificate.formula,`SCImp (SCNatEq (SCNatOfNat ${n}) (SCNatOfNat ${n})) (SCTrue)`)
+  assert.equal(certificate.normalization,true,`${suffix} must normalize the closed addition premise explicitly`)
+  const sourceAdd=n===3?'(1::nat) + (2::nat)':'(2::nat) + (3::nat)'
+  assert.ok(certificate.sourceBodyGoalText.includes(sourceAdd)&&certificate.sourceBodyGoalText.includes('\\<longrightarrow> True'),
+    `${suffix} must preserve its raw addition in the source premise`)
+  const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
+  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps/,
+    `${suffix} must justify numeral normalization in the proof premise`)
+  assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
+    `${suffix} must derive the source theorem using its normalization witness`)
+}
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_defeq_premise" "local proof reference requires unsupported definitional conversion"/,
   'local proof references must reject definitional conversions that Isabelle cannot replay')
