@@ -9689,8 +9689,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             | .ok text => pure text
             | .error _ => continue
           let hasNatAddNormalization := info.type.getUsedConstants.contains ``HAdd.hAdd
-          if goalText != bodyGoalText && (!hasNatAddNormalization ||
-              !certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then continue
+          if goalText != bodyGoalText && hasNatAddNormalization &&
+              (!certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then continue
           let valuation := "(\\<lambda>i. nth [" ++
             String.intercalate ", " certificate.propNames.toList ++ "] i)"
           let natValuation := "[" ++ String.intercalate ", " certificate.natNames.toList ++ "]"
@@ -9700,12 +9700,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             "  by (simp add: strict_cert_check.simps)\n"
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let normalizationName := s!"strict_cert_normalization_{lemmaName}"
-          let normalization := if goalText == bodyGoalText then "" else
+          let useNatAddNormalization := hasNatAddNormalization && goalText != bodyGoalText
+          let normalization := if !useNatAddNormalization then "" else
             s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by (simp only: numeral_add)\n"
-          let normalizedShow := if goalText == bodyGoalText then
-              s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
-            else
+          let normalizedShow := if useNatAddNormalization then
               s!"  show \"{goalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
+            else
+              s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let proof := proofStart ++ fixed ++ "\n" ++ normalization ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} {natValuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
