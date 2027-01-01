@@ -56,6 +56,7 @@ const selected = [
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
   'strict_reject_binder_nat_add',
+  'strict_reject_binder_nat_add_proposition',
   'strict_eq_trans',
   'strict_eq_congr_succ',
   'strict_cert_and_intro',
@@ -268,6 +269,9 @@ assert.equal(proofHoleReject?.reason,'proof-hole',
 const binderNatAddReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_binder_nat_add'))
 assert.equal(binderNatAddReject?.reason,'closed Nat addition normalization does not support binders',
   'open Nat addition normalization must produce an explicit rejection marker')
+const binderNatAddPropReject=markerEvidence.rejected.find(item=>item.name.endsWith('.strict_reject_binder_nat_add_proposition'))
+assert.equal(binderNatAddPropReject?.reason,'closed Nat addition normalization does not support binders',
+  'Nat normalization in a proof-binder premise must produce an explicit rejection marker')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_defeq_premise" "local proof reference requires unsupported definitional conversion"/,
   'local proof references must reject definitional conversions that Isabelle cannot replay')

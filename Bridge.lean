@@ -10009,9 +10009,6 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
           IO.println s!"PROOF_TERM_REJECT {n} {why}"
           continue
-        if !strictCertificateDefined then
-          out := out ++ strictCertIsabellePreamble
-          strictCertificateDefined := true
         let goalText? ← attemptMetaBounded 5000 (strictProofGoalText info.type #[] true)
         if let some (.ok goalText) := goalText? then
           let lemmaName := s!"l{count}"
@@ -10024,7 +10021,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             | .error _ => continue
           let hasNatAddNormalization := info.type.getUsedConstants.contains ``HAdd.hAdd
           if goalText != bodyGoalText && hasNatAddNormalization &&
-              (!certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then
+              (info.type.isForall || !certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then
             let why := "closed Nat addition normalization does not support binders"
             out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
             IO.println s!"PROOF_TERM_REJECT {n} {why}"
@@ -10052,6 +10049,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               s!"  show \"{goalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
             else
               s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
+          if !strictCertificateDefined then
+            out := out ++ strictCertIsabellePreamble
+            strictCertificateDefined := true
           let proof := proofStart ++ fixed ++ "\n" ++ normalization ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} {natValuation} {listValuation} {arrayValuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
