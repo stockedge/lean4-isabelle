@@ -9747,15 +9747,16 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             String.intercalate ", " certificate.propNames.toList ++ "] i)"
           let natValuation := "[" ++ String.intercalate ", " certificate.natNames.toList ++ "]"
           let listValuation := "[" ++ String.intercalate ", " certificate.listNames.toList ++ "]"
+          let listValueUnfolding := if certificate.listNames.isEmpty then "" else " strict_cert_list_value.simps"
           let fixed := String.intercalate "\n" <| certificate.dataNames.toList.map fun name =>
-            s!"  fix {name} :: {if certificate.natNames.contains name then "nat" else if certificate.listNames.contains name then "nat list" else "bool"}"
+            s!"  fix {name} :: {if certificate.listNames.contains name then "\"(nat list)\"" else if certificate.natNames.contains name then "nat" else "bool"}"
           let checker := s!"lemma {checkerName}: \"strict_cert_check [] ({proofTermText}) ({formulaText})\"\n" ++
             "  by (simp add: strict_cert_check.simps)\n"
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let proof := proofStart ++ fixed ++ "\n" ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} {natValuation} {listValuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
-            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n" ++
+            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps{listValueUnfolding} nth_Cons_Suc nth_Cons_0]\n" ++
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value

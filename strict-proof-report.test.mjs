@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,
-  assertStrictInputProvenance,assertStrictInputProvenanceManifest,findCheckedReplay,
+  assertEmittedProofGrammar,assertStrictInputProvenance,assertStrictInputProvenanceManifest,findCheckedReplay,
   proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers,sourceTypeMarkersBacked} from './strict-proof-evidence.mjs'
 import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {assertInstalledLeanPreludeProvenance,pinnedLeanPreludeSource} from './strict-lean-source-provenance.mjs'
@@ -174,6 +174,13 @@ test('source declaration type evidence must match stored theory markers, while i
   assert.throws(()=>sourceTypeMarkersBacked({evidence:{sourceTypes:[],issues:[]},
     theoryMarkers:{sourceTypes:[extra]},sourceCandidates:candidates,sourceText:source}),
     /without an explicit diagnostic/)
+})
+
+test('rejection and source-type markers cannot appear in an emitted proof body',()=>{
+  const typeMarker='(* SOURCE_DECL_TYPE "SurveyExample2" line 9 expr-schema strict-raw-expr-v1 declaration-type-raw-json "{\\"kind\\":\\"const\\",\\"name\\":\\"Nat\\",\\"levels\\":[]}" constant-name "Nat" constant-type-raw-json "{\\"kind\\":\\"sort\\",\\"level\\":{\\"kind\\":\\"succ\\",\\"of\\":{\\"kind\\":\\"zero\\"}}}" *)'
+  const rejectMarker='(* PROOF_TERM_REJECT "SurveyExample2" "unsupported-strict-goal-type" line 9 *)'
+  const block=`lemma l0: "True"\n  by (rule TrueI)\n${typeMarker}\n${rejectMarker}\n`
+  assert.throws(()=>assertEmittedProofGrammar(block),/unrecognized strict emitted proof command/)
 })
 
 test('strict report rejects a missing or detached acceptance marker',()=>{

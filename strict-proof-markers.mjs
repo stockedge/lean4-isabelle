@@ -2,6 +2,7 @@ const jsonString='"(?:\\\\.|[^"\\\\])*"'
 const jsonStringArray=`\\[(?:\\s*${jsonString}(?:\\s*,\\s*${jsonString})*\\s*)?\\]`
 const rejectLinePattern=new RegExp(`^\\(\\* PROOF_TERM_REJECT (${jsonString}) (${jsonString}) line ([1-9]\\d*)(?: deps (${jsonStringArray}) head (null|${jsonString}))? \\*\\)$`,'u')
 const sourceTypeLinePattern=new RegExp(`^\\(\\* SOURCE_DECL_TYPE (${jsonString}) line ([1-9]\\d*) expr-schema (strict-raw-expr-v1) declaration-type-raw-json (${jsonString}) constant-name (${jsonString}) constant-type-raw-json (${jsonString}) \\*\\)$`,'u')
+const safeJson=value=>JSON.stringify(value).replaceAll('(*','\\u0028*').replaceAll('*)','*\\u0029')
 
 export function parseStrictSourceTypeLine(line){
   if(typeof line!=='string')return null
@@ -38,10 +39,8 @@ export function parseStrictProofRejectLine(line){
       parsed.deps=deps
       parsed.head=head
     }
-    if([name,reason,...(parsed.deps||[]),...(parsed.head===null||parsed.head===undefined?[]:[parsed.head])]
-      .some(value=>value.includes('(*')||value.includes('*)')))return null
-    const canonical=`(* PROOF_TERM_REJECT ${JSON.stringify(name)} ${JSON.stringify(reason)} line ${lineNumber}`+
-      (match[4]===undefined?'':` deps ${JSON.stringify(parsed.deps)} head ${JSON.stringify(parsed.head)}`)+' *)'
+    const canonical=`(* PROOF_TERM_REJECT ${safeJson(name)} ${safeJson(reason)} line ${lineNumber}`+
+      (match[4]===undefined?'':` deps ${safeJson(parsed.deps)} head ${parsed.head===null?'null':safeJson(parsed.head)}`)+' *)'
     return canonical===line?parsed:null
   }catch{return null}
 }
@@ -49,22 +48,21 @@ export function parseStrictProofRejectLine(line){
 export function parseStrictProofMarkers(theory){
   const accepted=[],rejected=[],sourceTypes=[]
   const accept=new RegExp(`\\(\\* PROOF_TERM_ACCEPT (${jsonString}) (l\\d+) line (\\d+) \\*\\)`,'g')
-  const reject=new RegExp(`\\(\\* PROOF_TERM_REJECT (${jsonString}) (${jsonString}) line (\\d+)(?: deps (${jsonStringArray}) head (null|${jsonString}))? \\*\\)`,'g')
   for(const marker of theory.matchAll(accept))
     accepted.push({name:JSON.parse(marker[1]),lemma:marker[2],line:Number(marker[3])})
-  for(const marker of theory.matchAll(reject)){
-    const parsed={name:JSON.parse(marker[1]),reason:JSON.parse(marker[2]),line:Number(marker[3])}
-    if(marker[4]!==undefined){
-      parsed.deps=JSON.parse(marker[4])
-      parsed.head=marker[5]==='null'?null:JSON.parse(marker[5])
+  const lines=theory.split(/\r?\n/)
+  for(let index=0;index<lines.length;index++){
+    if(lines[index].includes('(* PROOF_TERM_REJECT ')){
+      const parsed=parseStrictProofRejectLine(lines[index])
+      if(parsed)rejected.push(parsed)
     }
-    rejected.push(parsed)
-  }
-  const sourceType=new RegExp(sourceTypeLinePattern.source.replace(/^\^|\$$/g,''),'g')
-  for(const marker of theory.matchAll(sourceType)){
-    const line=marker[0]
-    const parsed=parseStrictSourceTypeLine(line)
-    if(parsed)sourceTypes.push(parsed)
+    if(!lines[index].includes('(* SOURCE_DECL_TYPE '))continue
+    const parsed=parseStrictSourceTypeLine(lines[index])
+    if(!parsed)continue
+    const rejection=parseStrictProofRejectLine(lines[index+1])
+    if(!rejection||rejection.name!==parsed.name||rejection.line!==parsed.line)
+      throw Error('source declaration type marker is not adjacent to its exact rejection marker')
+    sourceTypes.push(parsed)
   }
   const acceptCount=(theory.match(/\(\* PROOF_TERM_ACCEPT /g)||[]).length
   const rejectCount=(theory.match(/\(\* PROOF_TERM_REJECT /g)||[]).length

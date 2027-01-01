@@ -746,12 +746,13 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const valuation=`(\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i)`
   const natValuation=`[${reconstructed.natNames.join(', ')}]`
   const listValuation=`[${reconstructed.listNames.join(', ')}]`
-  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.natNames.includes(value)?'nat':reconstructed.listNames.includes(value)?'nat list':'bool'}`).join('\n')
+  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.listNames.includes(value)?'"(nat list)"':reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
+  const listValueUnfolding=reconstructed.listNames.length?' strict_cert_list_value.simps':''
   const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
   const proofBody=proofStart+`${fixed}\n`+
     `  have ${validName}: "strict_cert_holds ${valuation} ${natValuation} ${listValuation} (${formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]\n`+
+    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps${listValueUnfolding} nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
   const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
   const expected=`lemma ${lemma}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n${oracleGuard}`

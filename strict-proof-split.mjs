@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
 import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mjs'
-import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
+import {parseStrictProofMarkers,parseStrictProofRejectLine,parseStrictSourceTypeLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
 const CERTIFICATE_PREAMBLE_SHA256='2b463d49417101a17abe31edb36505c4785d041170a47f166e7370ceb97dca56'
@@ -14,6 +14,7 @@ function stripTrailingRejectMarkers(block){
 
 export function splitStrictProofTheory(sourceTheory){
   const theory=sourceTheory.replace(/\nend\s*$/,'\n')
+  parseStrictProofMarkers(theory)
   const hasCertificateMarker=theory.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')
   const preambleStart=theory.search(/^datatype strict_cert_(?:nat|formula)\b/m)
   const firstChecker=theory.search(/^lemma strict_cert_checked_l\d+:/m)
@@ -48,9 +49,25 @@ export function splitStrictProofTheory(sourceTheory){
   let clean=withoutPreamble
   for(const match of [...checkerMatches].reverse())
     clean=clean.slice(0,match.index)+clean.slice(match.index+match[0].length)
-  const pieces=clean.split(/(?=^lemma l\d+:)/m)
-  const header=pieces.shift()
-  const blocks=pieces
+  const lemmaStarts=[...clean.matchAll(/^lemma l\d+:/gm)]
+  const markerStarts=[...clean.matchAll(/^\(\* (?:SOURCE_DECL_TYPE|PROOF_TERM_REJECT) /gm)]
+  const header=clean.slice(0,lemmaStarts[0]?.index??clean.length)
+  const blocks=[]
+  for(let index=0;index<lemmaStarts.length;index++){
+    const start=lemmaStarts[index].index
+    const nextLemma=lemmaStarts[index+1]?.index??clean.length
+    const nextMarker=markerStarts.find(marker=>marker.index>start&&marker.index<nextLemma)
+    const end=nextMarker?.index??nextLemma
+    if(nextMarker){
+      const previous=clean.slice(start,end).trimEnd().split(/\r?\n/).at(-1)?.trim()||''
+      if(!/^(?:qed|by\s+.+|ML\s+.+)$/.test(previous))
+        throw Error('source rejection marker appears before the preceding lemma is complete')
+      const gap=clean.slice(end,nextLemma).split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+      for(const line of gap)if(!parseStrictSourceTypeLine(line)&&!parseStrictProofRejectLine(line))
+        throw Error('non-marker content follows source rejection metadata before the next lemma')
+    }
+    blocks.push(clean.slice(start,end))
+  }
   const sourceIds=new Set()
   const certificates=[]
   for(let index=0;index<blocks.length;index++){
