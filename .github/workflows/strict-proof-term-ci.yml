@@ -44,6 +44,7 @@ jobs:
           node strict-module-replay.mjs
           node strict-official-certificate-replay.mjs
           node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs strict-proof-split.test.mjs strict-source-certificate.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
+          node string-reflexivity-regression.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -75,6 +76,11 @@ jobs:
             build/strict-official-certificate-replay/*.log
             build/strict-official-certificate-replay/ROOT
             build/strict-official-certificate-replay/report.json
+            build/string-reflexivity/Replay.thy
+            build/string-reflexivity/ROOT
+            build/string-reflexivity/lines.csv
+            build/string-reflexivity/bridge.log
+            build/string-reflexivity/isabelle.log
   term-certificate:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
