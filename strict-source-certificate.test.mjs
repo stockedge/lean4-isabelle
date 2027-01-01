@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {assertStrictSourceCertificate,reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
+
+const equalityDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-source-dependency-fixture.json',import.meta.url),'utf8'))
 
 const sortProp={kind:'sort',level:{kind:'zero'}}
 const bvar=index=>({kind:'bvar',index:String(index)})
@@ -368,7 +371,9 @@ test('reconstructs Nat Eq.symm and Eq.trans only from exact premise endpoints',(
     forall('h',natEq(bvar(1),bvar(0)),natEq(bvar(1),bvar(2)))))
   const symmValue=lam('a',natType,lam('b',natType,
     lam('h',natEq(bvar(1),bvar(0)),eqSymm(a,b,h))))
-  const symm=reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue})
+  const symmEvidence=[equalityDeclarationEvidence.find(item=>item.name==='Eq.symm'),
+    equalityDeclarationEvidence.find(item=>item.name==='rfl')]
+  const symm=reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,dependencyEvidence:symmEvidence})
   assert.equal(symm.formula,
     'SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCNatEq (SCNatVariable ((Suc 0))) (SCNatVariable (0)))')
   assert.equal(symm.proof,'SCLam (SCNatSymm (SCNatVariable (0)) (SCNatVariable ((Suc 0))) (SCHyp 0))')
@@ -380,15 +385,34 @@ test('reconstructs Nat Eq.symm and Eq.trans only from exact premise endpoints',(
   const transValue=lam('a',natType,lam('b',natType,lam('c',natType,
     lam('hab',natEq(bvar(2),bvar(1)),lam('hbc',natEq(bvar(2),bvar(1)),
       eqTrans(bvar(4),bvar(3),bvar(2),bvar(1),bvar(0)))))))
-  const trans=reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue})
+  const transEvidence=[equalityDeclarationEvidence.find(item=>item.name==='Eq.trans')]
+  const trans=reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,dependencyEvidence:transEvidence})
   assert.equal(trans.formula,
     'SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCImp (SCNatEq (SCNatVariable ((Suc 0))) (SCNatVariable ((Suc (Suc 0))))) (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc (Suc 0))))))')
   assert.equal(trans.proof,
     'SCLam (SCLam (SCNatTrans (SCNatVariable (0)) (SCNatVariable ((Suc 0))) (SCNatVariable ((Suc (Suc 0)))) (SCHyp (Suc 0)) (SCHyp 0)))')
   assert.equal(trans.bodyGoalText,'((x0 = x1) \\<longrightarrow> ((x1 = x2) \\<longrightarrow> (x0 = x2)))')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue}),
+    /Eq\.symm requires exact exported declaration type\/body evidence/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,
+    dependencyEvidence:[symmEvidence[0]]}),/missing transitive declaration rfl/)
+  const changedSymm=structuredClone(symmEvidence[0])
+  changedSymm.value.body.body.body.body.argument=constExpr('True.intro')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,
+    dependencyEvidence:[changedSymm,symmEvidence[1]]}),/exact exported declaration type\/body evidence/)
+  const changedTrans=structuredClone(transEvidence[0])
+  changedTrans.value.body.body.body.body.body.argument=constExpr('Eq.refl')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
+    dependencyEvidence:[changedTrans]}),/exact exported declaration type\/body evidence/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
+    dependencyEvidence:[...transEvidence,equalityDeclarationEvidence.find(item=>item.name==='rfl')]}),
+    /dependency evidence must exactly match used source constants/)
 })
 
 test('rejects swapped Eq.symm endpoints, wrong Eq.trans middle terms, and exactness mutations',()=>{
+  const symmEvidence=[equalityDeclarationEvidence.find(item=>item.name==='Eq.symm'),
+    equalityDeclarationEvidence.find(item=>item.name==='rfl')]
+  const transEvidence=[equalityDeclarationEvidence.find(item=>item.name==='Eq.trans')]
   const a=bvar(2),b=bvar(1),h=bvar(0)
   const symmType=forall('a',natType,forall('b',natType,
     forall('h',natEq(bvar(1),bvar(0)),natEq(bvar(1),bvar(2)))))
@@ -396,15 +420,18 @@ test('rejects swapped Eq.symm endpoints, wrong Eq.trans middle terms, and exactn
     lam('h',natEq(bvar(1),bvar(0)),eqSymm(a,b,h))))
   const wrongSymmTarget=structuredClone(symmType)
   wrongSymmTarget.body.body.body=natEq(bvar(2),bvar(1))
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongSymmTarget,valueRaw:symmValue}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongSymmTarget,valueRaw:symmValue,
+    dependencyEvidence:symmEvidence}),
     /premise does not match|exact declaration conclusion type/)
   const wrongSymmPremise=structuredClone(symmValue)
   wrongSymmPremise.body.body.body=eqSymm(a,natSucc(b),h)
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:wrongSymmPremise}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:wrongSymmPremise,
+    dependencyEvidence:symmEvidence}),
     /premise does not match its exact Nat endpoints/)
   const wrongSymmLevel=structuredClone(symmValue)
   wrongSymmLevel.body.body.body.function.function.function.function.levels=[{kind:'zero'}]
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:wrongSymmLevel}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:wrongSymmLevel,
+    dependencyEvidence:symmEvidence}),
     /Eq\.symm has an unsupported exact universe/)
 
   const transType=forall('a',natType,forall('b',natType,forall('c',natType,
@@ -415,15 +442,18 @@ test('rejects swapped Eq.symm endpoints, wrong Eq.trans middle terms, and exactn
       eqTrans(bvar(4),bvar(3),bvar(2),bvar(1),bvar(0)))))))
   const wrongMiddle=structuredClone(transValue)
   wrongMiddle.body.body.body.body.body=eqTrans(bvar(4),bvar(4),bvar(2),bvar(1),bvar(0))
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:wrongMiddle}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:wrongMiddle,
+    dependencyEvidence:transEvidence}),
     /first premise does not match its exact Nat endpoints and middle term/)
   const wrongLastEndpoint=structuredClone(transValue)
   wrongLastEndpoint.body.body.body.body.body=eqTrans(bvar(4),bvar(3),natSucc(bvar(2)),bvar(1),bvar(0))
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:wrongLastEndpoint}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:wrongLastEndpoint,
+    dependencyEvidence:transEvidence}),
     /second premise does not match its exact Nat middle term and endpoint/)
   const wrongTransUniverse=structuredClone(transValue)
   wrongTransUniverse.body.body.body.body.body.function.function.function.function.function.function.levels=[{kind:'zero'}]
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:wrongTransUniverse}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:wrongTransUniverse,
+    dependencyEvidence:transEvidence}),
     /Eq\.trans has an unsupported exact universe/)
 })
 

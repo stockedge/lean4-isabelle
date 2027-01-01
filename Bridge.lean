@@ -8206,8 +8206,9 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
   | .andIntro left right => strictCertDependencies left ++ strictCertDependencies right
   | .andLeft _ _ proof => strictCertDependencies proof
   | .andRight _ _ proof => strictCertDependencies proof
-  | .natSymm _ _ proof => strictCertDependencies proof
-  | .natTrans _ _ _ leftProof rightProof => strictCertDependencies leftProof ++ strictCertDependencies rightProof
+  | .natSymm _ _ proof => #[``Eq.symm, ``rfl] ++ strictCertDependencies proof
+  | .natTrans _ _ _ leftProof rightProof => #[``Eq.trans] ++
+      strictCertDependencies leftProof ++ strictCertDependencies rightProof
   | .hyp _ | .trueIntro | .natRefl _ => #[]
 
 private def strictCertDependencyEvidence (env : Environment) (name : Name) : Option Json := do
@@ -8229,7 +8230,7 @@ private def strictCertDependencyEvidence (env : Environment) (name : Name) : Opt
 
 private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
   let allNames := strictCertDependencies proof
-  let names := #[``rfl, ``trivial].filter fun name => allNames.contains name
+  let names := #[``Eq.symm, ``Eq.trans, ``rfl, ``trivial].filter fun name => allNames.contains name
   let evidence := names.filterMap (strictCertDependencyEvidence env)
   return strictJsonString (Json.arr evidence).compress
 
