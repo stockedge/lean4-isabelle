@@ -277,3 +277,29 @@ block. It does not affect full-scope counts.
 The durable report is
 [`proof-term-coverage-53068077161.json`](../reports/proof-term-coverage-53068077161.json),
 SHA-256 `9e63813552bb82c398863383b56fc8fe8d0c0dcc792412ab40f2c3787a0085a1`.
+
+### Full-scope measurement 12
+
+Run [53069304596](https://github.com/stockedge/lean4-isabelle/actions/runs/53069304596),
+at translator commit `fabfe3986d6a79ddefbfa1cb35b96a3fc4c211d4`, selected all
+23,039 candidates. It accepted and Isabelle replayed all 314 strict proof
+terms. The report records 19,917 rejections, including 2,070 independently
+validated non-proof classifications and 17,846 unclassified rejections. A
+further 2,809 candidates had no strict marker and 177 markers were unmatched,
+leaving 20,655 unresolved inventory candidates. The report's accepted theorem
+set and counts match full13.
+
+It checked 134 source-term certificates, a subset of the 314 accepted proof
+terms. The other 180 accepted terms lack certificates, so the separate
+strict full-coverage gate still fails.
+
+Focused CI run 53069291656 exposed a stale oracle-guard skip list: `l2` was a
+certified `True.intro`, but the runner's source-only guard loop did not know it
+was certificate-backed. Commit `60c83dbe84e1ff938465abbf54ccf14e92c4957a`
+derives that set from the independently validated split plan and checks a
+combined lemma/checker oracle guard for every certificate. The full-scope
+report above predates that focused runner fix.
+
+The durable report is
+[`proof-term-coverage-53069304596.json`](../reports/proof-term-coverage-53069304596.json),
+SHA-256 `1edc757372758471b25d804a313917f41e91cf1ce88a199c8845c3e0b05394a2`.
