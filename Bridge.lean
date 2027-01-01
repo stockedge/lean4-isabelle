@@ -8503,7 +8503,7 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
   | .natTrans _ _ _ leftProof rightProof => #[``Eq.trans] ++
       strictCertDependencies leftProof ++ strictCertDependencies rightProof
   | .propMpr _ _ equalityProof argumentProof =>
-      strictCertDependencies equalityProof ++ strictCertDependencies argumentProof
+      #[``Eq.mpr] ++ strictCertDependencies equalityProof ++ strictCertDependencies argumentProof
   | .hyp _ | .trueIntro | .natRefl _ => #[]
 
 private def strictCertRecoveredDependencyEvidence (env : Environment)
@@ -8650,7 +8650,7 @@ private def strictPreludeBodyAvailable (env sourceEnv : Environment) (name : Nam
 private def strictProofHasVisibleEqBodies (env : Environment) (sourceEnv? : Option Environment)
     (proof : Expr) : Bool := Id.run do
   let constants := proof.getUsedConstants
-  for name in #[``Eq.symm, ``Eq.trans, ``rfl] do
+  for name in #[``Eq.symm, ``Eq.trans, ``Eq.mpr, ``rfl] do
     if constants.contains name then
       let some sourceEnv := sourceEnv? | return false
       unless strictPreludeBodyAvailable env sourceEnv name do return false
@@ -8658,7 +8658,7 @@ private def strictProofHasVisibleEqBodies (env : Environment) (sourceEnv? : Opti
 
 private def strictDependencyNamesHaveVisibleEqBodies (env : Environment)
     (sourceEnv? : Option Environment) (names : Array Name) : Bool := Id.run do
-  for name in #[``Eq.symm, ``Eq.trans, ``rfl] do
+  for name in #[``Eq.symm, ``Eq.trans, ``Eq.mpr, ``rfl] do
     if names.contains name then
       let some sourceEnv := sourceEnv? | return false
       unless strictPreludeBodyAvailable env sourceEnv name do return false

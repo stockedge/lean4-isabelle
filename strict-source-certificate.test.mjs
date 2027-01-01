@@ -58,6 +58,23 @@ function exactRflEnvironment(){
     value:implicitLam('α',{kind:'sort',level},implicitLam('a',bvar(0),
       apps(universeConst('Eq.refl'),bvar(1),bvar(0))))}
 }
+function exactEqMprEnvironment(){
+  const level={kind:'param',name:'u'},sort={kind:'sort',level}
+  const eqLevels=[{kind:'succ',of:level}],recLevels=[level,{kind:'succ',of:level}]
+  const universeConst=(name,levels)=>({kind:'const',name,levels})
+  const implicitForall=(name,domain,body)=>forall(name,domain,body,'implicit')
+  const implicitLam=(name,domain,body)=>lam(name,domain,body,'implicit')
+  const motive=lam('x',sort,lam('h',apps(universeConst('Eq',eqLevels),sort,bvar(4),bvar(0)),bvar(1)))
+  const symm=apps(universeConst('Eq.symm',eqLevels),sort,bvar(3),bvar(2),bvar(1))
+  const rec=apps(universeConst('Eq.rec',recLevels),sort,bvar(1),motive,bvar(0),bvar(3),symm)
+  return {name:'Eq.mpr',kind:'definition',levelParams:['u'],
+    type:implicitForall('α',sort,implicitForall('β',sort,
+      forall('h',apps(universeConst('Eq',eqLevels),sort,bvar(1),bvar(0)),
+        forall('b',bvar(0),bvar(3))))),
+    value:implicitLam('α',sort,implicitLam('β',sort,
+      lam('h',apps(universeConst('Eq',eqLevels),sort,bvar(1),bvar(0)),
+        lam('b',bvar(0),rec))))}
+}
 function sameTypeCase(selected){
   const type=forall('P',sortProp,
     forall('h0',bvar(0),forall('h1',bvar(1),bvar(2))))
@@ -86,13 +103,31 @@ test('reconstructs exact Eq.mpr over proposition equality with recursive premise
   const proof=lam('P',sortProp,lam('Q',sortProp,
     lam('h',eqAt(sortProp,bvar(1),bvar(0)),
       lam('hQ',bvar(1),eqMpr(bvar(3),bvar(2),bvar(1),bvar(0))))))
-  const certificate=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof})
+  const mprEvidence=[...equalityDeclarationEvidence.filter(item=>item.name==='Eq.symm'||item.name==='rfl'),
+    exactEqMprEnvironment()].sort((left,right)=>left.name.localeCompare(right.name))
+  const certificate=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,dependencyEvidence:mprEvidence})
   assert.equal(certificate.formula,
     'SCImp (SCPropEq (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))')
   assert.equal(certificate.proof,
     'SCLam (SCLam (SCPropMpr (SCAtom 0) (SCAtom (Suc 0)) (SCHyp (Suc 0)) (SCHyp 0)))')
+  assert.equal(certificate.bodyGoalText,'((x0 = x1) \\<longrightarrow> (x1 \\<longrightarrow> x0))')
   assertStrictSourceCertificate({typeRawJson:JSON.stringify(type),valueRawJson:JSON.stringify(proof),
+    dependencyEnvRawJson:JSON.stringify(mprEvidence),
     formula:certificate.formula,proof:certificate.proof})
+  const forgedMprEvidence=structuredClone(mprEvidence)
+  const mpr=forgedMprEvidence.find(item=>item.name==='Eq.mpr')
+  const corruptRec=expr=>{
+    if(!expr||typeof expr!=='object')return false
+    if(expr.kind==='const'&&expr.name==='Eq.rec'){expr.levels=[{kind:'zero'}];return true}
+    for(const value of Object.values(expr)){
+      if(Array.isArray(value)){for(const item of value)if(corruptRec(item))return true}
+      else if(corruptRec(value))return true
+    }
+    return false
+  }
+  assert.ok(corruptRec(mpr.value))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,
+    dependencyEvidence:forgedMprEvidence}),/Eq\.mpr lacks exact exported type\/body evidence/)
 
   const typeWithProps=forall('P',sortProp,forall('Q',sortProp,
     forall('h',eqAt(sortProp,bvar(1),bvar(0)),forall('hQ',bvar(1),bvar(3)))))

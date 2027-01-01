@@ -408,6 +408,30 @@ function exactEqDeclarationShape(entry,name){
     const aLam=l('a',rawBvar(0),bLam)
     expectedValue=l('α',sortAlpha,aLam)
   }
+  if(!sameRawDeclarationExpr(entry.type,expectedType))return false
+  if(!sameRawDeclarationExpr(entry.value,expectedValue))return false
+  return true
+}
+
+function exactEqMprDeclarationShape(entry){
+  const u={kind:'param',name:'u'}
+  const sortU={kind:'sort',level:u}
+  const sortAlpha={kind:'sort',level:u}
+  const eqLevels=[{kind:'succ',of:u}]
+  const recLevels=[u,{kind:'succ',of:u}]
+  const q=(name,domain,body,info='implicit')=>rawBinder('forallE',name,domain,body,info)
+  const l=(name,domain,body,info='implicit')=>rawBinder('lam',name,domain,body,info)
+  const expectedType=q('α',sortAlpha,q('β',sortAlpha,
+    q('h',appExpr(rawConst('Eq',eqLevels),sortU,rawBvar(1),rawBvar(0)),
+      q('b',rawBvar(0),rawBvar(3),'default'),'default')))
+  const motiveBody=rawBvar(1)
+  const motiveH=l('h',appExpr(rawConst('Eq',eqLevels),sortU,rawBvar(4),rawBvar(0)),motiveBody,'default')
+  const motive=l('x',sortU,motiveH,'default')
+  const symm=appExpr(rawConst('Eq.symm',eqLevels),sortU,rawBvar(3),rawBvar(2),rawBvar(1))
+  const rec=appExpr(rawConst('Eq.rec',recLevels),sortU,rawBvar(1),motive,rawBvar(0),rawBvar(3),symm)
+  const expectedValue=l('α',sortAlpha,l('β',sortAlpha,
+    l('h',appExpr(rawConst('Eq',eqLevels),sortU,rawBvar(1),rawBvar(0)),
+      l('b',rawBvar(0),rec,'default'),'default')))
   return sameRawDeclarationExpr(entry.type,expectedType)&&sameRawDeclarationExpr(entry.value,expectedValue)
 }
 
@@ -472,6 +496,8 @@ function certifiedSourceDependency(evidence,name){
       sourceEntry.levelParams[0]==='u'&&stableJson(sourceEntry.type)===stableJson(expectedType)&&
       stableJson(sourceEntry.value)===stableJson(expectedValue)
   }
+  if(name==='Eq.mpr')return sourceEntry.kind==='definition'&&Array.isArray(sourceEntry.levelParams)&&
+    sourceEntry.levelParams.length===1&&sourceEntry.levelParams[0]==='u'&&exactEqMprDeclarationShape(sourceEntry)
   if(name==='eq_true'){
     const p=bvar(1),truth=constant('True')
     const iff=appExpr(constant('Iff.intro'),p,truth,
@@ -764,7 +790,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       fail('Eq.mpr argument differs from its exact right proposition endpoint')
     return {proof:{kind:'propMpr',left:leftFormula,right:rightFormula,
       equalityProof:equalityProof.proof,argumentProof:argumentProof.proof},formula:leftFormula,
-      dependencies:[...equalityProof.dependencies,...argumentProof.dependencies]}
+      dependencies:['Eq.mpr',...equalityProof.dependencies,...argumentProof.dependencies]}
   }
   if(expressionHead?.kind==='const'&&expressionHead.name==='Eq.mpr')
     fail('Eq.mpr has an unsupported exact universe or application shape')
@@ -889,6 +915,7 @@ function formulaAsGoal(formula,propNames,natNames,listNames,arrayNames,boolNames
   if(formula.kind==='listEq')return `(${listTermGoal(formula.left,listNames)} = ${listTermGoal(formula.right,listNames)})`
   if(formula.kind==='arrayEq')return `(${arrayTermGoal(formula.left,arrayNames)} = ${arrayTermGoal(formula.right,arrayNames)})`
   if(formula.kind==='stringEq')return `(${stringTermGoal(formula.left)} = ${stringTermGoal(formula.right)})`
+  if(formula.kind==='propEq')return `(${formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,boolNames,typedNat)} = ${formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,boolNames,typedNat)})`
   if(formula.kind==='propEqTrue')return `(${formulaAsGoal(formula.proposition,propNames,natNames,listNames,arrayNames,boolNames,typedNat)} = True)`
   return formula.kind==='imp'?`(${formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,boolNames,typedNat)} \\<longrightarrow> ${formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,boolNames,typedNat)})`:
     `(${formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,boolNames,typedNat)} \\<and> ${formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,boolNames,typedNat)})`
@@ -907,9 +934,11 @@ function natTermSourceGoal(context,rawExpr,natNames){
 
 function formulaSourceGoal(context,rawExpr,propNames,natNames,listNames,arrayNames,boolNames){
   const expr=stripMetadata(rawExpr)
-  const equality=namedApp(expr,'Eq',3,natReflLevels)
+  const equality=namedApp(expr,'Eq',3,natReflLevels)??namedApp(expr,'Eq',3,[{kind:'zero'}])
   if(equality&&stableJson(equality[0])===stableJson(natType))
     return `(${natTermSourceGoal(context,equality[1],natNames)} = ${natTermSourceGoal(context,equality[2],natNames)})`
+  if(equality&&stableJson(equality[0])===stableJson(propType))
+    return `(${formulaSourceGoal(context,equality[1],propNames,natNames,listNames,arrayNames,boolNames)} = ${formulaSourceGoal(context,equality[2],propNames,natNames,listNames,arrayNames,boolNames)})`
   if(expr?.kind==='forallE'){
     const left=formulaSourceGoal(context,expr.domain,propNames,natNames,listNames,arrayNames,boolNames)
     const domain=stripMetadata(expr.domain)
