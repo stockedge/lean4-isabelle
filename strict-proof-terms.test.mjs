@@ -237,9 +237,14 @@ assert.match(compoundBlock ?? '', /fix x0 :: "\(nat list\)"/,
   'list binder types must be quoted in Isar fix commands')
 assert.match(compoundBlock ?? '', /fix x1 :: "\(nat \\<Rightarrow> bool\)"/,
   'function binder types must be quoted in Isar fix commands')
-for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
-  assert.ok(theory.includes(rule), `generated theory must preserve exact proof rule ${rule}`)
-}
+assert.ok(theory.includes('rule arg_cong'),
+  'congruence proof must preserve its exact Isabelle proof rule')
+assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_symm'))?.proof,
+  natSymmCertificate.proof,
+  'Eq.symm source alias must bind the exact premise and swapped equality endpoints')
+assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_trans'))?.proof,
+  natTransCertificate.proof,
+  'Eq.trans source alias must bind both exact premises and their shared middle term')
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
 assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, certificatePlan.certificates.length,
