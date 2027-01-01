@@ -683,11 +683,13 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
     if(!eqSelf)fail('of_eq_true premise must be exact eq_self at the pinned universe')
     let reflexiveProof
     if(stableJson(eqSelf[0])===stableJson(natType)){
-      if(target.kind!=='natEq'||stableJson(target.left)!==stableJson(target.right))
-        fail('of_eq_true source target must be exact Nat reflexivity')
+      if(target.kind!=='natEq')fail('of_eq_true source target must be exact Nat reflexivity')
       const term=natTermOf(context,eqSelf[1])
-      if(stableJson(target.left)!==stableJson(term)||stableJson(target.right)!==stableJson(term))
-        fail('eq_self value differs from the exact Nat target endpoints')
+      if(stableJson(target.left)!==stableJson(term)||stableJson(target.right)!==stableJson(term)){
+        const witness=closedNatValue(term),left=closedNatValue(target.left),right=closedNatValue(target.right)
+        if(witness===undefined||left===undefined||right===undefined||witness!==left||witness!==right)
+          fail('eq_self value differs from the exact Nat target endpoints')
+      }
       reflexiveProof={kind:'natRefl',term}
     }else if(exactConst(eqSelf[0],'String')){
       if(target.kind!=='stringEq'||stableJson(target.left)!==stableJson(target.right))
@@ -1113,7 +1115,7 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
   const normalizationName=`strict_cert_normalization_${lemma}`
   const normalization=reconstructed.normalization?
-    `  have ${normalizationName}: "(${reconstructed.sourceBodyGoalText}) = (${reconstructed.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps)\n`:''
+    `  have ${normalizationName}: "(${reconstructed.sourceBodyGoalText}) = (${reconstructed.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps One_nat_def)\n`:''
   const showProof=reconstructed.normalization?
     `  show "${reconstructed.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`:
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
