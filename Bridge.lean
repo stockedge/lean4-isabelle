@@ -9642,7 +9642,7 @@ private def strictCertIsabellePreamble : String :=
   "datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCNatEq strict_cert_nat strict_cert_nat | SCBoolEq strict_cert_bool strict_cert_bool | SCListEq strict_cert_list strict_cert_list | SCArrayEq strict_cert_array strict_cert_array | SCStringEq strict_cert_string strict_cert_string | SCPropEqTrue strict_cert_formula | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula\n" ++
   "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCNatRefl strict_cert_nat | SCBoolRefl strict_cert_bool | SCListRefl strict_cert_list | SCArrayRefl strict_cert_array | SCStringRefl strict_cert_string | SCNatSymm strict_cert_nat strict_cert_nat strict_cert_proof | SCNatTrans strict_cert_nat strict_cert_nat strict_cert_nat strict_cert_proof strict_cert_proof | SCEqSelf strict_cert_proof | SCOfEqTrue strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
 
-  "fun strict_cert_nat_closed_value :: \"strict_cert_nat \\<Rightarrow> nat option\" where\n| \"strict_cert_nat_closed_value SCNatZero = Some 0\"\n| \"strict_cert_nat_closed_value (SCNatOfNat n) = Some n\"\n| \"strict_cert_nat_closed_value (SCNatLiteral n) = Some n\"\n| \"strict_cert_nat_closed_value (SCNatSuccessor n) = map_option Suc (strict_cert_nat_closed_value n)\"\n| \"strict_cert_nat_closed_value (SCNatVariable n) = None\"\n" ++
+  "fun strict_cert_nat_closed_value :: \"strict_cert_nat \\<Rightarrow> nat option\" where\n  \"strict_cert_nat_closed_value SCNatZero = Some 0\"\n| \"strict_cert_nat_closed_value (SCNatOfNat n) = Some n\"\n| \"strict_cert_nat_closed_value (SCNatLiteral n) = Some n\"\n| \"strict_cert_nat_closed_value (SCNatSuccessor n) = map_option Suc (strict_cert_nat_closed_value n)\"\n| \"strict_cert_nat_closed_value (SCNatVariable n) = None\"\n" ++
   "fun strict_cert_check :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_check G (SCHyp n) A = (n < length G \\<and> nth G n = A)\"\n" ++
   "| \"strict_cert_check G SCTrueIntro A = (A = SCTrue)\"\n" ++
@@ -10265,8 +10265,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let normalizationName := s!"strict_cert_normalization_{lemmaName}"
           let useNatAddNormalization := hasNatAddNormalization && goalText != bodyGoalText
+          let normalizationRules := if (goalText.splitOn "(1::nat)").length > 1 then
+              "One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0"
+            else "numeral_plus_numeral add_num_simps"
           let normalization := if !useNatAddNormalization then "" else
-            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by (simp only: numeral_plus_numeral add_num_simps One_nat_def)\n"
+            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by (simp only: {normalizationRules})\n"
           let normalizedShow := if useNatAddNormalization then
               s!"  show \"{goalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
             else

@@ -871,7 +871,7 @@ test('normalizes only closed Nat addition through the exact exported standard de
   const proofTermMarker=`(* PROOF_TERM_ACCEPT "${name}" ${lemma} line ${line} *)`
   const marker=`(* SOURCE_TERM_CERTIFICATE_ACCEPT "${name}" line ${line} lemma ${lemma} checker ${checker} *)`
   const validName='strict_cert_valid_l0',normalizationName='strict_cert_normalization_l0'
-  const proofBlock=`proof -\n\n  have ${normalizationName}: "(${result.sourceBodyGoalText}) = (${result.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps One_nat_def)\n`+
+  const proofBlock=`proof -\n\n  have ${normalizationName}: "(${result.sourceBodyGoalText}) = (${result.bodyGoalText})" by (simp only: ${result.normalizationRules})\n`+
     `  have ${validName}: "strict_cert_holds (\\<lambda>i. nth [] i) [] [] [] [] (${result.formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
     `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps strict_cert_bool_value.simps nth_Cons_Suc nth_Cons_0]\n`+
@@ -886,6 +886,7 @@ test('normalizes only closed Nat addition through the exact exported standard de
       apps({kind:'const',name:'eq_self',levels:[succZero]},natType,canonicalOfNat(sum)))
     const edgeResult=reconstructStrictSourceCertificate({typeRaw:edgeTarget,valueRaw:edgeValue,dependencyEvidence:dependencies})
     assert.equal(edgeResult.normalization,true,`${left}+${right} needs an exact normalization witness`)
+    assert.equal(edgeResult.normalizationRules,'One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0')
     assert.equal(edgeResult.formula,`SCNatEq (SCNatOfNat ${sum}) (SCNatOfNat ${sum})`)
     assert.match(edgeResult.sourceBodyGoalText,/\+/,`${left}+${right} must remain in the source proposition`)
   }

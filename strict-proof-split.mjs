@@ -3,7 +3,7 @@ import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mj
 import {parseStrictProofMarkers,parseStrictProofRejectLine,parseStrictSourceTypeLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
-const CERTIFICATE_PREAMBLE_SHA256='96b82ff8a515c9c73afbb80a56a8d7517e476aed77fc2f39ca79b38875ebb835'
+const CERTIFICATE_PREAMBLE_SHA256='cd51f6056941b1768835ac383c6dd4ea439508c2f6fde3889339f3e8e9a679fc'
 const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") dependency-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
 
 function stripTrailingRejectMarkers(block){
@@ -96,7 +96,7 @@ export function splitStrictProofTheory(sourceTheory){
       const certificateSourceBlock=stripTrailingRejectMarkers(blocks[index])
       const certificateLine=certificateMarkers[0]
       const proofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(JSON.parse(_nameJson))} ${id} line ${line} *)`
-      assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
+      const reconstructed=assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,marker:certificateLine,proofTermMarker,
         typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),
         dependencyEnvRawJson:JSON.parse(dependencyEnvRawJson),formula,proof})
@@ -120,6 +120,10 @@ export function splitStrictProofTheory(sourceTheory){
         throw Error(`source certificate checker proof differs from the exact executable predicate for ${id}`)
       certificates.push({name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,formula,proof,
+        ...(reconstructed.normalization?{
+          normalization:true,normalizationRules:reconstructed.normalizationRules,
+          sourceBodyGoalText:reconstructed.sourceBodyGoalText,bodyGoalText:reconstructed.bodyGoalText
+        }:{}),
         dependencyEnvRawJson:JSON.parse(JSON.parse(dependencyEnvRawJson)),
         markerSha256:createHash('sha256').update(certificateMarkers[0]).digest('hex'),
         checkedBlockSha256:createHash('sha256').update(checker.text+certificateSourceBlock).digest('hex')})

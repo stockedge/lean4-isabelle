@@ -1028,11 +1028,14 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   const goal=goalFromExpr([],typeRaw,[])
   const bodyGoalText=formulaAsGoal(formula,goal.propNames,goal.natNames,goal.listNames,goal.arrayNames,goal.boolNames,true)
   const normalization=collectRawConstants(typeRaw).has('HAdd.hAdd')&&goal.full!==bodyGoalText
+  const normalizationRules=normalization&&goal.full.includes('(1::nat)')?
+    'One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0':
+    'numeral_plus_numeral add_num_simps'
   return {formula:formulaText(formula),proof:proofText(proof),goalText:goal.full,
     bodyGoalText,dataNames:goal.names,propNames:goal.propNames,natNames:goal.natNames,
     listNames:goal.listNames,arrayNames:goal.arrayNames,
     ...(goal.boolNames.length?{boolNames:goal.boolNames}:{}),
-    ...(normalization?{normalization:true,sourceBodyGoalText:goal.full}:{})}
+    ...(normalization?{normalization:true,normalizationRules,sourceBodyGoalText:goal.full}:{})}
 }
 
 export function assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson='[]',formula,proof}){
@@ -1064,7 +1067,7 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
   const normalizationName=`strict_cert_normalization_${lemma}`
   const normalization=reconstructed.normalization?
-    `  have ${normalizationName}: "(${reconstructed.sourceBodyGoalText}) = (${reconstructed.bodyGoalText})" by (simp only: numeral_plus_numeral add_num_simps One_nat_def)\n`:''
+    `  have ${normalizationName}: "(${reconstructed.sourceBodyGoalText}) = (${reconstructed.bodyGoalText})" by (simp only: ${reconstructed.normalizationRules})\n`:''
   const showProof=reconstructed.normalization?
     `  show "${reconstructed.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`:
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
