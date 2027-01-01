@@ -173,3 +173,35 @@ test('rejects False elimination with wrong universes, premise, or target',()=>{
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
     valueRaw:{kind:'const',name:'True.intro',levels:[{kind:'zero'}]}}),/not a supported local proof/)
 })
+
+test('reconstructs exact direct id and True.intro while rejecting trivial aliases without body evidence',()=>{
+  const identityType=forall('P',sortProp,forall('h',bvar(0),bvar(1)))
+  const identityValue=lam('P',sortProp,lam('h',bvar(0),
+    apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))))
+  const identity=reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:identityValue})
+  assert.deepEqual(identity,{formula:'SCImp (SCAtom 0) (SCAtom 0)',
+    proof:'SCLam (SCId (SCHyp 0))',
+    goalText:'(\\<forall>x0::bool. (x0 \\<longrightarrow> x0))',
+    bodyGoalText:'(x0 \\<longrightarrow> x0)',dataNames:['x0']})
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(identityType),valueRawJson:JSON.stringify(identityValue),
+    formula:identity.formula,proof:identity.proof})
+
+  const trueIntro=reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:constExpr('True.intro')})
+  assert.equal(trueIntro.proof,'SCTrueIntro')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:constExpr('trivial')}),
+    /unsupported/,
+    'a raw reference to `trivial` needs separately validated dependency-body evidence')
+  const nested=structuredClone(identityValue)
+  nested.body.body.argument=apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:nested}),
+    /id wrapper must contain one direct local proof reference/)
+
+  const wrongTypeArgument=structuredClone(identityValue)
+  wrongTypeArgument.body.body.function.argument=bvar(0)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongTypeArgument}),
+    /proof binder as an atom/)
+  const wrongUniverse=structuredClone(identityValue)
+  wrongUniverse.body.body.function.function.levels=[{kind:'succ',of:{kind:'zero'}}]
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongUniverse}),
+    /id wrapper has unsupported universe or application shape/)
+})
