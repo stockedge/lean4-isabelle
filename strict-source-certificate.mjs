@@ -214,7 +214,7 @@ function arrayTermGoal(term,arrayNames){
 
 function boolTermText(term){
   if(term.kind==='variable')return `SCBoolVariable (${isabelleNat(term.index)})`
-  if(term.kind==='literal')return `SCBoolLiteral ${term.value}`
+  if(term.kind==='literal')return `SCBoolLiteral ${term.value==='true'?'True':'False'}`
   fail(`Bool certificate node ${term.kind} is unsupported`)
 }
 

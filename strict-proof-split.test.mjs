@@ -137,8 +137,8 @@ test('splitter independently binds True, False, and direct id source certificate
   assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
   assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
   const boolLiteralCertificate=plan.certificates.find(item=>item.name==='bool_literal_refl')
-  assert.equal(boolLiteralCertificate.formula,'SCBoolEq (SCBoolLiteral true) (SCBoolLiteral true)')
-  assert.equal(boolLiteralCertificate.proof,'SCBoolRefl (SCBoolLiteral true)')
+  assert.equal(boolLiteralCertificate.formula,'SCBoolEq (SCBoolLiteral True) (SCBoolLiteral True)')
+  assert.equal(boolLiteralCertificate.proof,'SCBoolRefl (SCBoolLiteral True)')
   const boolVariableCertificate=plan.certificates.find(item=>item.name==='bool_variable_refl')
   assert.equal(boolVariableCertificate.formula,'SCBoolEq (SCBoolVariable (0)) (SCBoolVariable (0))')
   assert.equal(boolVariableCertificate.proof,'SCBoolRefl (SCBoolVariable (0))')
@@ -171,10 +171,13 @@ test('splitter independently binds True, False, and direct id source certificate
   const malformedNatRefl=checkedTheory.replace('proof "SCNatRefl (SCNatVariable (0))"',
     'proof "SCNatRefl (SCNatVariable ((Suc 0)))"')
   assert.throws(()=>splitStrictProofTheory(malformedNatRefl),/does not match|differs|certificate/)
-  const tamperedBoolRefl=checkedTheory.replace('proof "SCBoolRefl (SCBoolLiteral true)"',
-    'proof "SCBoolRefl (SCBoolLiteral false)"')
+  const tamperedBoolRefl=checkedTheory.replace('proof "SCBoolRefl (SCBoolLiteral True)"',
+    'proof "SCBoolRefl (SCBoolLiteral False)"')
   assert.notEqual(tamperedBoolRefl,checkedTheory)
   assert.throws(()=>splitStrictProofTheory(tamperedBoolRefl),/does not match|differs|certificate/)
+  const lowercaseBoolLiteral=checkedTheory.replaceAll('SCBoolLiteral True','SCBoolLiteral true')
+  assert.notEqual(lowercaseBoolLiteral,checkedTheory)
+  assert.throws(()=>splitStrictProofTheory(lowercaseBoolLiteral),/does not match|differs|certificate/)
 })
 
 test('split theories keep each certificate checker and shared preamble with its source lemma',()=>{

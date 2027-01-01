@@ -9509,8 +9509,8 @@ private def strictCertIsabellePreamble : String :=
   "| \"strict_cert_check G (SCId p) A = strict_cert_check G p A\"\n" ++
   "| \"strict_cert_check G (SCNatRefl n) (SCNatEq left right) = (left = n \\<and> right = n)\"\n" ++
   "| \"strict_cert_check G (SCNatRefl n) A = False\"\n" ++
-  "| \"strict_cert_check G (SCBoolRefl value) (SCBoolEq left right) = (left = value \\<and> right = value)\"\n" ++
-  "| \"strict_cert_check G (SCBoolRefl value) A = False\"\n" ++
+  "| \"strict_cert_check G (SCBoolRefl b) (SCBoolEq left right) = (left = b \\<and> right = b)\"\n" ++
+  "| \"strict_cert_check G (SCBoolRefl b) A = False\"\n" ++
   "| \"strict_cert_check G (SCListRefl xs) (SCListEq left right) = (left = xs \\<and> right = xs)\"\n" ++
   "| \"strict_cert_check G (SCListRefl xs) A = False\"\n" ++
   "| \"strict_cert_check G (SCArrayRefl xs) (SCArrayEq left right) = (left = xs \\<and> right = xs)\"\n" ++
@@ -9538,7 +9538,7 @@ private def strictCertIsabellePreamble : String :=
   "| strict_cert_false_elim: \"strict_cert_typing G p SCFalse \\<Longrightarrow> strict_cert_typing G (SCFalseElim A p) A\"\n" ++
   "| strict_cert_id: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G (SCId p) A\"\n" ++
   "| strict_cert_nat_refl: \"strict_cert_typing G (SCNatRefl n) (SCNatEq n n)\"\n" ++
-  "| strict_cert_bool_refl: \"strict_cert_typing G (SCBoolRefl value) (SCBoolEq value value)\"\n" ++
+  "| strict_cert_bool_refl: \"strict_cert_typing G (SCBoolRefl b) (SCBoolEq b b)\"\n" ++
   "| strict_cert_list_refl: \"strict_cert_typing G (SCListRefl xs) (SCListEq xs xs)\"\n" ++
   "| strict_cert_array_refl: \"strict_cert_typing G (SCArrayRefl xs) (SCArrayEq xs xs)\"\n" ++
   "| strict_cert_string_refl: \"strict_cert_typing G (SCStringRefl s) (SCStringEq s s)\"\n" ++
@@ -9568,7 +9568,7 @@ private def strictCertIsabellePreamble : String :=
   "  case (SCNatRefl n)\n" ++
   "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_nat_refl)\n" ++
   "next\n" ++
-  "  case (SCBoolRefl value)\n" ++
+  "  case (SCBoolRefl b)\n" ++
   "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_bool_refl)\n" ++
   "next\n" ++
   "  case (SCListRefl xs)\n" ++
@@ -9698,7 +9698,7 @@ private def strictCertIsabellePreamble : String :=
   "  \"strict_cert_array_value zs (SCArrayVariable n) = nth zs n\"\n" ++
   "fun strict_cert_bool_value :: \"bool list \\<Rightarrow> strict_cert_bool \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_bool_value ws (SCBoolVariable n) = nth ws n\"\n" ++
-  "| \"strict_cert_bool_value ws (SCBoolLiteral value) = value\"\n" ++
+  "| \"strict_cert_bool_value ws (SCBoolLiteral b) = b\"\n" ++
   "fun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> nat list \\<Rightarrow> nat list list \\<Rightarrow> strict_cert_array list \\<Rightarrow> bool list \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_holds r xs ys zs ws (SCAtom n) = r n\"\n" ++
   "| \"strict_cert_holds r xs ys zs ws (SCNatEq a b) = (strict_cert_nat_value xs a = strict_cert_nat_value xs b)\"\n" ++
@@ -9718,7 +9718,7 @@ private def strictCertIsabellePreamble : String :=
   "  unfolding strict_cert_holds.simps by (rule HOL.trans)\n" ++
   "lemma strict_cert_list_refl_holds: \"strict_cert_holds r xs ys zs ws (SCListEq value value)\" by simp\n" ++
   "lemma strict_cert_array_refl_holds: \"strict_cert_holds r xs ys zs ws (SCArrayEq value value)\" by simp\n" ++
-  "lemma strict_cert_bool_refl_holds: \"strict_cert_holds r xs ys zs ws (SCBoolEq value value)\" by simp\n" ++
+  "lemma strict_cert_bool_refl_holds: \"strict_cert_holds r xs ys zs ws (SCBoolEq b b)\" by simp\n" ++
   "lemma strict_cert_string_refl_holds: \"strict_cert_holds r xs ys zs ws (SCStringEq value value)\" by simp\n" ++
   "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\<in> set G. strict_cert_holds r xs ys zs ws B) \\<Longrightarrow> strict_cert_holds r xs ys zs ws A\"\n" ++
   "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds strict_cert_list_refl_holds strict_cert_array_refl_holds strict_cert_bool_refl_holds strict_cert_string_refl_holds)\n" ++

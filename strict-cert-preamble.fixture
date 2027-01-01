@@ -12,8 +12,8 @@ fun strict_cert_check :: "strict_cert_formula list \<Rightarrow> strict_cert_pro
 | "strict_cert_check G (SCId p) A = strict_cert_check G p A"
 | "strict_cert_check G (SCNatRefl n) (SCNatEq left right) = (left = n \<and> right = n)"
 | "strict_cert_check G (SCNatRefl n) A = False"
-| "strict_cert_check G (SCBoolRefl value) (SCBoolEq left right) = (left = value \<and> right = value)"
-| "strict_cert_check G (SCBoolRefl value) A = False"
+| "strict_cert_check G (SCBoolRefl b) (SCBoolEq left right) = (left = b \<and> right = b)"
+| "strict_cert_check G (SCBoolRefl b) A = False"
 | "strict_cert_check G (SCListRefl xs) (SCListEq left right) = (left = xs \<and> right = xs)"
 | "strict_cert_check G (SCListRefl xs) A = False"
 | "strict_cert_check G (SCArrayRefl xs) (SCArrayEq left right) = (left = xs \<and> right = xs)"
@@ -41,7 +41,7 @@ inductive strict_cert_typing :: "strict_cert_formula list \<Rightarrow> strict_c
 | strict_cert_false_elim: "strict_cert_typing G p SCFalse \<Longrightarrow> strict_cert_typing G (SCFalseElim A p) A"
 | strict_cert_id: "strict_cert_typing G p A \<Longrightarrow> strict_cert_typing G (SCId p) A"
 | strict_cert_nat_refl: "strict_cert_typing G (SCNatRefl n) (SCNatEq n n)"
-| strict_cert_bool_refl: "strict_cert_typing G (SCBoolRefl value) (SCBoolEq value value)"
+| strict_cert_bool_refl: "strict_cert_typing G (SCBoolRefl b) (SCBoolEq b b)"
 | strict_cert_list_refl: "strict_cert_typing G (SCListRefl xs) (SCListEq xs xs)"
 | strict_cert_array_refl: "strict_cert_typing G (SCArrayRefl xs) (SCArrayEq xs xs)"
 | strict_cert_string_refl: "strict_cert_typing G (SCStringRefl s) (SCStringEq s s)"
@@ -71,7 +71,7 @@ next
   case (SCNatRefl n)
   then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_nat_refl)
 next
-  case (SCBoolRefl value)
+  case (SCBoolRefl b)
   then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_bool_refl)
 next
   case (SCListRefl xs)
@@ -204,7 +204,7 @@ fun strict_cert_array_value :: "strict_cert_array list \<Rightarrow> strict_cert
   "strict_cert_array_value zs (SCArrayVariable n) = nth zs n"
 fun strict_cert_bool_value :: "bool list \<Rightarrow> strict_cert_bool \<Rightarrow> bool" where
   "strict_cert_bool_value ws (SCBoolVariable n) = nth ws n"
-| "strict_cert_bool_value ws (SCBoolLiteral value) = value"
+| "strict_cert_bool_value ws (SCBoolLiteral b) = b"
 fun strict_cert_holds :: "(nat \<Rightarrow> bool) \<Rightarrow> nat list \<Rightarrow> nat list list \<Rightarrow> strict_cert_array list \<Rightarrow> bool list \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
   "strict_cert_holds r xs ys zs ws (SCAtom n) = r n"
 | "strict_cert_holds r xs ys zs ws (SCNatEq a b) = (strict_cert_nat_value xs a = strict_cert_nat_value xs b)"
@@ -223,7 +223,7 @@ lemma strict_cert_nat_trans_holds: "strict_cert_holds r xs ys zs ws (SCNatEq lef
   unfolding strict_cert_holds.simps by (rule HOL.trans)
 lemma strict_cert_list_refl_holds: "strict_cert_holds r xs ys zs ws (SCListEq value value)" by simp
 lemma strict_cert_array_refl_holds: "strict_cert_holds r xs ys zs ws (SCArrayEq value value)" by simp
-lemma strict_cert_bool_refl_holds: "strict_cert_holds r xs ys zs ws (SCBoolEq value value)" by simp
+lemma strict_cert_bool_refl_holds: "strict_cert_holds r xs ys zs ws (SCBoolEq b b)" by simp
 lemma strict_cert_string_refl_holds: "strict_cert_holds r xs ys zs ws (SCStringEq value value)" by simp
 lemma strict_cert_typing_sound: "strict_cert_typing G p A \<Longrightarrow> (\<forall>B \<in> set G. strict_cert_holds r xs ys zs ws B) \<Longrightarrow> strict_cert_holds r xs ys zs ws A"
   by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds strict_cert_list_refl_holds strict_cert_array_refl_holds strict_cert_bool_refl_holds strict_cert_string_refl_holds)

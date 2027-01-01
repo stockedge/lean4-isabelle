@@ -167,9 +167,9 @@ for(const name of ['strict_cert_refl_bool_true','strict_cert_refl_bool_false','s
   assert.match(certificate?.proof??'',/^SCBoolRefl /,`${name} must use the dedicated Bool reflexivity checker`)
 }
 assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_refl_bool_true'))?.formula,
-  'SCBoolEq (SCBoolLiteral true) (SCBoolLiteral true)')
+  'SCBoolEq (SCBoolLiteral True) (SCBoolLiteral True)')
 assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_refl_bool_false'))?.formula,
-  'SCBoolEq (SCBoolLiteral false) (SCBoolLiteral false)')
+  'SCBoolEq (SCBoolLiteral False) (SCBoolLiteral False)')
 assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_refl_bool_variable'))?.formula,
   'SCBoolEq (SCBoolVariable (0)) (SCBoolVariable (0))')
 for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){

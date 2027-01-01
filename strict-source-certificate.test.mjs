@@ -484,16 +484,16 @@ test('certifies Bool equality reflexivity with separate Bool-value semantics',()
   const trueType=eqAt(boolType,boolTrue,boolTrue)
   const trueValue=eqReflAt(boolType,boolTrue)
   const trueResult=reconstructStrictSourceCertificate({typeRaw:trueType,valueRaw:trueValue})
-  assert.equal(trueResult.formula,'SCBoolEq (SCBoolLiteral true) (SCBoolLiteral true)')
-  assert.equal(trueResult.proof,'SCBoolRefl (SCBoolLiteral true)')
+  assert.equal(trueResult.formula,'SCBoolEq (SCBoolLiteral True) (SCBoolLiteral True)')
+  assert.equal(trueResult.proof,'SCBoolRefl (SCBoolLiteral True)')
   assert.equal(trueResult.goalText,'(True = True)')
   assert.doesNotMatch(trueResult.formula,/SCPropEqTrue|SCTrue/)
 
   const falseType=eqAt(boolType,boolFalse,boolFalse)
   const falseValue=eqReflAt(boolType,boolFalse)
   const falseResult=reconstructStrictSourceCertificate({typeRaw:falseType,valueRaw:falseValue})
-  assert.equal(falseResult.formula,'SCBoolEq (SCBoolLiteral false) (SCBoolLiteral false)')
-  assert.equal(falseResult.proof,'SCBoolRefl (SCBoolLiteral false)')
+  assert.equal(falseResult.formula,'SCBoolEq (SCBoolLiteral False) (SCBoolLiteral False)')
+  assert.equal(falseResult.proof,'SCBoolRefl (SCBoolLiteral False)')
   assert.equal(falseResult.goalText,'(False = False)')
 
   const variableType=forall('b',boolType,eqAt(boolType,bvar(0),bvar(0)))
@@ -515,7 +515,7 @@ test('certifies Bool equality reflexivity with separate Bool-value semantics',()
   unsupportedUniverse.function.function.levels=[{kind:'zero'}]
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:trueType,valueRaw:unsupportedUniverse}),
     /Eq\.refl has an unsupported exact universe/)
-  const tampered={...trueResult,proof:'SCBoolRefl (SCBoolLiteral false)'}
+  const tampered={...trueResult,proof:'SCBoolRefl (SCBoolLiteral False)'}
   assert.throws(()=>assertStrictSourceCertificate({typeRawJson:JSON.stringify(trueType),
     valueRawJson:JSON.stringify(trueValue),formula:tampered.formula,proof:tampered.proof}),/does not match/)
 })
