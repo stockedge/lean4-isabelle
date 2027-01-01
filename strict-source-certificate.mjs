@@ -82,6 +82,11 @@ const natReflLevels=[{kind:'succ',of:{kind:'zero'}}]
 
 function natTermOf(context,rawExpr){
   const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
+    if(stableJson(expr.domain)!==stableJson(natType))fail('Nat let binder domain is not exactly Nat')
+    natTermOf(context,expr.value)
+    return natTermOf(context,instantiateExpr(expr.body,expr.value))
+  }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
@@ -165,6 +170,11 @@ function arrayTermOf(context,rawExpr){
 
 function boolTermOf(context,rawExpr){
   const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
+    if(stableJson(expr.domain)!==stableJson(boolType))fail('Bool let binder domain is not exactly Bool')
+    boolTermOf(context,expr.value)
+    return boolTermOf(context,instantiateExpr(expr.body,expr.value))
+  }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
@@ -252,8 +262,22 @@ function stringTermText(term){
 
 function stringTermGoal(term){return stringTermText(term)}
 
+function validateLetValue(context,domain,value){
+  if(sortZero(domain))formulaOf(context,value)
+  else if(stableJson(domain)===stableJson(natType))natTermOf(context,value)
+  else if(stableJson(domain)===stableJson(boolType))boolTermOf(context,value)
+  else if(isNatListType(domain))listTermOf(context,value)
+  else if(isNatArrayType(domain))arrayTermOf(context,value)
+  else if(exactConst(domain,'String'))stringLiteralTerm(value)
+  else fail('let certificate binder domain is outside the exact supported carrier fragment')
+}
+
 function formulaOf(context,rawExpr){
   const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
+    validateLetValue(context,expr.domain,expr.value)
+    return formulaOf(context,instantiateExpr(expr.body,expr.value))
+  }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
@@ -954,7 +978,12 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   if(!Array.isArray(dependencyEvidence))fail('dependency evidence must be an array')
   const context=[],assumptions=[]
   let type=stripMetadata(typeRaw),value=stripMetadata(valueRaw)
-  while(type?.kind==='forallE'){
+  while(type?.kind==='letE'||type?.kind==='forallE'){
+    if(type.kind==='letE'){
+      validateLetValue(context,stripMetadata(type.domain),stripMetadata(type.value))
+      type=stripMetadata(instantiateExpr(type.body,type.value))
+      continue
+    }
     if(value?.kind!=='lam')fail('source value does not preserve the declaration binder structure')
     const domain=stripMetadata(type.domain),proofDomain=stripMetadata(value.domain)
     if(stableJson(domain)!==stableJson(proofDomain))fail('source lambda domain differs from its declaration binder')

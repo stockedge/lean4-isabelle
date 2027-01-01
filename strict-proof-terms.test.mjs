@@ -35,6 +35,8 @@ const selected = [
   'strict_cert_refl_bool_true',
   'strict_cert_refl_bool_false',
   'strict_cert_refl_bool_variable',
+  'strict_cert_let_nat',
+  'strict_cert_let_prop',
   'strict_reject_refl_array_int',
   'strict_reject_cert_refl_nat_computed',
   'strict_id_wrapper',
@@ -111,6 +113,7 @@ const expectedCertificateNames=[
   'strict_cert_refl_list_ps',
   'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
   'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
+  'strict_cert_let_nat','strict_cert_let_prop',
   'strict_simp_all_eq_true',
   'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four','namespaceTheorem',
   'strict_generated_proof_aux',
@@ -180,6 +183,13 @@ assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict
   'SCBoolEq (SCBoolLiteral False) (SCBoolLiteral False)')
 assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_refl_bool_variable'))?.formula,
   'SCBoolEq (SCBoolVariable (0)) (SCBoolVariable (0))')
+for(const name of ['strict_cert_let_nat','strict_cert_let_prop']){
+  const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
+  assert.ok(certificate,`${name} must receive a mandatory raw source certificate`)
+  assert.equal(certificate.typeRawJson.kind,'letE',`${name} must preserve raw letE JSON through the marker parser`)
+  assert.equal(JSON.parse(JSON.stringify(certificate.typeRawJson)).kind,'letE',
+    `${name} letE payload must survive a JSON round trip`)
+}
 for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
   const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
   assert.deepEqual(certificate?.dependencyEnvRawJson.map(entry=>entry.name),['rfl'],
@@ -246,6 +256,7 @@ const expectedAccepted = [
   'strict_cert_refl_list_ps',
   'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
   'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
+  'strict_cert_let_nat','strict_cert_let_prop',
   'strict_cert_nat_eq_symm', 'strict_cert_nat_eq_trans'
 ]
 const expectedRejected = [
