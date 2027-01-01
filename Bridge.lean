@@ -8783,6 +8783,53 @@ private partial def strictCertNatTerm? (context : Array StrictProofBinder)
           return .ok (.ofNat (numeral.rawNatLit?.getD 0))
       return .error "natural term is outside the exact literal/successor/OfNat fragment"
 
+private def strictCertClosedNatValue : StrictCertNatTerm → Option Nat
+  | .zero => some 0
+  | .ofNat value | .literal value => some value
+  | .succ term => (strictCertClosedNatValue term).map Nat.succ
+  | .variable _ => none
+
+private def strictCertNatAddNormalizationFacts (type : Expr) : MetaM (Except String (Array (String × String))) := do
+  let mut pending := #[type]
+  let mut facts : Array (String × String) := #[]
+  while !pending.isEmpty do
+    let expression := pending.back!.consumeMData
+    pending := pending.pop
+    if expression.isAppOfArity ``HAdd.hAdd 6 then
+      let args := expression.getAppArgs
+      if strictConstExact args[0]! ``Nat && strictConstExact args[1]! ``Nat &&
+          strictConstExact args[2]! ``Nat && strictNatAddInstanceCertified (← getEnv) args[3]! then
+        let leftTerm ← match ← strictCertNatTerm? #[] args[4]! with
+          | .ok term => pure term
+          | .error error => return .error error
+        let rightTerm ← match ← strictCertNatTerm? #[] args[5]! with
+          | .ok term => pure term
+          | .error error => return .error error
+        let some leftValue := strictCertClosedNatValue leftTerm | return .error "Nat addition left operand is not closed"
+        let some rightValue := strictCertClosedNatValue rightTerm | return .error "Nat addition right operand is not closed"
+        let result ← match ← strictCertNatTerm? #[] expression with
+          | .ok (.ofNat value) => pure value
+          | .ok (.literal value) => pure value
+          | _ => return .error "Nat addition result is not a canonical closed numeral"
+        let sourceExpr := mkEq (mkConst ``Nat) expression (mkNatLit result)
+        let .ok source ← strictProofGoalText sourceExpr #[] true
+          | return .error "Nat addition equality cannot be rendered"
+        let smallLiteral := leftValue <= 1 || rightValue <= 1
+        let rules := if smallLiteral then
+            "One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0"
+          else "numeral_plus_numeral add_num_simps"
+        if !(facts.any fun fact => fact.1 == source) then facts := facts.push (source, rules)
+    match expression with
+    | .app fn arg =>
+        pending := pending.push fn |>.push arg
+    | .forallE _ domain body _ | .lam _ domain body _ =>
+        pending := pending.push domain |>.push body
+    | .letE _ domain value body _ =>
+        pending := pending.push domain |>.push value |>.push body
+    | .mdata _ body | .proj _ _ body => pending := pending.push body
+    | _ => pure ()
+  return .ok (facts.mergeSort fun left right => left.1 < right.1)
+
 private def strictCertNatListType? (type : Expr) : Bool :=
   type.consumeMData == mkApp (mkConst ``List [Level.zero]) (mkConst ``Nat)
 
@@ -10338,11 +10385,19 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let normalizationName := s!"strict_cert_normalization_{lemmaName}"
           let useNatAddNormalization := hasNatAddNormalization && goalText != bodyGoalText
-          let normalizationRules := if (goalText.splitOn "(1::nat)").length > 1 then
-              "One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0"
-            else "numeral_plus_numeral add_num_simps"
+          let normalizationFacts? ← attemptMetaBounded 5000 (strictCertNatAddNormalizationFacts info.type)
+          let normalizationFacts := match normalizationFacts? with
+            | some (.ok facts) => facts
+            | _ => #[]
+          if useNatAddNormalization && normalizationFacts.isEmpty then
+            let why := "closed Nat addition normalization witness unavailable"
+            out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+            IO.println s!"PROOF_TERM_REJECT {n} {why}"
+            continue
           let normalization := if !useNatAddNormalization then "" else
-            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by (simp only: {normalizationRules})\n"
+            String.join (normalizationFacts.toList.zipIdx.map fun ((source, rules), index) =>
+              s!"  have {normalizationName}_add_{index}: \"{source}\" by (simp only: {rules})\n") ++
+            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by ({String.intercalate "; " (normalizationFacts.toList.zipIdx.map fun (_, index) => s!"simp only: {normalizationName}_add_{index}")}; rule refl)\n"
           let normalizedShow := if useNatAddNormalization then
               s!"  show \"{goalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
             else

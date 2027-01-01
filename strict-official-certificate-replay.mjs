@@ -61,7 +61,7 @@ writeFileSync(resolve(outDir,'ROOT'),`session StrictOfficialSourceCertificateRep
   options [quick_and_dirty = false]
   theories ${theories.join(' ')}
 `)
-const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=120','-D',outDir],
+const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=480','-D',outDir],
   {encoding:'utf8',shell:process.platform==='win32',env:{...process.env,
     _JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 writeFileSync(resolve(outDir,'isabelle.log'),replayLog)

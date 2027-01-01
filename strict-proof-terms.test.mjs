@@ -358,11 +358,11 @@ for(const [suffix,n] of [
   const sourceAdd=n===3?'(1::nat) + (2::nat)':'(2::nat) + (3::nat)'
   assert.ok(certificate.sourceBodyGoalText.includes(sourceAdd)&&certificate.sourceBodyGoalText.includes('\\<longrightarrow> True'),
     `${suffix} must preserve its raw addition in the source premise`)
+  assert.ok(certificate.normalizationFacts.some(fact=>fact.source.includes(sourceAdd)),
+    `${suffix} must carry an AST-derived equality witness for the exact source addition`)
   const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-  assert.match(sourceBlock??'',n===3?
-    /simp only: One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0/:
-    /simp only: numeral_plus_numeral add_num_simps/,
-    `${suffix} must justify numeral normalization in the proof premise`)
+  assert.match(sourceBlock??'',/strict_cert_normalization_l\d+_add_0: .* by \(simp only: (?:One_nat_def|numeral_plus_numeral)/,
+    `${suffix} must justify numeral normalization with its exact addition witness`)
   assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
     `${suffix} must derive the source theorem using its normalization witness`)
 }
@@ -424,11 +424,10 @@ for(const [suffix,n] of [
   const dependencies=JSON.parse(JSON.parse(dependencyPayload[1])).map(entry=>entry.name)
   for(const name of ['instAddNat','Nat.add','Nat.add._f','Nat.add.match_1'])
     assert.ok(dependencies.includes(name),`${suffix} must carry exact ${name} provenance`)
+  assert.ok(certificate.normalizationFacts.length>=1,`${suffix} must carry at least one exact addition witness`)
   const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-  assert.match(sourceBlock??'',n===3?
-    /simp only: One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0/:
-    /simp only: numeral_plus_numeral add_num_simps/,
-    `${suffix} must state its explicit Nat numeral normalization witness`)
+  assert.match(sourceBlock??'',/strict_cert_normalization_l\d+_add_0: .* by \(simp only: (?:One_nat_def|numeral_plus_numeral)/,
+    `${suffix} must state its explicit Nat addition normalization witness`)
   assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
     `${suffix} must use its normalization witness to derive the exact source goal`)
 }

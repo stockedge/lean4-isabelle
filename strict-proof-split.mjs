@@ -121,7 +121,8 @@ export function splitStrictProofTheory(sourceTheory){
       certificates.push({name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,formula,proof,
         ...(reconstructed.normalization?{
-          normalization:true,normalizationRules:reconstructed.normalizationRules,
+          normalization:true,normalizationFacts:reconstructed.normalizationFacts,
+          normalizationProof:reconstructed.normalizationProof,
           sourceBodyGoalText:reconstructed.sourceBodyGoalText,bodyGoalText:reconstructed.bodyGoalText
         }:{}),
         dependencyEnvRawJson:JSON.parse(JSON.parse(dependencyEnvRawJson)),
