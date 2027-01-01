@@ -7310,6 +7310,38 @@ private def strictOfEqTrueSignatureCertified (env : Environment) : Bool :=
         | _ => false
   | _ => false
 
+private def strictRflBodyCertified (env : Environment) : Bool :=
+  match env.find? ``rfl with
+  | some (.defnInfo info) =>
+      if info.levelParams.length != 1 then false else
+        let level := Level.param info.levelParams[0]!
+        match info.type.consumeMData, info.value.consumeMData with
+        | .forallE _ typeDomain typeRest typeBinderInfo,
+            .lam _ valueDomain valueRest valueBinderInfo =>
+            if typeBinderInfo != .implicit || valueBinderInfo != .implicit ||
+                typeDomain.consumeMData != .sort level || valueDomain.consumeMData != .sort level then
+              false
+            else
+              match typeRest.consumeMData, valueRest.consumeMData with
+              | .forallE _ typeArgDomain typeResult typeArgBinderInfo,
+                  .lam _ valueArgDomain value valueArgBinderInfo =>
+                  let expectedResult := mkApp3 (mkConst ``Eq [level]) (.bvar 1) (.bvar 0) (.bvar 0)
+                  if typeArgBinderInfo != .implicit || valueArgBinderInfo != .implicit ||
+                      typeArgDomain.consumeMData != .bvar 0 ||
+                      valueArgDomain.consumeMData != .bvar 0 ||
+                      typeResult.consumeMData != expectedResult ||
+                      !value.isAppOfArity ``Eq.refl 2 then false else
+                    match value.getAppFn with
+                    | .const head levels =>
+                        let args := value.getAppArgs
+                        head == ``Eq.refl && levels == [level] &&
+                          args[0]!.consumeMData == .bvar 1 &&
+                          args[1]!.consumeMData == .bvar 0
+                    | _ => false
+              | _, _ => false
+        | _, _ => false
+  | _ => false
+
 private def strictEqTrueSignatureCertified (env : Environment) : Bool :=
   match env.find? ``eq_true with
   | some (.thmInfo info) =>
@@ -7354,14 +7386,14 @@ private def strictEqSelfBodyCertified (env : Environment) : Bool :=
                       false
                     else
                       let refl := bodyArgs[1]!
-                      if !refl.isAppOfArity ``Eq.refl 2 then false else
-                        match refl.getAppFn with
-                        | .const reflHead reflLevels =>
-                            let reflArgs := refl.getAppArgs
-                            reflHead == ``Eq.refl && reflLevels == [level] &&
-                              reflArgs[0]!.consumeMData == .bvar 1 &&
-                              reflArgs[1]!.consumeMData == .bvar 0
-                        | _ => false
+                    if !strictRflBodyCertified env || !refl.isAppOfArity ``rfl 2 then false else
+                        (match refl.getAppFn with
+                         | .const reflHead reflLevels =>
+                             let reflArgs := refl.getAppArgs
+                             reflHead == ``rfl && reflLevels == [level] &&
+                               reflArgs[0]!.consumeMData == .bvar 1 &&
+                               reflArgs[1]!.consumeMData == .bvar 0
+                         | _ => false)
               | _, _ => false
         | _, _ => false
   | _ => false
