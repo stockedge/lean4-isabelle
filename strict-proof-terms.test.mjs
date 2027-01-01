@@ -26,6 +26,7 @@ const selected = [
   'strict_eq_mp_propext',
   'strict_eq_mpr_propext',
   'strict_reject_propext_arbitrary',
+  'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
   'strict_eq_trans',
   'strict_eq_congr_succ',
@@ -85,7 +86,7 @@ const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
-  'strict_reject_propext_arbitrary', 'strict_reject_eq_mp_data'
+  'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
@@ -145,6 +146,9 @@ assert.ok(theory.includes('iffD1[OF strict_eq_premise strict_eq_argument]') &&
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
   'an unused Eq.mp data transport must remain unsupported')
+assert.match(theory,
+  /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_propext_dropped" "axiom-use-mismatch" .*deps \["propext"\]/,
+  'a propext dependency present only in a dropped let value must not count as a translated proof use')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_propext_arbitrary" "axiom-dependency" .*deps \[.*"StrictProofTermEquality\.strict_forbidden_forward".*"propext"|PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_propext_arbitrary" "axiom-dependency" .*deps \[.*"propext".*"StrictProofTermEquality\.strict_forbidden_forward"/,
   'propext support must reject any additional arbitrary source axiom')
@@ -227,7 +231,7 @@ assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
 assert.ok(!markerEvidence.accepted.some(item=>item.name.startsWith('StrictProofTermEquality.strict_reject_')))
 assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
-writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_95d9050 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
+writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_EqTransport_d97234d = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=300',
   '-D', 'build/strict-proof-terms'
