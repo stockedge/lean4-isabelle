@@ -490,7 +490,7 @@ strict markers, and 177 unmatched markers. This leaves 20,656 unresolved
 candidates.
 
 The 171 accepted source-term certificates all passed Isabelle replay and have
-the same source keys as measurement 15. The other 142 accepted proof terms
+the same source keys as measurement 19. The other 142 accepted proof terms
 still lack certificates. The accepted proof-term count decreased from 314 in
 the previous 20-shard run because `tests/elab/try_eval_suggest.lean:36` took a
 different `first_par` branch; this report credits the result from this run.
