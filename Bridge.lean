@@ -8213,22 +8213,22 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
 
 private def strictCertRecoveredDependencyEvidence (env : Environment)
     (sourceEnv? : Option Environment) (name : Name) : Option Json := do
-  unless name == ``Eq.symm || name == ``Eq.trans || name == ``rfl do return none
+  guard (name == ``Eq.symm || name == ``Eq.trans || name == ``rfl)
   let sourceEnv ← sourceEnv?
-  let some (.axiomInfo publicDecl) := env.find? name | return none
+  let some (.axiomInfo publicDecl) := env.find? name | failure
   let sourceInfo ← sourceEnv.find? name
-  let (sourceKind, levelParams, type, value, sourceAxioms) ← match sourceInfo with
-    | .thmInfo declaration => pure ("theorem", declaration.levelParams, declaration.type, declaration.value,
-        declaration.all.toList.map Name.toString)
-    | .defnInfo declaration => pure ("definition", declaration.levelParams, declaration.type, declaration.value, [])
-    | _ => return none
-  unless publicDecl.levelParams == levelParams &&
-      publicDecl.type.consumeMData == type.consumeMData do return none
-  let some visibleModuleIdx := env.getModuleIdxFor? name | return none
-  let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | return none
-  let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | return none
-  let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | return none
-  unless visibleOrigin == `Init.Prelude && sourceOrigin == visibleOrigin do return none
+  let sourceEvidence? := match sourceInfo with
+    | .thmInfo declaration => some ("theorem", declaration.levelParams, declaration.type, declaration.value,
+        declaration.all.map Name.toString)
+    | .defnInfo declaration => some ("definition", declaration.levelParams, declaration.type, declaration.value, [])
+    | _ => none
+  let some (sourceKind, levelParams, type, value, sourceAxioms) := sourceEvidence? | failure
+  guard (publicDecl.levelParams == levelParams && publicDecl.type.consumeMData == type.consumeMData)
+  let some visibleModuleIdx := env.getModuleIdxFor? name | failure
+  let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | failure
+  let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | failure
+  let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | failure
+  guard (visibleOrigin == `Init.Prelude && sourceOrigin == visibleOrigin)
   return Json.mkObj [
     ("name", Json.str name.toString), ("kind", Json.str "recovered"),
     ("sourceKind", Json.str sourceKind),
@@ -9212,7 +9212,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         strictSourceEnvAttempted := true
         try
           let opts ← getOptions
-          let sourceEnv ← liftIO <| importModules env.header.imports opts env.header.trustLevel (level := .private)
+          let sourceEnv ← Lean.Core.liftIOCore <| importModules env.header.imports opts env.header.trustLevel (level := .private)
           strictSourceEnv? := some sourceEnv
         catch _ => pure ()
       if !strictProofHasVisibleEqBodies env strictSourceEnv? value then
