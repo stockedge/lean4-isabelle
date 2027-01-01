@@ -244,10 +244,10 @@ assert.ok(theory.includes('eqTrueE[OF strict_of_eq_true_premise]'),
   'of_eq_true must replay the recursively translated proposition equality premise')
 const simpAllMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_simp_all_eq_true'))
 assert.ok(simpAllMarker,'the deterministic simp_all fixture must have an artifact-bound acceptance marker')
-const simpAllBlock=certificatePlan.blocks.find(block=>block.startsWith(`lemma ${simpAllMarker.lemma}:`))
-assert.ok(simpAllBlock,'the deterministic simp_all fixture must have a replay block')
 const simpAllCertificate=certificatePlan.certificates.find(item=>item.lemma===simpAllMarker.lemma)
-assert.ok(simpAllCertificate&&simpAllBlock.includes(`lemma ${simpAllCertificate.checker}:`),
+assert.ok(simpAllCertificate,'the deterministic simp_all marker must map to a validated certificate record')
+const simpAllBlock=certificatePlan.blocks.find(block=>block.startsWith(`lemma ${simpAllCertificate.checker}:`))
+assert.ok(simpAllBlock&&simpAllBlock.includes(`lemma ${simpAllMarker.lemma}:`),
   'eq_self must replay through the exact source certificate checker for its validated wrapper proof')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
