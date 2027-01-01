@@ -33,6 +33,8 @@ const selected = [
   'strict_cert_and_intro',
   'strict_cert_and_left',
   'strict_cert_and_right',
+  'strict_cert_true_intro',
+  'strict_cert_false_elim',
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
   'strict_let_true_intro',
@@ -80,7 +82,8 @@ const expectedAccepted = [
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
-  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right'
+  'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
+  'strict_cert_true_intro', 'strict_cert_false_elim'
 ]
 const expectedRejected = [
   'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
@@ -164,8 +167,8 @@ for (const rule of ['rule HOL.sym', 'rule HOL.trans', 'rule arg_cong']) {
 }
 const sameTypeMarker = markerEvidence.accepted.find(item=>item.name.endsWith('.strict_same_type_second_slot'))
 assert.ok(sameTypeMarker, 'same-type premise fixture must have a strict proof mapping')
-assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 5,
-  'only supported assumption, implication-elimination, and conjunction proofs are certified')
+assert.equal((theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT /g) ?? []).length, 7,
+  'only supported assumption, implication-elimination, conjunction, and truth proofs are certified')
 const sameTypeBlock = theory.split(`lemma ${sameTypeMarker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
 const sourceCert = theory.match(/SOURCE_TERM_CERTIFICATE_ACCEPT "StrictProofTermEquality\.strict_same_type_second_slot" line \d+ lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*")/)
 assert.ok(sourceCert && sourceCert[1] === sameTypeMarker.lemma,
@@ -227,11 +230,14 @@ assert.match(theory, /SCAndRight \(SCAtom 0\) \(SCAtom 1\) \(SCHyp 0\)/,
   'right projection must preserve its source conjunction type')
 assert.match(theory, /strict_cert_bad_slot_rejected/)
 assert.match(theory, /strict_cert_bad_app_argument_rejected/)
+assert.match(theory, /strict_cert_bad_false_elim_rejected/)
+assert.match(theory, /SCTrueIntro/)
+assert.match(theory, /SCFalseElim \(SCAtom 0\) \(SCHyp 0\)/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)
 assert.ok(!markerEvidence.accepted.some(item=>item.name.startsWith('StrictProofTermEquality.strict_reject_')))
 assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
-writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_EqTransport_d97234d = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
+writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_TF_56041d5 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
 execFileSync('isabelle', [
   'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=300',
   '-D', 'build/strict-proof-terms'
