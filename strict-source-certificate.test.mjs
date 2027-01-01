@@ -1042,3 +1042,23 @@ test('rejects altered Eq.refl endpoints, universes, carriers, and computed or ma
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:badNatSlot,valueRaw:lam('n',natType,eqRefl(bvar(0)))}),
     /out-of-range or non-Nat data binder/)
 })
+
+test('accepts only closed numeral defeq across the exact of_eq_true eq_self wrapper',()=>{
+  const zero={kind:'zero'},succZero={kind:'succ',of:zero}
+  const sourceType=natEq(canonicalOfNat(0),constExpr('Nat.zero'))
+  const wrappedType=natEq(natLit(0),natLit(0))
+  const value=apps(constExpr('of_eq_true'),wrappedType,
+    apps({kind:'const',name:'eq_self',levels:[succZero]},natType,natLit(0)))
+  const dependencyEvidence=JSON.parse(ofEqTrueShardCertificate.dependencyEnvRawJson)
+  const result=reconstructStrictSourceCertificate({typeRaw:sourceType,valueRaw:value,dependencyEvidence})
+  assert.equal(result.formula,'SCNatEq (SCNatOfNat 0) (SCNatZero)')
+  assert.equal(result.proof,'SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatLiteral 0)))')
+
+  const wrongTarget=natEq(natLit(1),natLit(1))
+  const wrongValue=apps(constExpr('of_eq_true'),wrongTarget,
+    apps({kind:'const',name:'eq_self',levels:[succZero]},natType,natLit(1)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:sourceType,valueRaw:wrongValue,dependencyEvidence}),
+    /exact declaration conclusion type/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:sourceType,valueRaw:eqRefl(canonicalOfNat(0))}),
+    /exact declaration conclusion type/)
+})

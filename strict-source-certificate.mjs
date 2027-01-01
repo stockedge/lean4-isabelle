@@ -873,6 +873,24 @@ function stableJson(value){
   return JSON.stringify(value)
 }
 
+function closedNatValue(term){
+  if(term.kind==='zero')return 0n
+  if(term.kind==='literal'||term.kind==='ofNat')return BigInt(term.value)
+  if(term.kind==='successor'){
+    const value=closedNatValue(term.term)
+    return value===undefined?undefined:value+1n
+  }
+  return undefined
+}
+
+function exactWrappedNatReflexivity(proof,conclusion){
+  if(proof?.kind!=='ofEqTrue'||proof.proof?.kind!=='eqSelf'||
+      proof.proof.proof?.kind!=='natRefl'||conclusion?.kind!=='natEq')return false
+  const witness=closedNatValue(proof.proof.proof.term)
+  const left=closedNatValue(conclusion.left),right=closedNatValue(conclusion.right)
+  return witness!==undefined&&left!==undefined&&right!==undefined&&witness===left&&witness===right
+}
+
 export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyEvidence=[]}){
   if(!typeRaw||!valueRaw||typeof typeRaw!=='object'||typeof valueRaw!=='object')
     fail('type/value must be raw Expr JSON objects')
@@ -912,7 +930,8 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   const expectedNames=expectedSourceDependencyClosure([...bodyProof.dependencies,...sourceDependencies],dependencyEvidence)
   if(new Set(evidenceNames).size!==evidenceNames.length||stableJson(evidenceNames)!==stableJson(expectedNames))
     fail(`dependency evidence must exactly match used source constants in canonical order (expected ${expectedNames.join(',')}; got ${evidenceNames.join(',')})`)
-  if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula))
+  if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula)&&
+      !exactWrappedNatReflexivity(bodyProof.proof,conclusionFormula))
     fail('source proof term does not have the exact declaration conclusion type')
   let proof=bodyProof.proof
   for(const _premise of assumptions)proof={kind:'lam',body:proof}
