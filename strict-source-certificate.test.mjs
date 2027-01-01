@@ -392,6 +392,14 @@ test('reconstructs Nat Eq.symm and Eq.trans only from exact premise endpoints',(
   assert.equal(trans.proof,
     'SCLam (SCLam (SCNatTrans (SCNatVariable (0)) (SCNatVariable ((Suc 0))) (SCNatVariable ((Suc (Suc 0)))) (SCHyp (Suc 0)) (SCHyp 0)))')
   assert.equal(trans.bodyGoalText,'((x0 = x1) \\<longrightarrow> ((x1 = x2) \\<longrightarrow> (x0 = x2)))')
+  const publicSymm={...structuredClone(symmEvidence[0]),kind:'axiom'}
+  delete publicSymm.value
+  const publicTrans={...structuredClone(transEvidence[0]),kind:'axiom'}
+  delete publicTrans.value
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,
+    dependencyEvidence:[publicSymm]}),/exact exported declaration type\/body evidence/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:transType,valueRaw:transValue,
+    dependencyEvidence:[publicTrans]}),/exact exported declaration type\/body evidence/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue}),
     /Eq\.symm requires exact exported declaration type\/body evidence/)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:symmType,valueRaw:symmValue,

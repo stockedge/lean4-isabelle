@@ -8206,7 +8206,7 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
   | .andIntro left right => strictCertDependencies left ++ strictCertDependencies right
   | .andLeft _ _ proof => strictCertDependencies proof
   | .andRight _ _ proof => strictCertDependencies proof
-  | .natSymm _ _ proof => #[``Eq.symm, ``rfl] ++ strictCertDependencies proof
+  | .natSymm _ _ proof => #[``Eq.symm] ++ strictCertDependencies proof
   | .natTrans _ _ _ leftProof rightProof => #[``Eq.trans] ++
       strictCertDependencies leftProof ++ strictCertDependencies rightProof
   | .hyp _ | .trueIntro | .natRefl _ => #[]
@@ -8230,9 +8230,23 @@ private def strictCertDependencyEvidence (env : Environment) (name : Name) : Opt
 
 private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
   let allNames := strictCertDependencies proof
+  let hasSymmDefinition := allNames.contains ``Eq.symm &&
+    match env.find? ``Eq.symm with
+    | some (.thmInfo declaration) => declaration.value.getUsedConstants.contains ``rfl
+    | _ => false
+  let allNames := if hasSymmDefinition then allNames.push ``rfl else allNames
   let names := #[``Eq.symm, ``Eq.trans, ``rfl, ``trivial].filter fun name => allNames.contains name
   let evidence := names.filterMap (strictCertDependencyEvidence env)
   return strictJsonString (Json.arr evidence).compress
+
+private def strictProofHasVisibleEqBodies (env : Environment) (proof : Expr) : Bool := Id.run do
+  let constants := proof.getUsedConstants
+  for name in #[``Eq.symm, ``Eq.trans] do
+    if constants.contains name then
+      match env.find? name with
+      | some (.thmInfo _) => pure ()
+      | _ => return false
+  return true
 
 private def strictConstExact (expression : Expr) (name : Name)
     (levels : List Level := []) : Bool :=
@@ -8830,8 +8844,10 @@ private def strictCertIsabellePreamble : String :=
   "fun strict_cert_holds :: \"(nat \\<Rightarrow> bool) \\<Rightarrow> nat list \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_holds r xs (SCAtom n) = r n\"\n| \"strict_cert_holds r xs (SCNatEq a b) = (strict_cert_nat_value xs a = strict_cert_nat_value xs b)\"\n| \"strict_cert_holds r xs (SCImp A B) = (strict_cert_holds r xs A \\<longrightarrow> strict_cert_holds r xs B)\"\n| \"strict_cert_holds r xs (SCAnd A B) = (strict_cert_holds r xs A \\<and> strict_cert_holds r xs B)\"\n" ++
   "| \"strict_cert_holds r xs SCTrue = True\"\n| \"strict_cert_holds r xs SCFalse = False\"\n" ++
-  "lemma strict_cert_nat_symm_holds: \"strict_cert_holds r xs (SCNatEq left right) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq right left)\" by blast\n" ++
-  "lemma strict_cert_nat_trans_holds: \"strict_cert_holds r xs (SCNatEq left middle) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq middle right) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq left right)\" by blast\n" ++
+  "lemma strict_cert_nat_symm_holds: \"strict_cert_holds r xs (SCNatEq left right) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq right left)\"\n" ++
+  "  unfolding strict_cert_holds.simps by (rule HOL.sym)\n" ++
+  "lemma strict_cert_nat_trans_holds: \"strict_cert_holds r xs (SCNatEq left middle) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq middle right) \\<Longrightarrow> strict_cert_holds r xs (SCNatEq left right)\"\n" ++
+  "  unfolding strict_cert_holds.simps by (rule HOL.trans)\n" ++
   "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\in> set G. strict_cert_holds r xs B) \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
   "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds)\n" ++
   "lemma strict_cert_sound: \"strict_cert_check [] p A \\<Longrightarrow> strict_cert_holds r xs A\"\n" ++
@@ -9139,6 +9155,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
       let axiomUsesMatch := proofAxioms == strictUniqueNames axs
       let onlyDeclaredPropext := axs.size == 1 && axs[0]! == ``propext && strictPropextSignatureCertified env
       let propextOnly := onlyDeclaredPropext && proofAxioms == #[``propext]
+      if !strictProofHasVisibleEqBodies env value then
+        let why := "missing-exported-declaration-body"
+        out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
+        IO.println s!"PROOF_TERM_REJECT {n} {why}"
+        continue
       if value.hasSorry || !axiomUsesMatch || (!axs.isEmpty && !propextOnly) then
         let why := if value.hasSorry then "proof-hole"
           else if !axs.isEmpty && !onlyDeclaredPropext then "axiom-dependency"

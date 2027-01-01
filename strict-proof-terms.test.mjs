@@ -245,10 +245,10 @@ assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict
 assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_trans'))?.proof,
   natTransCertificate.proof,
   'Eq.trans source alias must bind both exact premises and their shared middle term')
-assert.match(theory,/lemma strict_cert_nat_symm_holds:.*by blast/,
-  'Isabelle must derive the exact semantic symmetry schema for the checked source rule')
-assert.match(theory,/lemma strict_cert_nat_trans_holds:.*by blast/,
-  'Isabelle must derive the exact semantic transitivity schema for the checked source rule')
+assert.match(theory,/lemma strict_cert_nat_symm_holds:[\s\S]*?unfolding strict_cert_holds\.simps by \(rule HOL\.sym\)/,
+  'Isabelle must derive the exact semantic symmetry schema with HOL.sym')
+assert.match(theory,/lemma strict_cert_nat_trans_holds:[\s\S]*?unfolding strict_cert_holds\.simps by \(rule HOL\.trans\)/,
+  'Isabelle must derive the exact semantic transitivity schema with HOL.trans')
 for(const [name,expectedDependencies] of [
   ['strict_cert_nat_eq_symm',['Eq.symm','rfl']],
   ['strict_cert_nat_eq_trans',['Eq.trans']]

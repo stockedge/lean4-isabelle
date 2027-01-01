@@ -218,7 +218,9 @@ function exactEqDeclarationShape(entry,name){
 function certifiedSourceDependency(evidence,name){
   if(!Array.isArray(evidence))return false
   const entry=evidence.find(item=>item?.name===name)
-  if(!entry||Object.keys(entry).sort().join(',')!=='kind,levelParams,name,type,value')return false
+  if(!entry)return false
+  const entryKeys=Object.keys(entry).sort().join(',')
+  if(entryKeys!=='kind,levelParams,name,type,value'&&entryKeys!=='kind,levelParams,name,type')return false
   if(name==='trivial')return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===0&&
     exactConst(entry.type,'True')&&exactConst(entry.value,'True.intro')
   if(name==='rfl'){
@@ -241,10 +243,12 @@ function certifiedSourceDependency(evidence,name){
     'Eq.symm':'515398b751e09782c630a4df798bd34541e8b1e7d1c1b4e2dc52cd50506847fe',
     'Eq.trans':'590a57d99da455c6c8cbec95d4c8640d46e5cbc7b561c9c3f1ebd4178eae124c'
   }
-  if(Object.hasOwn(exactHashes,name))
-    return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
-      entry.levelParams[0]==='u'&&exactEqDeclarationShape(entry,name)&&
+  if(Object.hasOwn(exactHashes,name)){
+    if(!Array.isArray(entry.levelParams)||entry.levelParams.length!==1||entry.levelParams[0]!=='u'||
+      !exactEqDeclarationShape(entry,name))return false
+    return entry.kind==='theorem'&&entryKeys==='kind,levelParams,name,type,value'&&
       createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
+  }
   return false
 }
 
@@ -274,7 +278,8 @@ function expectedSourceDependencyClosure(roots,evidence){
     if(!certifiedSourceDependency(evidence,name))fail(`dependency declaration ${name} lacks exact exported type/body evidence`)
     required.add(name)
     for(const dependency of collectRawConstants(item.type))pending.push(dependency)
-    for(const dependency of collectRawConstants(item.value))pending.push(dependency)
+    if(item.value!==undefined)
+      for(const dependency of collectRawConstants(item.value))pending.push(dependency)
   }
   return [...required].sort()
 }

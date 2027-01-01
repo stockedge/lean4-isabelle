@@ -141,8 +141,10 @@ fun strict_cert_holds :: "(nat \<Rightarrow> bool) \<Rightarrow> nat list \<Righ
 | "strict_cert_holds r xs (SCAnd A B) = (strict_cert_holds r xs A \<and> strict_cert_holds r xs B)"
 | "strict_cert_holds r xs SCTrue = True"
 | "strict_cert_holds r xs SCFalse = False"
-lemma strict_cert_nat_symm_holds: "strict_cert_holds r xs (SCNatEq left right) \<Longrightarrow> strict_cert_holds r xs (SCNatEq right left)" by blast
-lemma strict_cert_nat_trans_holds: "strict_cert_holds r xs (SCNatEq left middle) \<Longrightarrow> strict_cert_holds r xs (SCNatEq middle right) \<Longrightarrow> strict_cert_holds r xs (SCNatEq left right)" by blast
+lemma strict_cert_nat_symm_holds: "strict_cert_holds r xs (SCNatEq left right) \<Longrightarrow> strict_cert_holds r xs (SCNatEq right left)"
+  unfolding strict_cert_holds.simps by (rule HOL.sym)
+lemma strict_cert_nat_trans_holds: "strict_cert_holds r xs (SCNatEq left middle) \<Longrightarrow> strict_cert_holds r xs (SCNatEq middle right) \<Longrightarrow> strict_cert_holds r xs (SCNatEq left right)"
+  unfolding strict_cert_holds.simps by (rule HOL.trans)
 lemma strict_cert_typing_sound: "strict_cert_typing G p A \<Longrightarrow> (\<forall>B \<in> set G. strict_cert_holds r xs B) \<Longrightarrow> strict_cert_holds r xs A"
   by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds)
 lemma strict_cert_sound: "strict_cert_check [] p A \<Longrightarrow> strict_cert_holds r xs A"
