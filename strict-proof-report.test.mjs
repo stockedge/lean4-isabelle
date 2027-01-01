@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
+import {assertAcceptedEvidence,assertCompleteCoverage,assertInventoryBinding,assertOracleGuard,
+  assertStrictInputProvenance,assertStrictInputProvenanceManifest,findCheckedReplay,
+  proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
+import {rewriteSurveyExamples} from './survey-provenance.mjs'
 
 const sha=value=>createHash('sha256').update(value).digest('hex')
 const accepted={name:'identity',line:7,lemma:'l0'}
@@ -221,6 +224,68 @@ test('strict report rejects a mismatched pinned inventory hash',()=>{
   const bytes=Buffer.from('{"pinned":true}')
   assertInventoryBinding({inventorySha256:sha(bytes)},bytes)
   assert.throws(()=>assertInventoryBinding({inventorySha256:sha(Buffer.from('other'))},bytes),/wrong source inventory hash/)
+})
+
+test('strict proof evidence binds raw upstream bytes and the exact rewritten input artifact',()=>{
+  const sourceBytes=Buffer.from('example : True := by trivial\n','utf8')
+  const rewrittenInputBytes=Buffer.from(rewriteSurveyExamples(sourceBytes.toString('utf8'),[[1,'example']]),'utf8')
+  const artifactBytes=Buffer.from(rewrittenInputBytes)
+  const inventorySha256=sha(Buffer.from('pinned-inventory'))
+  const provenance={schema:'strict-source-input-v1',upstreamFile:'tests/elab/provenance.lean',
+    upstreamCommit:'pinned-commit',inventorySha256,rawUpstreamSha256:sha(sourceBytes),
+    rawUpstreamByteLength:sourceBytes.length,inputStatus:'created',inputReason:null,
+    rewrittenCandidates:[[1,'example']],inputArtifact:'source-input-4.lean',
+    rewrittenInputSha256:sha(rewrittenInputBytes),rewrittenInputByteLength:rewrittenInputBytes.length}
+  const valid={provenance,upstreamFile:provenance.upstreamFile,upstreamCommit:provenance.upstreamCommit,
+    inventorySha256,inventorySourceSha256:sha(sourceBytes),sourceBytes,
+    expectedInputBytes:rewrittenInputBytes,expectedCandidates:[[1,'example']],artifactBytes}
+  assert.doesNotThrow(()=>assertStrictInputProvenance(valid))
+  assert.throws(()=>assertStrictInputProvenance({...valid,
+    sourceBytes:Buffer.from(sourceBytes.toString('utf8').replace('trivial','True.intro'),'utf8')}),
+    /raw upstream source bytes changed/)
+  assert.throws(()=>assertStrictInputProvenance({...valid,
+    artifactBytes:Buffer.from(rewrittenInputBytes.toString('utf8').replace('SurveyExample1','SurveyExample2'),'utf8')}),
+    /stored rewritten Lean input bytes differ/)
+  const substitutedBytes=Buffer.from(rewrittenInputBytes.toString('utf8').replace('SurveyExample1','SurveyExample2'),'utf8')
+  assert.throws(()=>assertStrictInputProvenance({...valid,
+    provenance:{...provenance,rewrittenInputSha256:sha(substitutedBytes),rewrittenInputByteLength:substitutedBytes.length},
+    artifactBytes:substitutedBytes}),/exact pinned-source rewrite/)
+  assert.throws(()=>assertStrictInputProvenance({...valid,
+    inventorySha256:sha(Buffer.from('substituted-inventory'))}),/another pinned inventory/)
+})
+
+test('strict report cannot drop the provenance schema, manifest entry, or proof evidence',()=>{
+  const provenance={schema:'strict-source-input-v1',upstreamFile:'tests/elab/provenance.lean',
+    upstreamCommit:'pinned-commit',inventorySha256:sha(Buffer.from('inventory')),
+    rawUpstreamSha256:sha(Buffer.from('source')),rawUpstreamByteLength:6,inputStatus:'created',inputReason:null,
+    rewrittenCandidates:[[1,'example']],inputArtifact:'source-input-4.lean',
+    rewrittenInputSha256:sha(Buffer.from('rewritten')),rewrittenInputByteLength:9}
+  const noInput={schema:'strict-source-input-v1',upstreamFile:'tests/elab/no-input.lean',
+    upstreamCommit:'pinned-commit',inventorySha256:provenance.inventorySha256,
+    rawUpstreamSha256:sha(Buffer.from('no input')),rawUpstreamByteLength:8,inputStatus:'not-created',
+    inputReason:'negative-suite',rewrittenCandidates:[],inputArtifact:null,rewrittenInputSha256:null,
+    rewrittenInputByteLength:null}
+  const manifestRows=[provenance,noInput]
+  const resultRows=[{file:provenance.upstreamFile,proofTermEvidence:{sourceProvenance:provenance}}]
+  resultRows.push({file:noInput.upstreamFile,status:'negative-suite'})
+  assert.doesNotThrow(()=>assertStrictInputProvenanceManifest({schema:'strict-source-input-v1',
+    manifestName:'source-input-provenance.jsonl',manifestRows,resultRows}))
+  assert.throws(()=>assertStrictInputProvenanceManifest({schema:undefined,
+    manifestName:'source-input-provenance.jsonl',manifestRows,resultRows}),/missing strict source provenance schema/)
+  assert.throws(()=>assertStrictInputProvenanceManifest({schema:'strict-source-input-v1',
+    manifestName:'source-input-provenance.jsonl',manifestRows,resultRows:[{file:provenance.upstreamFile}]}),
+    /proof evidence was removed/)
+  assert.throws(()=>assertStrictInputProvenanceManifest({schema:'strict-source-input-v1',
+    manifestName:'source-input-provenance.jsonl',manifestRows:[],resultRows}),
+    /proof evidence (?:was removed|exists without)/)
+  assert.throws(()=>assertStrictInputProvenanceManifest({schema:'strict-source-input-v1',
+    manifestName:'source-input-provenance.jsonl',manifestRows,resultRows:[]}),
+    /no selected result row/)
+  assert.throws(()=>assertStrictInputProvenanceManifest({schema:'strict-source-input-v1',
+    manifestName:'source-input-provenance.jsonl',manifestRows,resultRows:[resultRows[0],
+      {file:noInput.upstreamFile,proofTermEvidence:{}}]}),/without a rewritten Lean input/)
+  assert.doesNotThrow(()=>assertStrictInputProvenanceManifest({schema:'strict-source-input-v1',
+    manifestName:'source-input-provenance.jsonl',manifestRows:[],resultRows:[{file:'tests/elab/no-input.lean'}]}))
 })
 
 test('full-scope gate separates complete measurement from complete coverage',()=>{

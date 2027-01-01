@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {existsSync,lstatSync,mkdirSync,readdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 import {assertGeneratedDatatypeClosure} from './generated-datatype-closure.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
 import {verifySessionEvidenceRecords} from './frontend-joint-coverage.mjs'
-import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches,sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
-import {readFixture} from './fixture.mjs'
+import {assertAcceptedEvidence,assertInventoryBinding,assertOracleGuard,assertStrictInputProvenance,
+  assertStrictInputProvenanceManifest,findCheckedReplay,proofHoleMarkerMatches,sourceMarkerMatches,
+  sourceTheoryBackedMarkers} from './strict-proof-evidence.mjs'
+import {readPinnedFixturesBytes} from './fixture.mjs'
+import {exitPosition} from './parser-inventory.mjs'
+import {usesVerifLakeProject} from './verif-survey.mjs'
+import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 import {splitStrictProofTheory} from './strict-proof-split.mjs'
@@ -33,6 +38,7 @@ const oracleAudit=(id,block)=>{
 }
 
 const artifacts=[],rows=[],metadata=[]
+const inputProvenanceByBase=new Map()
 let inventoryBytes
 for(const dir of dirs){
   const artifact=join(root,dir)
@@ -45,21 +51,39 @@ for(const dir of dirs){
   const meta=readJson(join(base,'run-metadata.json'))
   assert.equal(meta.upstreamCommit,pinned)
   assert.equal(meta.proofMode,'exact-proof-term-v1')
+  assert.equal(meta.sourceProvenanceSchema,'strict-source-input-v1',
+    `${dir}: missing strict source provenance schema`)
+  assert.equal(meta.sourceProvenanceManifest,'source-input-provenance.jsonl',
+    `${dir}: missing strict source provenance manifest`)
   assertInventoryBinding(meta,bytes)
   assert.match(meta.bridgeSha256,/^[a-f0-9]{64}$/)
   metadata.push(meta)
+  const provenanceRows=readFileSync(join(base,meta.sourceProvenanceManifest),'utf8')
+    .split(/\r?\n/).filter(Boolean).map(JSON.parse)
   const shardRows=readFileSync(join(base,'results.jsonl'),'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse)
-  for(const row of shardRows){row._artifact=artifact;row._base=base;rows.push(row)}
+  const provenanceByFile=assertStrictInputProvenanceManifest({schema:meta.sourceProvenanceSchema,
+    manifestName:meta.sourceProvenanceManifest,manifestRows:provenanceRows,resultRows:shardRows})
+  const expectedInputArtifacts=new Set([...provenanceByFile.values()]
+    .filter(row=>row.inputStatus==='created').map(row=>row.inputArtifact))
+  const storedInputArtifacts=new Set(readdirSync(base).filter(name=>/^source-input-.*\.lean$/.test(name)))
+  assert.deepEqual([...storedInputArtifacts].sort(),[...expectedInputArtifacts].sort(),
+    `${dir}: rewritten input artifact set differs from the provenance manifest`)
+  inputProvenanceByBase.set(base,provenanceByFile)
+  for(const row of shardRows){row._artifact=artifact;row._artifactDir=dir;row._base=base;row._metadata=meta;rows.push(row)}
   artifacts.push({dir,artifact,base,inventory})
 }
 assert.ok(metadata.every(meta=>meta.bridgeSha256===metadata[0].bridgeSha256),'mixed Bridge commits')
 assert.ok(metadata.every(meta=>meta.sourceCommit===metadata[0].sourceCommit&&
   meta.workflowRunId===metadata[0].workflowRunId&&meta.workflowAttempt===metadata[0].workflowAttempt),
   'mixed workflow run provenance')
+assert.equal(new Set(metadata.map(meta=>meta.sourceProvenanceSchema)).size,1,
+  'mixed strict input provenance schemas')
 const checkedInventory=readFileSync(resolve('build/inventory.json'))
 assert.equal(sha(inventoryBytes),sha(checkedInventory),'artifact inventory does not match freshly audited pinned source')
-assert.equal(metadata[0].bridgeSha256,sha(readFileSync(resolve('Bridge.lean'))),
-  'artifact Bridge hash does not match checked out source')
+const checkedBridgeBytes=readPinnedFixturesBytes(resolve('.'),['Bridge.lean'],metadata[0].sourceCommit).get('Bridge.lean')
+assert.ok(checkedBridgeBytes,'checked out Bridge.lean is missing from its Git commit')
+assert.equal(metadata[0].bridgeSha256,sha(checkedBridgeBytes),
+  'artifact Bridge hash does not match checked out source commit')
 if(process.env.GITHUB_SHA)assert.ok(metadata.every(meta=>meta.sourceCommit===process.env.GITHUB_SHA),'artifact came from another translator commit')
 if(process.env.GITHUB_RUN_ID)assert.ok(metadata.every(meta=>String(meta.workflowRunId)===process.env.GITHUB_RUN_ID),
   'artifact came from another workflow run')
@@ -67,8 +91,13 @@ const inventory=JSON.parse(inventoryBytes.toString('utf8'))
 const candidates=inventory.rows.filter(row=>row.candidates.length)
 const denominator=candidates.reduce((n,row)=>n+row.candidates.length,0)
 assert.equal(denominator,inventory.summary.all.declarations,'pinned inventory denominator')
-const upstreamRoot=resolve('upstream')
-const readSource=file=>readFixture(upstreamRoot,file)
+const upstreamRoot=resolve(process.env.STRICT_UPSTREAM_ROOT||'upstream')
+const pinnedSourceBytesByFile=readPinnedFixturesBytes(upstreamRoot,candidates.map(row=>row.file),pinned)
+const readSource=file=>{
+  const bytes=pinnedSourceBytesByFile.get(file)
+  assert.ok(bytes,`missing pinned Git source bytes for ${file}`)
+  return bytes.toString('utf8')
+}
 const negativeInventory=readJson(resolve('reports/negative-inventory-52734356523.json'))
 const proofHoleDependencies=proofHoleDependenciesFromNegativeInventory({inventory,negativeInventory,readSource})
 const classification=buildPinnedNegativeNonproofAudit({inventory,upstreamCommit:pinned,readSource,proofHoleDependencies})
@@ -100,6 +129,18 @@ for(const row of rows){
   }
 }
 assert.deepEqual([...rowByFile.keys()].sort(),[...selected].sort(),'missing focused or full inventory rows')
+for(const [base,provenanceByFile] of inputProvenanceByBase){
+  for(const [file,provenance] of provenanceByFile){
+    const row=rowByFile.get(file)
+    assert.ok(row&&row._base===base,`${file}: input provenance manifest has no selected result row`)
+    if(provenance.inputStatus==='created'){
+      assert.ok(row.proofTermEvidence,`${file}: input artifact has no strict proof evidence record`)
+      assert.deepEqual(row.proofTermEvidence.sourceProvenance,provenance,
+        `${file}: result evidence differs from its input provenance manifest`)
+    }else assert.equal(row.proofTermEvidence,undefined,
+      `${file}: no-input row unexpectedly has strict proof evidence`)
+  }
+}
 
 const checkedSessionByBase=new Map()
 let checked=0,checkedSourceTermCertificates=0
@@ -128,11 +169,61 @@ function readTheory(row,name){
 }
 for(const row of rows){
   const evidence=row.proofTermEvidence
+  const manifestProvenance=inputProvenanceByBase.get(row._base)?.get(row.file)
+  if(evidence){
+    assert.ok(manifestProvenance,`${row.file}: proof evidence is absent from the input provenance manifest`)
+    assert.deepEqual(evidence.sourceProvenance,manifestProvenance,
+      `${row.file}: proof evidence was removed from or differs from the input provenance manifest`)
+  }else assert.equal(manifestProvenance?.inputStatus,'not-created',
+    `${row.file}: input provenance is missing for a row without proof evidence`)
+  const sourceRow=candidates.find(candidate=>candidate.file===row.file)
+  assert.ok(sourceRow,`${row.file}: strict evidence is absent from pinned inventory`)
+  const sourceBytes=pinnedSourceBytesByFile.get(row.file)
+  assert.ok(sourceBytes,`${row.file}: pinned source bytes are missing`)
+  const sourceText=sourceBytes.toString('utf8')
+  assert.equal(manifestProvenance?.upstreamCommit,pinned,`${row.file}: manifest uses another upstream commit`)
+  assert.equal(manifestProvenance?.inventorySha256,row._metadata.inventorySha256,
+    `${row.file}: manifest uses another inventory`)
+  assert.equal(manifestProvenance?.rawUpstreamSha256,sha(sourceBytes),
+    `${row.file}: manifest raw hash differs from pinned Git blob`)
+  assert.equal(manifestProvenance?.rawUpstreamByteLength,sourceBytes.length,
+    `${row.file}: manifest raw byte length differs from pinned Git blob`)
   if(!evidence){
+    const exit=exitPosition(sourceText)
+    const expectedReachable=sourceRow.candidates.filter(([line])=>!exit||line<=exit.line)
+    const expectedUnreachable=sourceRow.candidates.filter(([line])=>exit&&line>exit.line)
+    assert.deepEqual((row.unreachable||[]).map(({line,kind})=>[line,kind]),expectedUnreachable,
+      `${row.file}: unreachable candidates differ from pinned source`)
+    if(row.file.startsWith('tests/elab_fail/'))
+      assert.equal(manifestProvenance?.inputReason,'negative-suite',`${row.file}: invalid negative-suite omission`)
+    else if(row.status==='strict-official-elab-uncovered')
+      assert.equal(manifestProvenance?.inputReason,'official-elab-uncovered',`${row.file}: invalid official-elab omission`)
+    else if(expectedReachable.length===0&&expectedUnreachable.length>0)
+      assert.equal(manifestProvenance?.inputReason,'unreachable-after-exit',`${row.file}: invalid #exit omission`)
+    else if(row.status==='lake-build-error'&&usesVerifLakeProject(row.file))
+      assert.equal(manifestProvenance?.inputReason,'verif-build-error',`${row.file}: invalid Verif omission`)
+    else assert.fail(`${row.file}: successful or unexplained row has no rewritten input evidence`)
     assert.ok(!row.mapping?.length,`${row.file}: theorem mapping has no strict proof-term evidence`)
     continue
   }
   assert.equal(evidence.mode,'exact-proof-term-v1',row.file)
+  const exit=exitPosition(sourceText)
+  const reachableCandidates=sourceRow.candidates.filter(([line])=>!exit||line<=exit.line)
+  const expectedUnreachable=sourceRow.candidates.filter(([line])=>exit&&line>exit.line)
+  assert.deepEqual((row.unreachable||[]).map(({line,kind})=>[line,kind]),expectedUnreachable,
+    `${row.file}: unreachable candidates differ from pinned source`)
+  const expectedInputBytes=Buffer.from(rewriteSurveyExamples(sourceBytes.toString('utf8'),reachableCandidates),'utf8')
+  const provenance=evidence.sourceProvenance
+  assert.ok(provenance&&typeof provenance.inputArtifact==='string',
+    `${row.file}: strict source input artifact is missing`)
+  assert.equal(provenance.inputArtifact,provenance.inputArtifact.split(/[\\/]/).at(-1),
+    `${row.file}: unsafe strict source input artifact path`)
+  const inputArtifactPath=join(row._base,provenance.inputArtifact)
+  assert.ok(lstatSync(inputArtifactPath).isFile(),`${row.file}: rewritten input artifact is not a regular file`)
+  const artifactBytes=readFileSync(inputArtifactPath)
+  assertStrictInputProvenance({provenance,upstreamFile:row.file,upstreamCommit:pinned,
+    inventorySha256:row._metadata.inventorySha256,inventorySourceSha256:sourceRow.sourceSha256,
+    sourceBytes,expectedInputBytes,expectedCandidates:reachableCandidates,artifactBytes})
   const theoryName=evidence.sourceTheory||row.theory
   if(!theoryName){
     assert.equal(evidence.accepted.length,0,row.file+' accepted marker without theory')
@@ -165,7 +256,6 @@ for(const row of rows){
   assertGeneratedDatatypeClosure(theory,row.file+' '+theoryName)
   const blocks=lemmaBlocks(theory)
   const source=candidates.find(candidate=>candidate.file===row.file)
-  const sourceText=readFixture(resolve('upstream'),row.file)
   for(const accepted of evidence.accepted){
     const block=blocks.get(accepted.lemma)
     assertAcceptedEvidence({accepted,sourceCandidates:source?.candidates||[],sourceText,block,sourceTheory:theory})
@@ -216,7 +306,11 @@ for(const row of rows){
 const selectedCandidates=selectedFiles.reduce((n,file)=>n+candidates.find(row=>row.file===file).candidates.length,0)
 let verifiedNonProofRejections=0,unclassifiedRejections=0,unverifiedAcceptances=0,unmarkedCandidates=0,unselectedCandidates=0
 const selectedSourceByFile=new Map()
-for(const file of selectedFiles)selectedSourceByFile.set(file,readFixture(resolve('upstream'),file))
+for(const file of selectedFiles){
+  const sourceBytes=pinnedSourceBytesByFile.get(file)
+  assert.ok(sourceBytes,`missing pinned Git source bytes for selected file ${file}`)
+  selectedSourceByFile.set(file,sourceBytes.toString('utf8'))
+}
 const matchedMarkersByFile=new Map()
 for(const row of rows){
   const markers=row.proofTermEvidence
@@ -267,7 +361,8 @@ assert.ok(sourceTermCertificatesAccepted<=accepted,'source-term certificates can
 assert.ok(checkedSourceTermCertificates<=checked,'source-term certificates cannot exceed Isabelle-checked strict acceptances')
 const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   sourceCommit:metadata[0].sourceCommit,workflowRunId:metadata[0].workflowRunId,
-  workflowAttempt:metadata[0].workflowAttempt,bridgeSha256:metadata[0].bridgeSha256,scope,
+  workflowAttempt:metadata[0].workflowAttempt,bridgeSha256:metadata[0].bridgeSha256,
+  sourceProvenanceSchema:metadata[0].sourceProvenanceSchema??null,scope,
   inventoryCandidates:denominator,selectedFiles:selectedFiles.length,selectedCandidates,
   exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmatchedStrictMarkers,
   sourceTermCertificatesAccepted,sourceTermCertificatesIsabelleChecked:checkedSourceTermCertificates,
@@ -285,6 +380,10 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
     counts:classification.counts,classificationDigest:classification.classificationDigest,
     fullyClassified:classification.fullyClassified,proofCredit:0,coverageAdjustment:0},statusCounts,
   files:rows.map(row=>({file:row.file,status:row.status,possibleDeclarations:row.possibleDeclarations,
+    ...(inputProvenanceByBase.get(row._base)?.get(row.file)?{sourceProvenance:{
+      ...inputProvenanceByBase.get(row._base).get(row.file),
+      ...(inputProvenanceByBase.get(row._base).get(row.file).inputStatus==='created'?{
+        inputArtifactPath:`${row._artifactDir}/proof-term-survey/survey/${inputProvenanceByBase.get(row._base).get(row.file).inputArtifact}`}: {})}}:{}),
     exactProofTermsAccepted:row.proofTermEvidence?.accepted.length||0,
     exactProofTermsRejected:row.proofTermEvidence?.rejected.length||0,
     sourceTermCertificatesAccepted:row.proofTermEvidence?.sourceTermCertificates?.length||0,
