@@ -8382,6 +8382,13 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
 
 private def strictCertRecoveredDependencyEvidence (env : Environment)
     (sourceEnv? : Option Environment) (name : Name) : Option Json := do
+  if name == ``propext then
+    let some (.axiomInfo declaration) := env.find? name | failure
+    guard (strictPropextSignatureCertified env)
+    return Json.mkObj [
+      ("name", Json.str name.toString), ("kind", Json.str "axiom"),
+      ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
+      ("type", strictCertExprJson declaration.type.consumeMData)]
   guard (name == ``Eq.symm || name == ``Eq.trans || name == ``rfl)
   let sourceEnv ← sourceEnv?
   let some (.axiomInfo publicDecl) := env.find? name | failure
