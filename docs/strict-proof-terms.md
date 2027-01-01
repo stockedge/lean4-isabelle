@@ -872,3 +872,19 @@ axioms (`custom`), or `unknown` when the marker has a missing/empty dependency
 list or an invalid name. Each category retains per-name reference counts;
 custom also includes generated axiom names emitted by tactics. These are
 diagnostic groupings only and do not change rejection or acceptance decisions.
+
+### Certificate replay gate audit
+
+The full-coverage gate now requires each accepted proof to have a matching raw
+source-term certificate and requires that exact certificate to occur in the
+Isabelle-checked split theory. The report records checked proof terms and
+checked source-term certificates per file, along with accepted replays that
+have no source certificate. The gate fails if any of those counts differ,
+including when a per-file report row or report file is missing.
+
+Auditing the archived measurement 48 report found 390 accepted Isabelle
+replays and 364 checked source-term certificates. The remaining 26 accepted
+replays had no source certificate, spread across 21 files. This report is
+therefore a measured incomplete result and must fail the coverage gate; the
+new counters make those gaps explicit instead of allowing aggregate replay
+counts to imply certificate coverage.

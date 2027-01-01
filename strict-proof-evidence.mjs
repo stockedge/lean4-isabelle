@@ -360,7 +360,7 @@ export function assertCompleteCoverage(report){
     'unclassifiedRejections','unmarkedSourceDeclarations',
     'exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates','acceptedProofTermsNotIsabelleChecked',
     'sourceTermCertificatesAccepted','sourceTermCertificatesIsabelleChecked',
-    'sourceTermCertificatesNotIsabelleChecked']
+    'sourceTermCertificatesNotIsabelleChecked','acceptedReplaysWithoutSourceCertificates']
   for(const key of counts)assert.ok(Number.isSafeInteger(report[key])&&report[key]>=0,`missing or invalid coverage count: ${key}`)
   assert.equal(report.selectedCandidates,report.inventoryCandidates,'survey did not measure every inventory candidate')
   assert.equal(report.exactProofTermsAccepted+report.exactProofTermsRejected+
@@ -386,6 +386,32 @@ export function assertCompleteCoverage(report){
     'accepted source-term certificates lack Isabelle replay')
   assert.equal(report.sourceTermCertificatesNotIsabelleChecked,0,
     'accepted source-term certificates lack Isabelle replay')
+  assert.equal(report.acceptedReplaysWithoutSourceCertificates,0,
+    'accepted Isabelle replays lack raw source-term certificates')
+  assert.ok(Array.isArray(report.files),'full-coverage report is missing per-file certificate accounting')
+  assert.equal(report.files.length,report.selectedFiles,'full-coverage report is missing per-file rows')
+  const files=new Set()
+  for(const row of report.files){
+    assert.ok(typeof row.file==='string'&&!files.has(row.file),'duplicate or invalid per-file coverage row')
+    files.add(row.file)
+    assert.equal(row.exactProofTermsIsabelleChecked,row.exactProofTermsAccepted,
+      `${row.file}: accepted proofs are not all Isabelle checked`)
+    assert.equal(row.sourceTermCertificatesIsabelleChecked,row.sourceTermCertificatesAccepted,
+      `${row.file}: accepted source certificates are not all Isabelle checked`)
+    assert.equal(row.acceptedReplaysWithoutSourceCertificates,
+      row.exactProofTermsIsabelleChecked-row.sourceTermCertificatesIsabelleChecked,
+      `${row.file}: accepted replay/source certificate accounting differs`)
+  }
+  const sum=key=>report.files.reduce((total,row)=>{
+    assert.ok(Number.isSafeInteger(row[key])&&row[key]>=0,`missing or invalid per-file coverage count: ${key}`)
+    return total+row[key]
+  },0)
+  for(const [key,total] of [['exactProofTermsIsabelleChecked',report.exactProofTermsIsabelleChecked],
+    ['acceptedProofTermsNotIsabelleChecked',report.acceptedProofTermsNotIsabelleChecked],
+    ['sourceTermCertificatesIsabelleChecked',report.sourceTermCertificatesIsabelleChecked],
+    ['sourceTermCertificatesNotIsabelleChecked',report.sourceTermCertificatesNotIsabelleChecked],
+    ['acceptedReplaysWithoutSourceCertificates',report.acceptedReplaysWithoutSourceCertificates]])
+    assert.equal(sum(key),total,`per-file ${key} totals differ from report totals`)
   assert.equal(report.exactProofTermsIsabelleChecked+report.verifiedNonProofRejections,report.inventoryCandidates,
     'not every inventory candidate has checked proof or independent non-proof evidence')
 }
