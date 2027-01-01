@@ -10,6 +10,7 @@ import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuil
 import {surveyFailureStatus} from './survey-status.mjs'
 import {explicitNoTheoremCoverage,inheritedManifestPartMetadata,manifestRecoveryAccounting,manifestRecoveryLimits,manifestSourceAccounting,recoverTimedOutManifest} from './survey-manifest-recovery.mjs'
 import {adaptSurveyBatchWidth,retryBatchEnd,surveyBatchCompleted} from './survey-batch.mjs'
+import {surveyHolTimeout} from './survey-hol-timeout.mjs'
 import {hasLiteralStringPosGetCandidate} from './literal-string-pos-timeout.mjs'
 import {exitPosition} from './parser-inventory.mjs'
 import {surveyShardAssignments,balancedSurveyLayout,balancedSurveyShardCount} from './survey-sharding.mjs'
@@ -565,7 +566,8 @@ function check(group,adaptFile=null){
   const rootSha256=createHash('sha256').update(rootText).digest('hex')
   writeFileSync(base+'/'+rootSnapshot,JSON.stringify({sessionId,rootText,rootSha256})+'\n')
   const theories=group.map(s=>({name:s.name,sha256:createHash('sha256').update(readFileSync(base+'/'+s.name+'.thy')).digest('hex')}))
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',(process.env.SCOPE==='division'||group.some(s=>s.modularPower || s.interpretation || s.largeArithmetic))?'timeout=180':'timeout=35','-D',base],
+  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',
+    `timeout=${surveyHolTimeout({strictProofTerms,scope:process.env.SCOPE,group})}`,'-D',base],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   if(process.env.SCOPE==='division')
