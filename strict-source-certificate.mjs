@@ -414,31 +414,10 @@ function exactEqDeclarationShape(entry,name){
 }
 
 function exactEqMprDeclarationShape(entry){
-  const u={kind:'param',name:'u'}
-  const sortU={kind:'sort',level:u}
-  const sortAlpha={kind:'sort',level:u}
-  const eqLevels=[{kind:'succ',of:u}]
-  const recLevels=[u,{kind:'succ',of:u}]
-  const q=(name,domain,body,info='implicit')=>rawBinder('forallE',name,domain,body,info)
-  const l=(name,domain,body,info='implicit')=>rawBinder('lam',name,domain,body,info)
-  const expectedType=q('α',sortAlpha,q('β',sortAlpha,
-    q('h',appExpr(rawConst('Eq',eqLevels),sortU,rawBvar(1),rawBvar(0)),
-      q('b',rawBvar(0),rawBvar(3),'default'),'default')))
-  const motiveBody=rawBvar(1)
-  const motiveH=l('h',appExpr(rawConst('Eq',eqLevels),sortU,rawBvar(4),rawBvar(0)),motiveBody,'default')
-  const motive=l('x',sortU,motiveH,'default')
-  const symm=appExpr(rawConst('Eq.symm',eqLevels),sortU,rawBvar(3),rawBvar(2),rawBvar(1))
-  const rec=appExpr(rawConst('Eq.rec',recLevels),sortU,rawBvar(1),motive,rawBvar(0),rawBvar(3),symm)
-  const expectedValue=l('α',sortAlpha,l('β',sortAlpha,
-    l('h',appExpr(rawConst('Eq',eqLevels),sortU,rawBvar(1),rawBvar(0)),
-      l('b',rawBvar(0),rec,'default'),'default')))
-  const exactStructuralShape=sameRawDeclarationExpr(entry.type,expectedType)&&
-    sameRawDeclarationExpr(entry.value,expectedValue)
-  const exactPinnedExport=entry?.name==='Eq.mpr'&&entry.kind==='definition'&&
+  return entry?.name==='Eq.mpr'&&entry.kind==='definition'&&
     Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&entry.levelParams[0]==='u'&&
     createHash('sha256').update(stableJson(entry)).digest('hex')===
       'b32fa1464a030093d046f96deeda2b1e98f95cd4b090a5c807c93c7c4b739e48'
-  return exactStructuralShape||exactPinnedExport
 }
 
 const recoveredDeclarationKeys='kind,levelParams,name,publicKind,publicLevelParams,publicType,sourceDeclarationGroup,sourceImportMode,sourceKind,sourceModuleIndex,sourceOrigin,sourceVersion,type,value,visibleModuleIndex,visibleOrigin'

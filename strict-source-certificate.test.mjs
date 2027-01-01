@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {assertStrictSourceCertificate,assertStrictSourceCertificateBlock,reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
 
 const equalityDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-source-dependency-fixture.json',import.meta.url),'utf8'))
+const eqMprDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-eq-mpr-declaration.fixture.json',import.meta.url),'utf8'))
 const ofEqTrueDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-of-eq-true-dependency-fixture.json',import.meta.url),'utf8'))
 const ofEqTrueShardCertificate=JSON.parse(readFileSync(new URL('./strict-of-eq-true-shard-fixture.json',import.meta.url),'utf8'))
 const natAddDependencyEvidence=JSON.parse(readFileSync(new URL('./strict-nat-add-dependency-fixture.json',import.meta.url),'utf8'))
@@ -58,7 +59,7 @@ function exactRflEnvironment(){
     value:implicitLam('α',{kind:'sort',level},implicitLam('a',bvar(0),
       apps(universeConst('Eq.refl'),bvar(1),bvar(0))))}
 }
-function exactEqMprEnvironment(){
+function syntheticEqMprEnvironment(){
   const level={kind:'param',name:'u'},sort={kind:'sort',level}
   const eqLevels=[{kind:'succ',of:level}],recLevels=[level,{kind:'succ',of:level}]
   const universeConst=(name,levels)=>({kind:'const',name,levels})
@@ -104,7 +105,7 @@ test('reconstructs exact Eq.mpr over proposition equality with recursive premise
     lam('h',eqAt(sortProp,bvar(1),bvar(0)),
       lam('hQ',bvar(1),eqMpr(bvar(3),bvar(2),bvar(1),bvar(0))))))
   const mprEvidence=[...equalityDeclarationEvidence.filter(item=>item.name==='Eq.symm'||item.name==='rfl'),
-    exactEqMprEnvironment()].sort((left,right)=>left.name.localeCompare(right.name))
+    eqMprDeclarationEvidence].sort((left,right)=>left.name.localeCompare(right.name))
   const certificate=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,dependencyEvidence:mprEvidence})
   assert.equal(certificate.formula,
     'SCImp (SCPropEq (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))')
@@ -128,6 +129,11 @@ test('reconstructs exact Eq.mpr over proposition equality with recursive premise
   assert.ok(corruptRec(mpr.value))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,
     dependencyEvidence:forgedMprEvidence}),/Eq\.mpr lacks exact exported type\/body evidence/)
+  const syntheticEvidence=[...equalityDeclarationEvidence.filter(item=>item.name==='Eq.symm'||item.name==='rfl'),
+    syntheticEqMprEnvironment()].sort((left,right)=>left.name.localeCompare(right.name))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,
+    dependencyEvidence:syntheticEvidence}),/Eq\.mpr lacks exact exported type\/body evidence/,
+    'the synthetic Eq.mpr declaration must not substitute for the pinned Lean export')
 
   const typeWithProps=forall('P',sortProp,forall('Q',sortProp,
     forall('h',eqAt(sortProp,bvar(1),bvar(0)),forall('hQ',bvar(1),bvar(3)))))
