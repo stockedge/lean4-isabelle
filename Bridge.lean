@@ -8253,8 +8253,13 @@ private def strictCertDependencyEvidence (env : Environment) (name : Name) : Opt
   | _ => none
 
 private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
-  let names := (strictCertDependencies proof).eraseDups
-  let evidence := names.filterMap (strictCertDependencyEvidence env)
+  let mut seen : Array Name := #[]
+  let mut evidence : Array Json := #[]
+  for name in strictCertDependencies proof do
+    if !seen.contains name then
+      seen := seen.push name
+      if let some entry := strictCertDependencyEvidence env name then
+        evidence := evidence.push entry
   return strictJsonString (Json.arr evidence).compress
 
 private def strictConstExact (expression : Expr) (name : Name)
