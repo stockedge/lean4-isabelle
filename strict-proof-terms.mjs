@@ -209,8 +209,17 @@ assert.ok(equalityTheory.includes('iffD2[OF strict_iff_premise strict_iff_argume
 assert.ok(equalityTheory.includes('iffD1[OF strict_eq_premise strict_eq_argument]'))
 assert.ok(equalityTheory.includes('iffD2[OF strict_eq_premise strict_eq_argument]'))
 assert.ok(equalityTheory.includes('eqTrueE[OF strict_of_eq_true_premise]'))
-assert.ok(equalityTheory.includes('eqTrueI[OF strict_eq_self_premise]'),
-  'the simp_all eq_self child must replay through its exact reflexivity body')
+const simpAllMarker=equalityMarkers.accepted.find(marker=>marker.name.endsWith('.strict_simp_all_eq_true'))
+assert.ok(simpAllMarker,'simp_all eq_self source theorem must remain accepted')
+const simpAllCertificate=certificateFor(equalityBlockFor(simpAllMarker),simpAllMarker.name,simpAllMarker.lemma)
+assert.equal(simpAllCertificate.proof,'SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 1)))',
+  'the source certificate must preserve the of_eq_true and eq_self wrappers around exact Nat reflexivity')
+assert.equal(simpAllCertificate.formula,
+  'SCNatEq (SCNatOfNat 1) (SCNatOfNat 1)',
+  'the reflexivity premise must conclude the exact source equality')
+assert.deepEqual(simpAllCertificate.dependencyEnvRawJson.map(entry=>entry.name),
+  ['eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
+  'the wrapper certificate must retain its exact transitive declaration closure')
 for (const marker of equalityMarkers.accepted) assertEmittedProofGrammar(equalityBlockFor(marker))
 const arbitraryAxiom = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_arbitrary'))
 const droppedPropext = equalityMarkers.rejected.find(marker => marker.name.endsWith('.strict_reject_propext_dropped'))

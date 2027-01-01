@@ -47,6 +47,7 @@ const selected = [
   'strict_cert_and_right',
   'strict_cert_third_atom',
   'strict_cert_true_intro',
+  'strict_generated_proof_aux',
   'strict_cert_false_elim',
   'strict_quoted_compound_binders',
   'strict_reject_defeq_premise',
@@ -80,7 +81,7 @@ const expectedCertificateNames=[
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
   'strict_eq_symm','strict_eq_trans','strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
   'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans',
-  'strict_simp_all_eq_true'
+  'strict_simp_all_eq_true','strict_generated_proof_aux'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
@@ -92,6 +93,10 @@ for(const name of ['strict_cert_true_intro','strict_cert_false_elim']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must independently reconstruct from its raw Lean expressions`)
 }
+const generatedAuxCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_generated_proof_aux'))
+assert.ok(generatedAuxCertificate,'a closed theorem that depends on private proof auxiliaries must be certified')
+assert.equal(generatedAuxCertificate.formula,'SCTrue')
+assert.equal(generatedAuxCertificate.proof,'SCTrueIntro')
 const trivialCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_trivial_wrapper'))
 assert.ok(trivialCertificate,'trivial must be certified only with its exact exported declaration body/type evidence')
 assert.equal(trivialCertificate.formula,'SCTrue')

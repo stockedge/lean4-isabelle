@@ -512,23 +512,63 @@ test('reconstructs of_eq_true (eq_self n) only with exact transitive declaration
   }
   const symmDeclaration=equalityDeclarationEvidence.find(entry=>entry.name==='Eq.symm')
   const exactRfl=equalityDeclarationEvidence.find(entry=>entry.name==='rfl')
-  const overlapValue=apps(constExpr('And.intro'),natEqOne,natEqOne,
-    eqSymm(numeral,numeral,eqRefl(numeral)),value)
-  const overlapType=and(natEqOne,natEqOne)
-  const overlapDeps=[symmDeclaration,eqSelf,eqTrue,ofEqTrue,propext,exactRfl,trivial]
+  const overlapTerm=natLit(1)
+  const overlapEq=natEq(overlapTerm,overlapTerm)
+  const overlapEqSelf=apps(c('of_eq_true'),overlapEq,
+    apps(c('eq_self',[succZero]),natType,overlapTerm))
+  const overlapAux={name:'StrictProofTermEquality._proof_3',kind:'theorem',levelParams:[],
+    type:overlapEq,value:eqSymm(overlapTerm,overlapTerm,eqRefl(overlapTerm))}
+  const overlapValue=apps(constExpr('And.intro'),overlapEq,overlapEq,
+    constExpr(overlapAux.name),overlapEqSelf)
+  const overlapType=and(overlapEq,overlapEq)
+  const overlapDeps=[symmDeclaration,overlapAux,eqSelf,eqTrue,ofEqTrue,propext,exactRfl,trivial]
   const overlap=reconstructStrictSourceCertificate({typeRaw:overlapType,valueRaw:overlapValue,
     dependencyEvidence:overlapDeps})
   assert.equal(overlap.proof,
-    'SCAndIntro (SCNatSymm (SCNatOfNat 1) (SCNatOfNat 1) (SCNatRefl (SCNatOfNat 1))) (SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 1))))')
+    'SCAndIntro (SCNatSymm (SCNatLiteral 1) (SCNatLiteral 1) (SCNatRefl (SCNatLiteral 1))) (SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatLiteral 1))))')
   assert.deepEqual(overlapDeps.map(entry=>entry.name),
-    ['Eq.symm','eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
-    'nested families must retain the shared rfl declaration exactly once in canonical order')
+    ['Eq.symm','StrictProofTermEquality._proof_3','eq_self','eq_true','of_eq_true','propext','rfl','trivial'],
+    'nested auxiliary and equality families must retain the shared rfl declaration once in canonical order')
   const overlapMissingRfl=overlapDeps.filter(entry=>entry.name!=='rfl')
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:overlapType,valueRaw:overlapValue,
     dependencyEvidence:overlapMissingRfl}),/rfl requires exact exported transitive declaration evidence/)
   const changedRfl=overlapDeps.map(entry=>entry.name==='rfl'?{...entry,value:constExpr('True.intro')}:entry)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:overlapType,valueRaw:overlapValue,
     dependencyEvidence:changedRfl}),/rfl requires exact exported transitive declaration evidence/)
+})
+
+test('recursively checks exact generated private proof auxiliaries and rejects cycles, axioms, and forged evidence',()=>{
+  const outerName='StrictProofTermEquality._proof_1'
+  const innerName='StrictProofTermEquality._proof_2'
+  const outer={name:outerName,kind:'theorem',levelParams:[],type:constExpr('True'),
+    value:constExpr(innerName)}
+  const inner={name:innerName,kind:'theorem',levelParams:[],type:constExpr('True'),
+    value:constExpr('True.intro')}
+  const sourceValue=constExpr(outerName)
+  const result=reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[outer,inner]})
+  assert.equal(result.formula,'SCTrue')
+  assert.equal(result.proof,'SCTrueIntro')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(constExpr('True')),
+    valueRawJson:JSON.stringify(sourceValue),dependencyEnvRawJson:JSON.stringify([outer,inner]),
+    formula:result.formula,proof:result.proof})
+
+  const cycleOuter={...outer,value:constExpr(innerName)}
+  const cycleInner={...inner,value:constExpr(outerName)}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[cycleOuter,cycleInner]}),/dependency cycle/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[{...outer,kind:'axiom'},inner]}),/exact theorem declaration body\/type entry/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[{...outer,value:constExpr('False')},inner]}),/not a supported local proof/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
+    valueRaw:{...sourceValue,levels:[{kind:'zero'}]},dependencyEvidence:[outer,inner]}),
+    /unsupported universe arguments/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
+    valueRaw:apps(sourceValue,constExpr('True')),dependencyEvidence:[outer,inner]}),
+    /applications are unsupported/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[outer,inner,{...inner,name:'Other._proof_3'}]}),/exactly match used source constants/)
 })
 
 test('rejects altered Eq.refl endpoints, universes, carriers, and computed or malformed Nat terms',()=>{

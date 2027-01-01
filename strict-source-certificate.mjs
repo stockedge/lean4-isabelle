@@ -218,10 +218,12 @@ function certifiedSourceDependency(evidence,name){
   if(Object.hasOwn(exactHashes,name))
     return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&
       entry.levelParams[0]==='u'&&createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
+  if(isGeneratedProofAuxName(name))return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&
+    entry.levelParams.length===0&&stripMetadata(entry.type)?.kind!=='forallE'&&entry.value!==undefined
   return false
 }
 
-const primitiveSourceConstants=new Set(['Eq','Eq.rec','Eq.refl','Iff','Iff.intro','True','True.intro'])
+const primitiveSourceConstants=new Set(['Eq','Eq.rec','Eq.refl','Iff','Iff.intro','Nat','True','True.intro'])
 function collectRawConstants(expr,result=new Set()){
   if(!expr||typeof expr!=='object')return result
   if(expr.kind==='const'&&typeof expr.name==='string')result.add(expr.name)
@@ -252,6 +254,10 @@ function expectedSourceDependencyClosure(roots,evidence){
   return [...required].sort()
 }
 
+function isGeneratedProofAuxName(name){
+  return typeof name==='string'&&/(?:^|\.)_proof_[0-9]+(?:_[0-9]+)*$/.test(name)
+}
+
 function proofText(proof){
   if(proof.kind==='hyp')return `SCHyp ${isabelleNat(proof.index)}`
   if(proof.kind==='trueIntro')return 'SCTrueIntro'
@@ -267,10 +273,11 @@ function proofText(proof){
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
   if(proof.kind==='andLeft')return `SCAndLeft (${formulaText(proof.left)}) (${formulaText(proof.right)}) (${proofText(proof.proof)})`
   if(proof.kind==='andRight')return `SCAndRight (${formulaText(proof.left)}) (${formulaText(proof.right)}) (${proofText(proof.proof)})`
+  if(proof.kind==='dependency')return proofText(proof.proof)
   fail(`proof constructor ${proof.kind} is unsupported`)
 }
 
-function proofOf(context,rawExpr,dependencyEvidence=[]){
+function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
   const expr=stripMetadata(rawExpr)
   const index=bvarIndex(expr)
   if(index!==undefined){
@@ -303,6 +310,22 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
     return {proof:{kind:'ofEqTrue',proof:{kind:'eqSelf',proof:{kind:'natRefl',term}}},
       formula:natEquality,dependencies:['rfl','trivial','propext','eq_true','eq_self','of_eq_true']}
   }
+  if(expr?.kind==='const'&&isGeneratedProofAuxName(expr.name)){
+    if(!Array.isArray(expr.levels)||expr.levels.length!==0)
+      fail('generated proof auxiliary has unsupported universe arguments')
+    if(dependencyStack.includes(expr.name))fail('generated proof auxiliary dependency cycle')
+    if(!certifiedSourceDependency(dependencyEvidence,expr.name))
+      fail('generated proof auxiliary requires an exact theorem declaration body/type entry')
+    const entry=dependencyEvidence.find(item=>item.name===expr.name)
+    const formula=formulaOf(context,entry.type)
+    const body=proofOf(context,entry.value,dependencyEvidence,[...dependencyStack,expr.name])
+    if(stableJson(body.formula)!==stableJson(formula))
+      fail('generated proof auxiliary body does not prove its exact declaration type')
+    return {proof:{kind:'dependency',name:expr.name,proof:body.proof},formula,
+      dependencies:[expr.name,...body.dependencies]}
+  }
+  if(appParts(expr).head?.kind==='const'&&isGeneratedProofAuxName(appParts(expr).head.name))
+    fail('generated proof auxiliary applications are unsupported')
   const expressionHead=appParts(expr).head
   if(expressionHead?.kind==='const'&&expressionHead.name==='False.elim'&&
       stableJson(expressionHead.levels)!==stableJson([{kind:'zero'}]))
@@ -362,7 +385,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
   const falseElim=namedApp(expr,'False.elim',2,[{kind:'zero'}])
   if(falseElim){
     const target=formulaOf(context,falseElim[0])
-    const contradiction=proofOf(context,falseElim[1],dependencyEvidence)
+    const contradiction=proofOf(context,falseElim[1],dependencyEvidence,dependencyStack)
     if(contradiction.formula?.kind!=='false')fail('False.elim argument is not an exact False proof')
     return {proof:{kind:'falseElim',target,proof:contradiction.proof},formula:target,
       dependencies:contradiction.dependencies}
@@ -372,7 +395,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
     if(bvarIndex(stripMetadata(idWrapper[1]))===undefined)
       fail('id wrapper must contain one direct local proof reference')
     const declaredType=formulaOf(context,idWrapper[0])
-    const argument=proofOf(context,idWrapper[1],dependencyEvidence)
+    const argument=proofOf(context,idWrapper[1],dependencyEvidence,dependencyStack)
     if(stableJson(declaredType)!==stableJson(argument.formula))
       fail('id wrapper type argument differs from its exact proof argument')
     return {proof:{kind:'id',proof:argument.proof},formula:argument.formula,dependencies:argument.dependencies}
@@ -383,7 +406,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
   const intro=namedApp(expr,'And.intro',4)
   if(intro){
     const left=formulaOf(context,intro[0]),right=formulaOf(context,intro[1])
-    const leftProof=proofOf(context,intro[2],dependencyEvidence),rightProof=proofOf(context,intro[3],dependencyEvidence)
+    const leftProof=proofOf(context,intro[2],dependencyEvidence,dependencyStack),rightProof=proofOf(context,intro[3],dependencyEvidence,dependencyStack)
     if(stableJson(leftProof.formula)!==stableJson(left)||stableJson(rightProof.formula)!==stableJson(right))
       fail('conjunction introduction proofs do not match their exact component types')
     return {proof:{kind:'andIntro',left:leftProof.proof,right:rightProof.proof},formula:{kind:'and',left,right},
@@ -394,7 +417,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
   if(leftProjection||rightProjection){
     const args=leftProjection||rightProjection
     const left=formulaOf(context,args[0]),right=formulaOf(context,args[1])
-    const pair=proofOf(context,args[2],dependencyEvidence)
+    const pair=proofOf(context,args[2],dependencyEvidence,dependencyStack)
     if(stableJson(pair.formula)!==stableJson({kind:'and',left,right}))
       fail('conjunction projection argument has a different exact pair type')
     const isLeft=Boolean(leftProjection)
@@ -402,7 +425,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[]){
       dependencies:pair.dependencies}
   }
   if(expr?.kind==='app'){
-    const fn=proofOf(context,expr.function,dependencyEvidence),argument=proofOf(context,expr.argument,dependencyEvidence)
+    const fn=proofOf(context,expr.function,dependencyEvidence,dependencyStack),argument=proofOf(context,expr.argument,dependencyEvidence,dependencyStack)
     if(fn.formula?.kind!=='imp'||stableJson(fn.formula.left)!==stableJson(argument.formula))
       fail('proof application argument does not match the exact implication premise')
     return {proof:{kind:'app',domain:fn.formula.left,function:fn.proof,argument:argument.proof},
