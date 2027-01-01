@@ -8694,7 +8694,7 @@ private def strictProofMutationCheck (env : Environment) (ds : DataEnv) : MetaM 
       pure (match result with | .ok (.natRefl (.variable 0)) => true | _ => false)
     catch _ => pure false
   let exactCanonicalNatReflPositive ← do
-    let numeral := mkNatLit 7
+    let numeral := mkRawNatLit 7
     let ofNat := mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) (mkConst ``Nat) numeral
       (mkApp (mkConst ``instOfNatNat) numeral)
     let goal := mkAppN (mkConst ``Eq [Level.succ .zero]) #[mkConst ``Nat, ofNat, ofNat]
