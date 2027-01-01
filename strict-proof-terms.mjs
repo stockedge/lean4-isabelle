@@ -117,10 +117,16 @@ for (const [, id] of accepted) assert.equal(evidenceHasGenericFallback(generated
 // A marker paired with a generic proof must not count as strict evidence even
 // when Isabelle could independently solve that statement with simplification.
 const trueId = accepted.find(([name]) => name === 'strict_true_intro')[1]
-const forgedAuto = generated.replace('by (rule TrueI)', 'by simp')
-assert.notEqual(forgedAuto, generated, 'supported intro proof should be present for mutation')
-assert.match(lemmaBlock(trueId), /PROOF_TERM_ACCEPT/)
+const trueBlock = lemmaBlock(trueId)
+const forgedTrueBlock = trueBlock.replace(
+  /show "True" using strict_cert_valid_l\d+ \./,
+  'show "True" by simp')
+assert.notEqual(forgedTrueBlock, trueBlock, 'certified True.intro proof should be present for mutation')
+const forgedAuto = generated.replace(trueBlock, forgedTrueBlock)
+assert.match(trueBlock, /PROOF_TERM_ACCEPT/)
 assert.equal(evidenceHasGenericFallback(forgedAuto, trueId), true)
+assert.throws(()=>splitStrictProofTheory(forgedAuto),/source theorem block differs/,
+  'a valid acceptance marker must not survive replacing its certified True.intro proof with simp')
 
 assert.match(generated, /\nend\s*$/)
 for (const [, id] of accepted) {
