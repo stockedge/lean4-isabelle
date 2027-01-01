@@ -175,8 +175,8 @@ export function assertEmittedProofGrammar(block){
       /^(?:proof \(rule (?:allI|impI|conjI|disjI1|disjI2|iffI|exI(?:\[where x = ‹.*›\])?|FalseE|arg_cong|HOL\.sym|HOL\.trans)\)|proof -)$/.test(line)||
       /^fix x\d+ :: .+$/.test(line)||/^assume H\d+: ".*"$/.test(line)||/^show ".*"$/.test(line)||
       /^by \(rule (?:H\d+|refl|TrueI|mp\[OF H\d+ H\d+\]|conjunct1\[OF H\d+\]|conjunct2\[OF H\d+\])\)$/.test(line)||
-      /^have strict_(?:mp_premise|iff_premise|iff_argument|eq_premise|eq_first|eq_second|forward|backward): ".*"$/.test(line)||
-      /^show ".*" by \(rule (?:mp\[OF H\d+ H\d+\]|mp\[OF H\d+ strict_mp_premise\]|iffD[12]\[OF strict_iff_premise strict_iff_argument\]|HOL\.sym\[OF strict_eq_premise\]|HOL\.trans\[OF strict_eq_first strict_eq_second\]|arg_cong\[OF strict_eq_premise\])\)$/.test(line)||
+      /^have strict_(?:mp_premise|iff_premise|iff_argument|eq_premise|eq_argument|eq_first|eq_second|forward|backward): ".*"$/.test(line)||
+      /^show ".*" by \(rule (?:mp\[OF H\d+ H\d+\]|mp\[OF H\d+ strict_mp_premise\]|iffD[12]\[OF strict_iff_premise strict_iff_argument\]|iffD[12]\[OF strict_eq_premise strict_eq_argument\]|HOL\.sym\[OF strict_eq_premise\]|HOL\.trans\[OF strict_eq_first strict_eq_second\]|arg_cong\[OF strict_eq_premise\])\)$/.test(line)||
       /^assume strict_(?:left|right): ".*"$/.test(line)||
       /^from strict_(?:forward strict_left|backward strict_right) show ".*" by \(rule mp\)$/.test(line)||
       line==='next'||line==='qed'){
