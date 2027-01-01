@@ -32,40 +32,49 @@ function appParts(expr){
   return {head,args}
 }
 
-function shiftExpr(expr,amount,cutoff=0){
+function shiftExpr(expr,amount,cutoff=0,memo=new WeakMap()){
   if(!expr||typeof expr!=='object')return expr
+  let byDepth=memo.get(expr)
+  const key=`${amount}:${cutoff}`
+  if(byDepth?.has(key))return byDepth.get(key)
+  if(!byDepth){byDepth=new Map();memo.set(expr,byDepth)}
+  const remember=result=>{byDepth.set(key,result);return result}
   if(expr.kind==='bvar'){
     const index=bvarIndex(expr)
     if(index===undefined)fail('malformed bound variable in auxiliary substitution')
-    return index>=cutoff?{...expr,index:String(index+amount)}:expr
+    return remember(index>=cutoff?{...expr,index:String(index+amount)}:expr)
   }
-  if(expr.kind==='app')return {...expr,function:shiftExpr(expr.function,amount,cutoff),argument:shiftExpr(expr.argument,amount,cutoff)}
-  if(expr.kind==='lam'||expr.kind==='forallE')return {...expr,
-    domain:shiftExpr(expr.domain,amount,cutoff),body:shiftExpr(expr.body,amount,cutoff+1)}
-  if(expr.kind==='letE')return {...expr,domain:shiftExpr(expr.domain,amount,cutoff),
-    value:shiftExpr(expr.value,amount,cutoff),body:shiftExpr(expr.body,amount,cutoff+1)}
-  if(expr.kind==='proj')return {...expr,structure:shiftExpr(expr.structure,amount,cutoff)}
-  if(expr.kind==='mdata')return {...expr,body:shiftExpr(expr.body,amount,cutoff)}
-  return expr
+  if(expr.kind==='app')return remember({...expr,function:shiftExpr(expr.function,amount,cutoff,memo),argument:shiftExpr(expr.argument,amount,cutoff,memo)})
+  if(expr.kind==='lam'||expr.kind==='forallE')return remember({...expr,
+    domain:shiftExpr(expr.domain,amount,cutoff,memo),body:shiftExpr(expr.body,amount,cutoff+1,memo)})
+  if(expr.kind==='letE')return remember({...expr,domain:shiftExpr(expr.domain,amount,cutoff,memo),
+    value:shiftExpr(expr.value,amount,cutoff,memo),body:shiftExpr(expr.body,amount,cutoff+1,memo)})
+  if(expr.kind==='proj')return remember({...expr,structure:shiftExpr(expr.structure,amount,cutoff,memo)})
+  if(expr.kind==='mdata')return remember({...expr,body:shiftExpr(expr.body,amount,cutoff,memo)})
+  return remember(expr)
 }
 
-function instantiateExpr(expr,replacement,depth=0){
+function instantiateExpr(expr,replacement,depth=0,memo=new WeakMap(),shiftMemo=new WeakMap()){
   if(!expr||typeof expr!=='object')return expr
+  let byDepth=memo.get(expr)
+  if(byDepth?.has(depth))return byDepth.get(depth)
+  if(!byDepth){byDepth=new Map();memo.set(expr,byDepth)}
+  const remember=result=>{byDepth.set(depth,result);return result}
   if(expr.kind==='bvar'){
     const index=bvarIndex(expr)
     if(index===undefined)fail('malformed bound variable in auxiliary instantiation')
-    if(index===depth)return shiftExpr(replacement,depth)
-    return index>depth?{...expr,index:String(index-1)}:expr
+    if(index===depth)return remember(shiftExpr(replacement,depth,0,shiftMemo))
+    return remember(index>depth?{...expr,index:String(index-1)}:expr)
   }
-  if(expr.kind==='app')return {...expr,function:instantiateExpr(expr.function,replacement,depth),
-    argument:instantiateExpr(expr.argument,replacement,depth)}
-  if(expr.kind==='lam'||expr.kind==='forallE')return {...expr,
-    domain:instantiateExpr(expr.domain,replacement,depth),body:instantiateExpr(expr.body,replacement,depth+1)}
-  if(expr.kind==='letE')return {...expr,domain:instantiateExpr(expr.domain,replacement,depth),
-    value:instantiateExpr(expr.value,replacement,depth),body:instantiateExpr(expr.body,replacement,depth+1)}
-  if(expr.kind==='proj')return {...expr,structure:instantiateExpr(expr.structure,replacement,depth)}
-  if(expr.kind==='mdata')return {...expr,body:instantiateExpr(expr.body,replacement,depth)}
-  return expr
+  if(expr.kind==='app')return remember({...expr,function:instantiateExpr(expr.function,replacement,depth,memo,shiftMemo),
+    argument:instantiateExpr(expr.argument,replacement,depth,memo,shiftMemo)})
+  if(expr.kind==='lam'||expr.kind==='forallE')return remember({...expr,
+    domain:instantiateExpr(expr.domain,replacement,depth,memo,shiftMemo),body:instantiateExpr(expr.body,replacement,depth+1,memo,shiftMemo)})
+  if(expr.kind==='letE')return remember({...expr,domain:instantiateExpr(expr.domain,replacement,depth,memo),
+    value:instantiateExpr(expr.value,replacement,depth,memo,shiftMemo),body:instantiateExpr(expr.body,replacement,depth+1,memo,shiftMemo)})
+  if(expr.kind==='proj')return remember({...expr,structure:instantiateExpr(expr.structure,replacement,depth,memo,shiftMemo)})
+  if(expr.kind==='mdata')return remember({...expr,body:instantiateExpr(expr.body,replacement,depth,memo,shiftMemo)})
+  return remember(expr)
 }
 
 function namedApp(expr,name,arity,levels=[]){
@@ -81,12 +90,20 @@ const boolType={kind:'const',name:'Bool',levels:[]}
 const natArrayType={kind:'app',function:{kind:'const',name:'Array',levels:[{kind:'zero'}]},argument:natType}
 const natReflLevels=[{kind:'succ',of:{kind:'zero'}}]
 
-function natTermOf(context,rawExpr){
+const natTermCachesByContext=new WeakMap()
+function natTermOf(context,rawExpr,memo){
+  if(!memo){
+    memo=natTermCachesByContext.get(context)
+    if(!memo){memo=new WeakMap();natTermCachesByContext.set(context,memo)}
+  }
   const expr=stripMetadata(rawExpr)
+  const cached=expr&&typeof expr==='object'?memo.get(expr):undefined
+  if(cached)return cached
+  const recurse=(nextContext,nextExpr)=>natTermOf(nextContext,nextExpr,memo)
   if(expr?.kind==='letE'){
     if(stableJson(expr.domain)!==stableJson(natType))fail('Nat let binder domain is not exactly Nat')
-    natTermOf(context,expr.value)
-    return natTermOf(context,instantiateExpr(expr.body,expr.value))
+    recurse(context,expr.value)
+    return recurse(context,instantiateExpr(expr.body,expr.value))
   }
   const index=bvarIndex(expr)
   if(index!==undefined){
@@ -101,7 +118,7 @@ function natTermOf(context,rawExpr){
   if(expr?.kind==='const'&&expr.name==='Nat.zero'&&stableJson(expr.levels)===stableJson([]))
     return {kind:'zero'}
   const successor=namedApp(expr,'Nat.succ',1)
-  if(successor)return {kind:'successor',term:natTermOf(context,successor[0])}
+  if(successor)return {kind:'successor',term:recurse(context,successor[0])}
   const ofNat=namedApp(expr,'OfNat.ofNat',3,[{kind:'zero'}])
   if(ofNat){
     if(stableJson(ofNat[0])!==stableJson(natType))fail('OfNat certificate carrier is not exactly Nat')
@@ -120,14 +137,16 @@ function natTermOf(context,rawExpr){
     const expectedInstance=appExpr(rawConst('instHAdd',[{kind:'zero'}]),natType,rawConst('instAddNat'))
     if(stableJson(addition[3])!==stableJson(expectedInstance))
       fail('Nat addition does not use the exact standard instAddNat instance')
-    const left=natTermOf(context,addition[4]),right=natTermOf(context,addition[5])
+    const left=recurse(context,addition[4]),right=recurse(context,addition[5])
     const numeralValue=term=>{
       if(term.kind==='zero')return 0n
       if(term.kind==='literal'||term.kind==='ofNat')return BigInt(term.value)
       if(term.kind==='successor')return numeralValue(term.term)+1n
       fail('Nat addition operands must be closed canonical numerals')
     }
-    return {kind:'ofNat',value:String(numeralValue(left)+numeralValue(right))}
+    const result={kind:'ofNat',value:String(numeralValue(left)+numeralValue(right))}
+    memo.set(expr,result)
+    return result
   }
   const head=appParts(expr).head
   if(head?.kind==='const'&&['Nat.succ','OfNat.ofNat'].includes(head.name))

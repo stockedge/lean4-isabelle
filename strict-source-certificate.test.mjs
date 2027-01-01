@@ -1301,3 +1301,21 @@ test('certifies exact lets with capture avoiding substitution and rejects malfor
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:proofTermLet,valueRaw:constExpr('True.intro')}),
     /let certificate binder domain/,'a proof term type must not be confused with the Prop carrier')
 })
+
+test('keeps nested repeated let substitutions shared while validating each exact Nat value',()=>{
+  const zero={kind:'zero'}
+  const natAdd=(left,right)=>apps({kind:'const',name:'HAdd.hAdd',levels:[zero,zero,zero]},
+    natType,natType,natType,
+    apps({kind:'const',name:'instHAdd',levels:[zero]},natType,constExpr('instAddNat')),left,right)
+  let body=constExpr('True')
+  // Each value doubles the previous one. Naive repeated substitution produces
+  // an exponentially large expression even though the raw input is linear.
+  for(let index=99;index>=0;index--)
+    body=letE(`n${index}`,natType,index===0?natLit(1):natAdd(bvar(0),bvar(0)),body)
+  const proof=constExpr('True.intro')
+  const evidence=[...natAddDependencyEvidence].sort((left,right)=>
+    left.name<right.name?-1:left.name>right.name?1:0)
+  const certificate=reconstructStrictSourceCertificate({typeRaw:body,valueRaw:proof,dependencyEvidence:evidence})
+  assert.equal(certificate.formula,'SCTrue')
+  assert.equal(certificate.proof,'SCTrueIntro')
+})
