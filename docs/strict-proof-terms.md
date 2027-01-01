@@ -545,3 +545,34 @@ because the remaining inventory candidates are not all verified.
 
 The durable report is
 [`proof-term-coverage-53089189314.json`](../reports/proof-term-coverage-53089189314.json).
+
+### Full-scope measurement 24
+
+Run [53091810539](https://github.com/stockedge/lean4-isabelle/actions/runs/53091810539)
+used translator commit `72e8c2b11eca099ce29cebe5315590433ecf461f` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. It selected all
+23,039 candidates across 2,530 files. Isabelle replayed all 314 accepted strict
+proof terms and checked all 219 source-term certificates. The other 95 accepted
+terms remain uncertified.
+
+The report records 2,070 independently validated non-proof classifications,
+17,846 unclassified rejections, 2,809 declarations without strict markers, and
+177 unmatched markers. In total, 20,655 candidates remain unclassified. Four
+files have resource-error status. Only the completeness gate failed; full
+coverage remains incomplete. The 219 certificates are a subset of the 314
+replayed proofs.
+
+The archived report was copied byte-for-byte from
+`../coverage-strict26/proof-term-coverage.json` and has SHA-256
+`a72bee13ab830b63ffed89c43cd42a8b5759b5eb140c11bf73345e48ae13c19c`.
+
+After this run, the module replay harness was fixed to pass the full generated
+theory into the acceptance-evidence check. The certificate audit also added
+negative tests for forged Nat OfNat instances, universes, carriers, and numeral
+payloads. Focused module-harness CI runs
+[53092850268](https://github.com/stockedge/lean4-isabelle/actions/runs/53092850268)
+and [53092850264](https://github.com/stockedge/lean4-isabelle/actions/runs/53092850264)
+are pending; no result is claimed for them here.
+
+The durable report is
+[`proof-term-coverage-53091810539.json`](../reports/proof-term-coverage-53091810539.json).
