@@ -1014,7 +1014,7 @@ function closedNatAddNormalizationFacts(rawExpr){
       if(left!==undefined&&right!==undefined){
         const leftText=natTermSourceGoal([],addition[4],[]),rightText=natTermSourceGoal([],addition[5],[])
         const resultText=`(${left+right}::nat)`
-        const source=`(${leftText} + ${rightText}) = ${resultText}`
+        const source=`((${leftText} + ${rightText}) = ${resultText})`
         const hasSmallLiteral=left<=1n||right<=1n
         const rules=hasSmallLiteral?
           'One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0':
