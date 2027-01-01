@@ -10442,12 +10442,13 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             | .ok text => pure text
             | .error _ => continue
           let hasNatAddNormalization := info.type.getUsedConstants.contains ``HAdd.hAdd
-          if goalText != bodyGoalText && hasNatAddNormalization &&
-              (!certificate.dataNames.isEmpty || !certificate.propNames.isEmpty) then
-            let why := "closed Nat addition normalization does not support binders"
-            out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
-            IO.println s!"PROOF_TERM_REJECT {n} {why}"
-            continue
+          let sourceBodyGoalText := certificate.dataNames.foldl (fun body name =>
+            let sort := if certificate.listNames.contains name then "(nat list)"
+              else if certificate.arrayNames.contains name then "strict_cert_array"
+              else if certificate.natNames.contains name then "nat" else "bool"
+            let quantifierPrefix := s!"(\\<forall>{name}::{sort}. "
+            if body.startsWith quantifierPrefix then
+              ((body.drop quantifierPrefix.length).dropEnd 1).toString else body) goalText
           let letGoalText := certificate.dataNames.reverse.foldl (fun body name =>
             let sort := if certificate.listNames.contains name then "(nat list)"
               else if certificate.arrayNames.contains name then "strict_cert_array"
@@ -10472,7 +10473,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             "  by (simp add: strict_cert_check.simps)\n"
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let normalizationName := s!"strict_cert_normalization_{lemmaName}"
-          let useNatAddNormalization := hasNatAddNormalization && goalText != bodyGoalText
+          let useNatAddNormalization := hasNatAddNormalization && sourceBodyGoalText != bodyGoalText
           let normalizationFacts? ← attemptMetaBounded 5000 (strictCertNatAddNormalizationFacts info.type)
           let normalizationFacts := match normalizationFacts? with
             | some (.ok facts) => facts
@@ -10485,9 +10486,9 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let normalization := if !useNatAddNormalization then "" else
             String.join (normalizationFacts.toList.zipIdx.map fun ((source, rules), index) =>
               s!"  have {normalizationName}_add_{index}: \"{source}\" by (simp only: {rules})\n") ++
-            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by ({String.intercalate "; " (normalizationFacts.toList.zipIdx.map fun (_, index) => s!"simp only: {normalizationName}_add_{index}")}; rule refl)\n"
+            s!"  have {normalizationName}: \"({sourceBodyGoalText}) = ({bodyGoalText})\" by ({String.intercalate "; " (normalizationFacts.toList.zipIdx.map fun (_, index) => s!"simp only: {normalizationName}_add_{index}")}; rule refl)\n"
           let normalizedShow := if useNatAddNormalization then
-              s!"  show \"{goalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
+              s!"  show \"{sourceBodyGoalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
             else
               s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           if !strictCertificateDefined then
