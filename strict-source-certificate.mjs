@@ -126,7 +126,7 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const proofBody=`proof (rule allI)+\n${fixed}\n`+
     `  have ${validName}: "strict_cert_holds ${valuation} (${formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps nth_Cons_0 nth_Cons_Suc]\n`+
+    `  note ${validName} = ${validName}[unfolded strict_cert_holds.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
   const oracleGuard=`ML \\<open>if null (Thm_Deps.all_oracles @{thms ${lemma} ${checker}}) then () else error "oracle dependency: ${lemma}"\\<close>`
   const expected=`lemma ${lemma}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n${oracleGuard}`

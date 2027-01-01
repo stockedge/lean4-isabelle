@@ -130,7 +130,7 @@ assert.match(checkerBlock ?? '', /strict_cert_check \[\] \(SCLam \(SCLam \(SCHyp
   'certificate must encode the second same-typed source premise as de Bruijn slot zero')
 assert.match(sameTypeBlock ?? '', /strict_cert_holds \(\\<lambda>i\. nth \[x0\] i\)/,
   'source proposition slots must be interpreted by their exact ordered list')
-assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps nth_Cons_0 nth_Cons_Suc\]/,
+assert.match(sameTypeBlock ?? '', /strict_cert_valid_l\d+ = strict_cert_valid_l\d+\[unfolded strict_cert_holds\.simps One_nat_def nth_Cons_Suc nth_Cons_0\]/,
   'only the checker-derived fact may be normalized to the emitted goal')
 assert.match(sameTypeBlock ?? '', /show "\(x0 \\<longrightarrow> \(x0 \\<longrightarrow> x0\)\)" using strict_cert_valid_l\d+ \./,
   'emitted user goal must close by the exact normalized certificate fact')
