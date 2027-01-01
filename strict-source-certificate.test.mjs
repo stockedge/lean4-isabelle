@@ -649,6 +649,29 @@ test('checks applied auxiliary binders, dependent argument types, and unused pro
     dependencyEvidence:[propEntry]}),/under-applied/)
 })
 
+test('matches the full-survey And.intro auxiliary closure without accepting forged primitive evidence',()=>{
+  const helperName='SurveyExample5._proof_1'
+  const helperType=forall('a',sortProp,forall('b',sortProp,
+    forall('ha',bvar(1),forall('hb',bvar(1),and(bvar(3),bvar(2))))))
+  const helperValue=lam('a',sortProp,lam('b',sortProp,
+    lam('ha',bvar(1),lam('hb',bvar(1),apps(constExpr('And.intro'),bvar(3),bvar(2),bvar(1),bvar(0))))))
+  const sourceType=helperType
+  const sourceValue=lam('a',sortProp,lam('b',sortProp,
+    lam('ha',bvar(1),lam('hb',bvar(1),apps(constExpr(helperName),bvar(3),bvar(2),bvar(1),bvar(0))))))
+  const helper={name:helperName,kind:'theorem',levelParams:[],type:helperType,value:helperValue}
+  const result=reconstructStrictSourceCertificate({typeRaw:sourceType,valueRaw:sourceValue,
+    dependencyEvidence:[helper]})
+  assert.equal(result.proof,'SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))')
+  assert.match(result.formula,/SCAnd \(SCAtom 0\) \(SCAtom \(Suc 0\)\)/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:sourceType,valueRaw:sourceValue,
+    dependencyEvidence:[helper,{name:'And.intro',kind:'theorem',levelParams:[],
+      type:constExpr('True'),value:constExpr('True.intro')}]}),/exactly match used source constants/)
+  const changedBody={...helper,value:lam('a',sortProp,lam('b',sortProp,
+    lam('ha',bvar(1),lam('hb',bvar(1),apps(constExpr('Or.intro'),bvar(3),bvar(2),bvar(1),bvar(0))))))}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:sourceType,valueRaw:sourceValue,
+    dependencyEvidence:[changedBody]}),/outside the exact implication\/conjunction fragment|unsupported/)
+})
+
 test('carries auxiliary cycle detection through Eq.symm and Eq.trans premises',()=>{
   const one=natLit(1),same=natEq(one,one)
   const symmName='StrictProofTermEquality._proof_12'

@@ -324,7 +324,12 @@ function certifiedSourceDependency(evidence,name){
   return false
 }
 
-const primitiveSourceConstants=new Set(['Eq','Eq.rec','Eq.refl','Iff','Iff.intro','Nat','True','True.intro'])
+// These constants are validated by exact cases in formulaOf, natTermOf, or proofOf.
+// Their source payloads are not accepted as arbitrary declaration evidence.
+const primitiveSourceConstants=new Set([
+  'And','And.intro','And.left','And.right','Eq','Eq.rec','Eq.refl','False','False.elim',
+  'Iff','Iff.intro','Nat','Nat.zero','Nat.succ','OfNat.ofNat','instOfNatNat','True','True.intro','id'
+])
 function collectRawConstants(expr,result=new Set()){
   if(!expr||typeof expr!=='object')return result
   if(expr.kind==='const'&&typeof expr.name==='string')result.add(expr.name)
