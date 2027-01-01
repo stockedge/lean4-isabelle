@@ -4,8 +4,12 @@ import {assertStrictSourceCertificate,reconstructStrictSourceCertificate} from '
 
 const sortProp={kind:'sort',level:{kind:'zero'}}
 const bvar=index=>({kind:'bvar',index:String(index)})
+const constExpr=name=>({kind:'const',name,levels:[]})
+const app=(fn,arg)=>({kind:'app',function:fn,argument:arg})
+const apps=(fn,...args)=>args.reduce(app,fn)
 const forall=(name,domain,body,binderInfo='default')=>({kind:'forallE',name,binderInfo,domain,body})
 const lam=(name,domain,body,binderInfo='default')=>({kind:'lam',name,binderInfo,domain,body})
+const and=(left,right)=>apps(constExpr('And'),left,right)
 function sameTypeCase(selected){
   const type=forall('P',sortProp,
     forall('h0',bvar(0),forall('h1',bvar(1),bvar(2))))
@@ -53,5 +57,68 @@ test('rejects nonzero universes, out-of-range variables, and non-reference proof
   const computed=JSON.parse(valid.valueRawJson)
   computed.body.body.body={kind:'app',function:bvar(1),argument:bvar(0)}
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:JSON.parse(valid.typeRawJson),valueRaw:computed}),
-    /not a direct assumption/)
+    /proof application argument/)
+})
+
+function conjunctionIntroCase(){
+  const type=forall('P',sortProp,
+    forall('Q',sortProp,
+      forall('hP',bvar(1),forall('hQ',bvar(1),and(bvar(3),bvar(2))))))
+  const value=lam('P',sortProp,
+    lam('Q',sortProp,
+      lam('hP',bvar(1),lam('hQ',bvar(1),
+        apps(constExpr('And.intro'),bvar(3),bvar(2),bvar(1),bvar(0))))))
+  return {type,value}
+}
+
+function conjunctionProjectionCase(which){
+  const type=forall('P',sortProp,forall('Q',sortProp,
+    forall('h',and(bvar(1),bvar(0)),which==='left'?bvar(2):bvar(1))))
+  const value=lam('P',sortProp,lam('Q',sortProp,
+    lam('h',and(bvar(1),bvar(0)),apps(constExpr(which==='left'?'And.left':'And.right'),
+      bvar(2),bvar(1),bvar(0)))))
+  return {type,value}
+}
+
+test('reconstructs exact conjunction introduction and projection certificates',()=>{
+  const intro=conjunctionIntroCase()
+  assert.deepEqual(reconstructStrictSourceCertificate({typeRaw:intro.type,valueRaw:intro.value}),{
+    formula:'SCImp (SCAtom 0) (SCImp (SCAtom 1) (SCAnd (SCAtom 0) (SCAtom 1)))',
+    proof:'SCLam (SCLam (SCAndIntro (SCHyp 1) (SCHyp 0)))',
+    goalText:'(\\<forall>x0::bool. (\\<forall>x1::bool. (x0 \\<longrightarrow> (x1 \\<longrightarrow> (x0 \\<and> x1)))))',
+    bodyGoalText:'(x0 \\<longrightarrow> (x1 \\<longrightarrow> (x0 \\<and> x1)))',dataNames:['x0','x1']})
+  for(const [which,expectedFormula,expectedProof] of [
+    ['left','SCImp (SCAnd (SCAtom 0) (SCAtom 1)) (SCAtom 0)',
+      'SCLam (SCAndLeft (SCAtom 0) (SCAtom 1) (SCHyp 0))'],
+    ['right','SCImp (SCAnd (SCAtom 0) (SCAtom 1)) (SCAtom 1)',
+      'SCLam (SCAndRight (SCAtom 0) (SCAtom 1) (SCHyp 0))'],
+  ]){
+    const projection=conjunctionProjectionCase(which)
+    const reconstructed=reconstructStrictSourceCertificate({typeRaw:projection.type,valueRaw:projection.value})
+    assert.equal(reconstructed.formula,expectedFormula)
+    assert.equal(reconstructed.proof,expectedProof)
+  }
+})
+
+test('rejects changed conjunction slots and projection endpoints in raw certificates',()=>{
+  const intro=conjunctionIntroCase()
+  const swapped=structuredClone(intro.value)
+  const pairIntro=swapped.body.body.body.body
+  pairIntro.argument=bvar(1)
+  pairIntro.function.argument=bvar(0)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:intro.type,valueRaw:swapped}),
+    /conjunction introduction proofs do not match/)
+
+  const projection=conjunctionProjectionCase('left')
+  const wrongPair=structuredClone(projection.value)
+  const body=wrongPair.body.body.body
+  body.function.argument=bvar(2)
+  body.function.function.argument=bvar(1)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:projection.type,valueRaw:wrongPair}),
+    /projection argument has a different exact pair type/)
+
+  const wrongEndpoint=conjunctionProjectionCase('right')
+  wrongEndpoint.type.body.body.body=bvar(2)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongEndpoint.type,valueRaw:wrongEndpoint.value}),
+    /exact declaration conclusion type/)
 })
