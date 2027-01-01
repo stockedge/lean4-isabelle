@@ -817,3 +817,15 @@ SHA-256 is
 
 The durable report is
 [`proof-term-coverage-53148007832.json`](../reports/proof-term-coverage-53148007832.json).
+
+Strict rejection diagnostics preserve marker counts separately from dependency
+reference counts. A marker count counts each source-theory-backed rejection
+marker occurrence; it is not a distinct-declaration count. A dependency
+reference count counts each named axiom listed by those markers, so one marker
+can contribute several references. The `axiomOrigins` summary reports the two
+marker reasons separately and groups dependency references as `sorryAx`, the
+known builtins `propext`, `Classical.choice`, and `Quot.sound`, other named
+axioms (`custom`), or `unknown` when the marker has a missing/empty dependency
+list or an invalid name. Each category retains per-name reference counts;
+custom also includes generated axiom names emitted by tactics. These are
+diagnostic groupings only and do not change rejection or acceptance decisions.
