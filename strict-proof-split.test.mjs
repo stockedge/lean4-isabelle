@@ -12,7 +12,7 @@ const bridgePreambleSource=bridgeSource.match(/private def strictCertIsabellePre
 assert.ok(bridgePreambleSource,'Bridge must contain the reviewed strict certificate preamble')
 const decodedBridgePreamble=[...bridgePreambleSource.matchAll(/"((?:\\.|[^"\\])*)"/gu)]
   .map(([,literal])=>JSON.parse(`"${literal}"`)).join('')
-const preamble=readFileSync(new URL('./strict-cert-preamble.fixture',import.meta.url),'utf8')
+const preamble=readFileSync(new URL('./strict-cert-preamble.fixture',import.meta.url),'utf8').replace(/\r\n/g,'\n')
 assert.equal(decodedBridgePreamble,preamble,
   'the decoded Bridge preamble must match the independent pinned Isabelle definitions fixture')
 const rawSort={kind:'sort',level:{kind:'zero'}}
