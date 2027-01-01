@@ -357,6 +357,40 @@ test('certifies the rfl alias only with its exact exported definition and signat
     dependencyEvidence:[rflEnvironment]}),/rfl certificate carrier is not exactly Nat/)
 })
 
+test('recursively checks exact generated private proof auxiliaries and rejects cycles, axioms, and forged evidence',()=>{
+  const outerName='StrictProofTermEquality._proof_1'
+  const innerName='StrictProofTermEquality._proof_2'
+  const outer={name:outerName,kind:'theorem',levelParams:[],type:constExpr('True'),
+    value:constExpr(innerName)}
+  const inner={name:innerName,kind:'theorem',levelParams:[],type:constExpr('True'),
+    value:constExpr('True.intro')}
+  const sourceValue=constExpr(outerName)
+  const result=reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[outer,inner]})
+  assert.equal(result.formula,'SCTrue')
+  assert.equal(result.proof,'SCTrueIntro')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(constExpr('True')),
+    valueRawJson:JSON.stringify(sourceValue),dependencyEnvRawJson:JSON.stringify([outer,inner]),
+    formula:result.formula,proof:result.proof})
+
+  const cycleOuter={...outer,value:constExpr(innerName)}
+  const cycleInner={...inner,value:constExpr(outerName)}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[cycleOuter,cycleInner]}),/dependency cycle/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[{...outer,kind:'axiom'},inner]}),/exact theorem declaration body\/type entry/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[{...outer,value:constExpr('False')},inner]}),/not a supported local proof/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
+    valueRaw:{...sourceValue,levels:[{kind:'zero'}]},dependencyEvidence:[outer,inner]}),
+    /unsupported universe arguments/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),
+    valueRaw:apps(sourceValue,constExpr('True')),dependencyEvidence:[outer,inner]}),
+    /applications are unsupported/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:sourceValue,
+    dependencyEvidence:[outer,inner,{...inner,name:'Other._proof_3'}]}),/exactly match used source constants/)
+})
+
 test('rejects altered Eq.refl endpoints, universes, carriers, and computed or malformed Nat terms',()=>{
   const n=bvar(0)
   const type=forall('n',natType,natEq(n,n))

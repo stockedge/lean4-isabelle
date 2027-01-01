@@ -7272,6 +7272,13 @@ private def strictSourceDependencyCertified (env : Environment) (name : Name) : 
   | ``rfl => strictRflBodyCertified env
   | _ => false
 
+private def strictGeneratedProofAuxName (name : Name) : Bool := Id.run do
+  let pieces := name.toString.splitOn "_proof_"
+  if pieces.length != 2 then return false
+  let suffixParts := pieces[1]!.splitOn "_"
+  return !suffixParts.isEmpty && suffixParts.all fun part =>
+    !part.isEmpty && part.toList.all fun character => character >= '0' && character <= '9'
+
 private def strictTrivialApplication? (env : Environment) (proof goal : Expr) : Bool :=
   proof.consumeMData == mkConst ``trivial && strictSourceDependencyCertified env ``trivial &&
     goal.consumeMData == mkConst ``True
@@ -7508,14 +7515,15 @@ private def strictGoalProof (goal proof : String) : String :=
   "  show \"" ++ goal ++ "\"\n" ++ strictIndent proof 4
 
 private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
-    (goal proof : Expr) (context : Array StrictProofBinder) : MetaM (Except String String) := do
+    (goal proof : Expr) (context : Array StrictProofBinder)
+    (dependencyStack : Array Name := #[]) : MetaM (Except String String) := do
   let actualType ← Meta.inferType proof
   if actualType.consumeMData != goal.consumeMData then
     match ← strictLeadingLetReduction? env context goal with
     | .error error => return .error error
     | .ok (some reduced) =>
         if reduced.consumeMData == actualType.consumeMData then
-          let child ← strictProofTermBody env ds reduced proof context
+          let child ← strictProofTermBody env ds reduced proof context dependencyStack
           match child with
           | .error error => return .error error
           | .ok body =>
@@ -7556,7 +7564,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           | .ok text => pure text
           | .error _ => return .error "unsupported-child-goal"
         let child ← strictProofTermBody env ds childGoal
-          (proofBody.instantiate1 fvar) childContext
+          (proofBody.instantiate1 fvar) childContext dependencyStack
         match child with
         | .error error => return .error error
         | .ok body =>
@@ -7582,8 +7590,27 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           | some name => return .ok s!"by (rule {name})"
           | none => return .error "a data binder was used as a proof"
       | none => return .error "proof refers to a local variable outside its exact binder context"
-  | _, .mdata _ body => strictProofTermBody env ds goal body context
+  | _, .mdata _ body => strictProofTermBody env ds goal body context dependencyStack
   | _, _ =>
+      if let .const name levels := proof.consumeMData then
+        if strictGeneratedProofAuxName name then
+          if dependencyStack.contains name then
+            return .error "generated proof auxiliary dependency cycle"
+          unless levels.isEmpty do
+            return .error "generated proof auxiliary has unsupported universe arguments"
+          match env.find? name with
+          | some (.thmInfo info) =>
+              unless info.levelParams.isEmpty && info.type.consumeMData == goal.consumeMData do
+                return .error "generated proof auxiliary has a different exact declaration type"
+              if info.value.hasSorry || info.value.hasMVar || info.value.hasFVar then
+                return .error "generated proof auxiliary body is not a closed kernel term"
+              return ← strictProofTermBody env ds goal info.value context (dependencyStack.push name)
+          | _ => return .error "generated proof auxiliary is not a theorem declaration"
+      else
+        let head := proof.getAppFn
+        if let some name := head.constName? then
+          if strictGeneratedProofAuxName name then
+            return .error "generated proof auxiliary applications are unsupported"
       if proof.isAppOfArity ``Eq.symm 4 then
         unless goal.isAppOfArity ``Eq 3 do
           return .error "equality symmetry has a non-equality goal"
@@ -7613,7 +7640,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         let premiseText ← match strictProofEmit premise context with
           | .ok text => pure text
           | .error _ => return .error "unsupported symmetry premise"
-        let child ← strictProofTermBody env ds premise args[3]! context
+        let child ← strictProofTermBody env ds premise args[3]! context dependencyStack
         match child with
         | .error error => return .error error
         | .ok body =>
@@ -7661,8 +7688,8 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           return .error "second transitivity intermediate differs from its exact term"
         unless ← Meta.isDefEq secondRight args[3]! do
           return .error "second transitivity target differs from its exact term"
-        let first ← strictProofTermBody env ds firstType args[4]! context
-        let second ← strictProofTermBody env ds secondType args[5]! context
+        let first ← strictProofTermBody env ds firstType args[4]! context dependencyStack
+        let second ← strictProofTermBody env ds secondType args[5]! context dependencyStack
         let firstText ← match strictProofEmit firstType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported first transitivity premise"
@@ -7729,7 +7756,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         let premiseText ← match strictProofEmit premise context with
           | .ok text => pure text
           | .error _ => return .error "unsupported congruence premise"
-        let child ← strictProofTermBody env ds premise args[5]! context
+        let child ← strictProofTermBody env ds premise args[5]! context dependencyStack
         match child with
         | .error error => return .error error
         | .ok body =>
@@ -7765,7 +7792,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         let iffType ← Meta.inferType args[2]!
         unless iffType.consumeMData == iffGoal.consumeMData do
           return .error "propext premise is not the exact endpoint equivalence"
-        return ← strictProofTermBody env ds iffGoal args[2]! context
+        return ← strictProofTermBody env ds iffGoal args[2]! context dependencyStack
       if proof.isAppOfArity ``of_eq_true 2 then
         let .const head levels := proof.getAppFn
           | return .error "of_eq_true application has no exact constant head"
@@ -7787,7 +7814,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         let premiseText ← match strictProofEmit premiseType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported of_eq_true premise"
-        let child ← strictProofTermBody env ds premiseType args[1]! context
+        let child ← strictProofTermBody env ds premiseType args[1]! context dependencyStack
         match child with
         | .error error => return .error error
         | .ok body =>
@@ -7820,8 +7847,8 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless exactDirection forwardType goalArgs[0]! goalArgs[1]! &&
             exactDirection backwardType goalArgs[1]! goalArgs[0]! do
           return .error "iff introduction directions do not have their exact source types"
-        let forward ← strictProofTermBody env ds forwardType args[2]! context
-        let backward ← strictProofTermBody env ds backwardType args[3]! context
+        let forward ← strictProofTermBody env ds forwardType args[2]! context dependencyStack
+        let backward ← strictProofTermBody env ds backwardType args[3]! context dependencyStack
         let forwardText ← match strictProofEmit forwardType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported forward iff direction"
@@ -7868,8 +7895,8 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless argumentType.consumeMData == expectedArgumentType.consumeMData &&
             goal.consumeMData == expectedGoal.consumeMData do
           return .error "iff projection argument or result has a different exact endpoint"
-        let iffBody ← strictProofTermBody env ds iffType args[2]! context
-        let argumentBody ← strictProofTermBody env ds expectedArgumentType args[3]! context
+        let iffBody ← strictProofTermBody env ds iffType args[2]! context dependencyStack
+        let argumentBody ← strictProofTermBody env ds expectedArgumentType args[3]! context dependencyStack
         let iffText ← match strictProofEmit iffType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported iff projection premise"
@@ -7917,8 +7944,8 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless argumentType.consumeMData == expectedArgumentType.consumeMData &&
             goal.consumeMData == expectedGoal.consumeMData do
           return .error "equality transport argument or result has a different exact endpoint"
-        let equalityBody ← strictProofTermBody env ds equalityType args[2]! context
-        let argumentBody ← strictProofTermBody env ds expectedArgumentType args[3]! context
+        let equalityBody ← strictProofTermBody env ds equalityType args[2]! context dependencyStack
+        let argumentBody ← strictProofTermBody env ds expectedArgumentType args[3]! context dependencyStack
         let equalityText ← match strictProofEmit equalityType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported proposition equality premise"
@@ -7940,11 +7967,11 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
       if proof.isAppOfArity ``id 2 then
         let some argument := strictIdentityArgument? env proof goal
           | return .error "identity wrapper failed exact declaration/application checks"
-        return ← strictProofTermBody env ds goal argument context
+        return ← strictProofTermBody env ds goal argument context dependencyStack
       else if proof.isConstOf ``trivial then
         unless strictTrivialApplication? env proof goal do
           return .error "trivial theorem failed exact declaration/application checks"
-        return ← strictProofTermBody env ds goal (mkConst ``True.intro) context
+        return ← strictProofTermBody env ds goal (mkConst ``True.intro) context dependencyStack
       else if proof.isAppOfArity ``rfl 2 || proof.isAppOfArity ``Eq.refl 2 then
         let args := proof.getAppArgs
         unless goal.isAppOfArity ``Eq 3 do
@@ -7985,7 +8012,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           let domainText ← match strictProofEmit domain context with
             | .ok text => pure text
             | .error _ => return .error "unsupported implication premise"
-          let child ← strictProofTermBody env ds domain arg context
+          let child ← strictProofTermBody env ds domain arg context dependencyStack
           match child with
           | .error error => return .error error
           | .ok body =>
@@ -8014,8 +8041,8 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           return .error "conjunction right parameter differs from its exact goal"
         let leftType := goalArgs[0]!
         let rightType := goalArgs[1]!
-        let left ← strictProofTermBody env ds leftType args[2]! context
-        let right ← strictProofTermBody env ds rightType args[3]! context
+        let left ← strictProofTermBody env ds leftType args[2]! context dependencyStack
+        let right ← strictProofTermBody env ds rightType args[3]! context dependencyStack
         let leftText ← match strictProofEmit leftType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported-conjunction-goal"
@@ -8039,7 +8066,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless ← Meta.isDefEq args[1]! goalArgs[1]! do
           return .error "disjunction right parameter differs from its exact goal"
         let childType := if leftInjection then goalArgs[0]! else goalArgs[1]!
-        let child ← strictProofTermBody env ds childType args[2]! context
+        let child ← strictProofTermBody env ds childType args[2]! context dependencyStack
         let childText ← match strictProofEmit childType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported-disjunction-goal"
@@ -8064,7 +8091,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
           | .ok text => pure text
           | .error error => return .error s!"unsupported existential witness: {error}"
         let childType := mkApp goalArgs[1]! args[2]!
-        let child ← strictProofTermBody env ds childType args[3]! context
+        let child ← strictProofTermBody env ds childType args[3]! context dependencyStack
         let childText ← match strictProofEmit childType context with
           | .ok text => pure text
           | .error _ => return .error "unsupported-existential-goal"
@@ -8076,7 +8103,7 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         let args := proof.getAppArgs
         unless ← Meta.isDefEq args[0]! goal do
           return .error "False elimination target differs from its exact goal"
-        let child ← strictProofTermBody env ds (mkConst ``False) args[1]! context
+        let child ← strictProofTermBody env ds (mkConst ``False) args[1]! context dependencyStack
         match child with
         | .error error => return .error error
         | .ok body =>
@@ -8176,6 +8203,7 @@ private inductive StrictCertProof where
   | trueIntro
   | trivial
   | rflNatRefl (term : StrictCertNatTerm)
+  | dependency (name : Name) (proof : StrictCertProof)
   | falseElim (target : StrictCertFormula) (proof : StrictCertProof)
   | id (proof : StrictCertProof)
   | natRefl (term : StrictCertNatTerm)
@@ -8197,6 +8225,7 @@ private structure StrictCertData where
 private partial def strictCertDependencies : StrictCertProof → Array Name
   | .trivial => #[``trivial]
   | .rflNatRefl _ => #[``rfl]
+  | .dependency name proof => #[name] ++ strictCertDependencies proof
   | .falseElim _ proof => strictCertDependencies proof
   | .id proof => strictCertDependencies proof
   | .lam body => strictCertDependencies body
@@ -8224,8 +8253,7 @@ private def strictCertDependencyEvidence (env : Environment) (name : Name) : Opt
   | _ => none
 
 private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
-  let allNames := strictCertDependencies proof
-  let names := #[``rfl, ``trivial].filter fun name => allNames.contains name
+  let names := (strictCertDependencies proof).eraseDups
   let evidence := names.filterMap (strictCertDependencyEvidence env)
   return strictJsonString (Json.arr evidence).compress
 
@@ -8339,7 +8367,7 @@ private partial def strictCertFormula? (context : Array StrictProofBinder)
       else return .error "proposition is outside the atom/implication/conjunction fragment"
 
 private partial def strictCertProof? (env : Environment) (context : Array StrictProofBinder)
-    (goal proof : Expr) : MetaM (Except String StrictCertProof) := do
+    (goal proof : Expr) (dependencyStack : Array Name := #[]) : MetaM (Except String StrictCertProof) := do
   let actualType ← Meta.inferType proof
   unless ← Meta.isDefEq actualType goal do
     return .error "source proof subterm differs from its exact certificate goal"
@@ -8354,10 +8382,32 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
             if b.proofName.isSome then count + 1 else count) 0
           return .ok (.hyp slot)
       | none => return .error "proof reference is outside its exact binder context"
-  | .mdata _ body => strictCertProof? env context goal body
+  | .mdata _ body => strictCertProof? env context goal body dependencyStack
   | _ =>
       let head := proof.getAppFn
       let args := proof.getAppArgs
+      if let .const name levels := proof.consumeMData then
+        if strictGeneratedProofAuxName name then
+          if dependencyStack.contains name then
+            return .error "generated proof auxiliary dependency cycle"
+          unless levels.isEmpty do
+            return .error "generated proof auxiliary has unsupported universe arguments"
+          match env.find? name with
+          | some (.thmInfo info) =>
+              unless info.levelParams.isEmpty && info.type.consumeMData == goal.consumeMData do
+                return .error "generated proof auxiliary has a different exact declaration type"
+              if info.value.hasSorry || info.value.hasMVar || info.value.hasFVar then
+                return .error "generated proof auxiliary body is not a closed kernel term"
+              if info.type.isForall then
+                return .error "generated proof auxiliary theorem telescope is unsupported"
+              let child ← strictCertProof? env context goal info.value (dependencyStack.push name)
+              match child with
+              | .ok term => return .ok (.dependency name term)
+              | .error error => return .error error
+          | _ => return .error "generated proof auxiliary is not a theorem declaration"
+      else if let some name := head.constName? then
+        if strictGeneratedProofAuxName name then
+          return .error "generated proof auxiliary applications are unsupported"
       if strictConstExact head ``True.intro && args.isEmpty then
         unless goal.isConstOf ``True do
           return .error "True.intro has a non-True exact goal"
@@ -8391,7 +8441,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
           return .error "id wrapper type argument differs from its exact proof argument"
         unless ← Meta.isDefEq argumentType goal do
           return .error "id wrapper proof differs from its exact goal"
-        let argument ← strictCertProof? env context goal args[1]!
+        let argument ← strictCertProof? env context goal args[1]! dependencyStack
         match argument with
         | .ok term => return .ok (.id term)
         | .error error => return .error error
@@ -8418,7 +8468,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
         let targetFormula ← strictCertFormula? context args[0]!
         match falseFormula, targetFormula with
         | .ok .false, .ok target =>
-            let contradiction ← strictCertProof? env context (mkConst ``False) args[1]!
+            let contradiction ← strictCertProof? env context (mkConst ``False) args[1]! dependencyStack
             match contradiction with
             | .ok term => return .ok (.falseElim target term)
             | .error error => return .error error
@@ -8443,8 +8493,8 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
         let rightFormula ← strictCertFormula? context rightExpr
         match leftFormula, rightFormula with
         | .ok left, .ok right =>
-            let leftProof ← strictCertProof? env context leftExpr args[2]!
-            let rightProof ← strictCertProof? env context rightExpr args[3]!
+            let leftProof ← strictCertProof? env context leftExpr args[2]! dependencyStack
+            let rightProof ← strictCertProof? env context rightExpr args[3]! dependencyStack
             match leftProof, rightProof with
             | .ok leftTerm, .ok rightTerm => return .ok (.andIntro leftTerm rightTerm)
             | .error error, _ => return .error error
@@ -8461,7 +8511,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
         let premiseFormula ← strictCertFormula? context premiseExpr
         match leftFormula, rightFormula, premiseFormula with
         | .ok left, .ok right, .ok pair =>
-            let premise ← strictCertProof? env context premiseExpr args[2]!
+            let premise ← strictCertProof? env context premiseExpr args[2]! dependencyStack
             match premise with
             | .error error => return .error error
             | .ok term =>
@@ -8490,8 +8540,8 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
             let expected := codomain.instantiate1 args[0]!
             unless ← Meta.isDefEq actualType expected do
               return .error "implication elimination result differs from its exact function codomain"
-            let functionTerm ← strictCertProof? env context functionType functionExpr
-            let argumentTerm ← strictCertProof? env context domain args[0]!
+            let functionTerm ← strictCertProof? env context functionType functionExpr dependencyStack
+            let argumentTerm ← strictCertProof? env context domain args[0]! dependencyStack
             match functionTerm, argumentTerm with
             | .ok function, .ok argument => return .ok (.app domainCertificate function argument)
             | .error error, _ => return .error error
@@ -8570,6 +8620,7 @@ private partial def strictCertProofText : StrictCertProof → String
   | .trueIntro => "SCTrueIntro"
   | .trivial => "SCTrueIntro"
   | .rflNatRefl term => s!"SCNatRefl ({strictCertNatTermText term})"
+  | .dependency _ proof => strictCertProofText proof
   | .falseElim target proof => s!"SCFalseElim ({strictCertFormulaText target}) ({strictCertProofText proof})"
   | .id proof => s!"SCId ({strictCertProofText proof})"
   | .natRefl term => s!"SCNatRefl ({strictCertNatTermText term})"

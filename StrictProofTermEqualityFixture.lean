@@ -14,6 +14,10 @@ theorem strict_cert_third_atom (P Q R : Prop) (hP : P) (hQ : Q) (hR : R) : R := 
 
 theorem strict_cert_true_intro : True := True.intro
 
+private theorem _proof_2 : True := True.intro
+private theorem _proof_1 : True := _proof_2
+theorem strict_generated_proof_aux : True := _proof_1
+
 theorem strict_cert_false_elim (P : Prop) (h : False) : P := False.elim h
 
 theorem strict_eq_symm (a b : Nat) (hab : a = b) : b = a := Eq.symm hab
