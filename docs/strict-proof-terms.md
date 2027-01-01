@@ -781,3 +781,39 @@ SHA-256 is
 
 The durable report is
 [`proof-term-coverage-53134981573.json`](../reports/proof-term-coverage-53134981573.json).
+
+### Full-scope measurement 30
+
+Run [53148007832](https://github.com/stockedge/lean4-isabelle/actions/runs/53148007832)
+used translator commit `7dd354918f613ed28283763ae5e30c22ef2d9af3` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shards
+completed. Isabelle replayed all 319 accepted strict proof terms and checked
+280 source-term certificates; 39 accepted terms remain uncertified. There
+were no accepted proof-term losses compared with measurements 35 or 36.
+
+Compared with measurement 35, this run added 16 exact String reflexivity
+certificates: 12 from `tests/elab/rawStrings.lean`, three from
+`tests/elab/simprocString.lean`, and one from
+`tests/elab/string_neq_kernel_cost.lean`. Measurement 36 had 32 accepted terms
+batch-unconfirmed across seven files after the strict survey timeout. The
+increased per-session timeout let this run finish Isabelle replay for all 319
+accepted terms, including the previously interrupted `Interrupt_Breakdown`
+case (shard 9, session 22). Focused strict runs
+[53148015992](https://github.com/stockedge/lean4-isabelle/actions/runs/53148015992)
+and [53148024433](https://github.com/stockedge/lean4-isabelle/actions/runs/53148024433)
+passed.
+
+The String certificates check exact literal ASTs and preserve the raw Lean
+String literal data and String carrier. Their HOL datatype and semantics are
+modeled separately, and the proof checker validates the certificate against
+that model; this does not identify String with a list type. The evidence is
+bounded to the supported exact-literal reflexivity grammar and does not cover
+general String proofs. The 39 remaining uncertified terms and other
+unclassified candidates mean full proof-term coverage is incomplete.
+
+The archived report matches the supplied CI artifact byte-for-byte. Its
+SHA-256 is
+`651df75082f3b1225cf0d7f38087eff4c675fd026c96da8318b9bd607be9f2f8`.
+
+The durable report is
+[`proof-term-coverage-53148007832.json`](../reports/proof-term-coverage-53148007832.json).
