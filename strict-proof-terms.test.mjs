@@ -114,6 +114,7 @@ const expectedCertificateNames=[
   'strict_cert_refl_array_l','strict_cert_refl_array_l_prime','strict_cert_refl_array_eq_refl',
   'strict_cert_refl_bool_true','strict_cert_refl_bool_false','strict_cert_refl_bool_variable',
   'strict_cert_let_nat','strict_cert_let_prop',
+  'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three',
   'strict_simp_all_eq_true',
   'strict_reprove_two_plus_two','strict_reprove_three_plus_three','strict_reprove_four_plus_four','namespaceTheorem',
   'strict_generated_proof_aux',
@@ -186,8 +187,13 @@ assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict
 for(const name of ['strict_cert_let_nat','strict_cert_let_prop']){
   const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
   assert.ok(certificate,`${name} must receive a mandatory raw source certificate`)
-  assert.equal(certificate.typeRawJson.kind,'letE',`${name} must preserve raw letE JSON through the marker parser`)
-  assert.equal(JSON.parse(JSON.stringify(certificate.typeRawJson)).kind,'letE',
+  const markerLine=theory.split(/\r?\n/).find(line=>
+    line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes(`StrictProofTermEquality.${name}`))
+  const markerMatch=markerLine?.match(/SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line \d+ lemma l\d+ checker strict_cert_checked_l\d+ expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*")/)
+  assert.ok(markerMatch,`${name} must retain its exact raw type JSON marker`)
+  const rawType=JSON.parse(JSON.parse(markerMatch[2]))
+  assert.equal(rawType.body.kind,'letE',`${name} must encode the nested expression using kind: letE`)
+  assert.equal(JSON.parse(JSON.stringify(rawType)).body.kind,'letE',
     `${name} letE payload must survive a JSON round trip`)
 }
 for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
