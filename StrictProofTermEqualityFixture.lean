@@ -4,6 +4,12 @@ theorem strict_imp_elim (P Q : Prop) (hImp : P → Q) (hP : P) : Q := hImp hP
 
 theorem strict_same_type_second_slot (P : Prop) (h0 h1 : P) : P := h1
 
+theorem strict_cert_and_intro (P Q : Prop) (hP : P) (hQ : Q) : P ∧ Q := And.intro hP hQ
+
+theorem strict_cert_and_left (P Q : Prop) (h : P ∧ Q) : P := h.left
+
+theorem strict_cert_and_right (P Q : Prop) (h : P ∧ Q) : Q := h.right
+
 theorem strict_eq_symm (a b : Nat) (hab : a = b) : b = a := Eq.symm hab
 
 theorem strict_eq_refl_local (a : Nat) : a = a := rfl
