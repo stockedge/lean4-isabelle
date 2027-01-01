@@ -18,6 +18,20 @@ private theorem _proof_2 : True := True.intro
 private theorem _proof_1 : True := _proof_2
 theorem strict_generated_proof_aux : True := _proof_1
 
+private theorem _proof_3 (P : Prop) (h : P) : P := h
+theorem strict_generated_applied_aux (P : Prop) (h : P) : P := _proof_3 P h
+
+private theorem _proof_4 (n : Nat) (h : n = n) : n = n := h
+theorem strict_generated_dependent_aux (n : Nat) (h : n = n) : n = n := _proof_4 n h
+
+private theorem _proof_5 (P : Prop) (h : P) (_unused : True) : P := h
+axiom strict_generated_aux_forbidden_argument : True
+theorem strict_reject_generated_aux_unused_argument (P : Prop) (h : P) : P :=
+  _proof_5 P h strict_generated_aux_forbidden_argument
+
+private theorem _proof_6 (_unused : True) : True := True.intro
+theorem strict_generated_aux_argument_dependency : True := _proof_6 _proof_2
+
 theorem strict_cert_false_elim (P : Prop) (h : False) : P := False.elim h
 
 theorem strict_eq_symm (a b : Nat) (hab : a = b) : b = a := Eq.symm hab

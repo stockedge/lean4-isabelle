@@ -169,9 +169,15 @@ lemma strict_cert_typing_sound: "strict_cert_typing G p A \<Longrightarrow> (\<f
 lemma strict_cert_sound: "strict_cert_check [] p A \<Longrightarrow> strict_cert_holds r xs A"
   using strict_cert_typing_sound[OF strict_cert_check_sound] by simp
 `
-const bridgeSource=readFileSync(new URL('./Bridge.lean',import.meta.url),'utf8')
+const bridgeSource=readFileSync(new URL('./Bridge.lean',import.meta.url),'utf8').replace(/\r\n/g,'\n')
 assert.ok(bridgeSource.includes('\\\\<in> set G.'),
   'Bridge certificate preamble must retain the Isabelle set-membership symbol')
+const bridgePreambleSource=bridgeSource.match(/private def strictCertIsabellePreamble : String :=([\s\S]*?)\n\nprivate def strictProofMutationCheck/u)?.[1]
+assert.ok(bridgePreambleSource,'Bridge must contain the reviewed strict certificate preamble')
+const decodedBridgePreamble=[...bridgePreambleSource.matchAll(/"((?:\\.|[^"\\])*)"/gu)]
+  .map(([,literal])=>JSON.parse(`"${literal}"`)).join('')
+assert.equal(decodedBridgePreamble,preamble,
+  'the decoded Bridge preamble must exactly match the reviewed source certificate definitions')
 
 const rawSort={kind:'sort',level:{kind:'zero'}}
 const rawConst=name=>({kind:'const',name,levels:[]})

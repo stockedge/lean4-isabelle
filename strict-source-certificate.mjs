@@ -32,6 +32,42 @@ function appParts(expr){
   return {head,args}
 }
 
+function shiftExpr(expr,amount,cutoff=0){
+  if(!expr||typeof expr!=='object')return expr
+  if(expr.kind==='bvar'){
+    const index=bvarIndex(expr)
+    if(index===undefined)fail('malformed bound variable in auxiliary substitution')
+    return index>=cutoff?{...expr,index:String(index+amount)}:expr
+  }
+  if(expr.kind==='app')return {...expr,function:shiftExpr(expr.function,amount,cutoff),argument:shiftExpr(expr.argument,amount,cutoff)}
+  if(expr.kind==='lam'||expr.kind==='forallE')return {...expr,
+    domain:shiftExpr(expr.domain,amount,cutoff),body:shiftExpr(expr.body,amount,cutoff+1)}
+  if(expr.kind==='letE')return {...expr,domain:shiftExpr(expr.domain,amount,cutoff),
+    value:shiftExpr(expr.value,amount,cutoff),body:shiftExpr(expr.body,amount,cutoff+1)}
+  if(expr.kind==='proj')return {...expr,structure:shiftExpr(expr.structure,amount,cutoff)}
+  if(expr.kind==='mdata')return {...expr,body:shiftExpr(expr.body,amount,cutoff)}
+  return expr
+}
+
+function instantiateExpr(expr,replacement,depth=0){
+  if(!expr||typeof expr!=='object')return expr
+  if(expr.kind==='bvar'){
+    const index=bvarIndex(expr)
+    if(index===undefined)fail('malformed bound variable in auxiliary instantiation')
+    if(index===depth)return shiftExpr(replacement,depth)
+    return index>depth?{...expr,index:String(index-1)}:expr
+  }
+  if(expr.kind==='app')return {...expr,function:instantiateExpr(expr.function,replacement,depth),
+    argument:instantiateExpr(expr.argument,replacement,depth)}
+  if(expr.kind==='lam'||expr.kind==='forallE')return {...expr,
+    domain:instantiateExpr(expr.domain,replacement,depth),body:instantiateExpr(expr.body,replacement,depth+1)}
+  if(expr.kind==='letE')return {...expr,domain:instantiateExpr(expr.domain,replacement,depth),
+    value:instantiateExpr(expr.value,replacement,depth),body:instantiateExpr(expr.body,replacement,depth+1)}
+  if(expr.kind==='proj')return {...expr,structure:instantiateExpr(expr.structure,replacement,depth)}
+  if(expr.kind==='mdata')return {...expr,body:instantiateExpr(expr.body,replacement,depth)}
+  return expr
+}
+
 function namedApp(expr,name,arity,levels=[]){
   const {head,args}=appParts(expr)
   if(head?.kind!=='const'||head.name!==name||stableJson(head.levels)!==stableJson(levels)||args.length!==arity)
@@ -284,7 +320,7 @@ function certifiedSourceDependency(evidence,name){
       entry.levelParams[0]==='u'&&exactEqDeclarationShape(entry,name)&&
       createHash('sha256').update(stableJson(entry)).digest('hex')===exactHashes[name]
   if(isGeneratedProofAuxName(name))return entry.kind==='theorem'&&Array.isArray(entry.levelParams)&&
-    entry.levelParams.length===0&&stripMetadata(entry.type)?.kind!=='forallE'&&entry.value!==undefined
+    entry.levelParams.length===0&&entry.type!==undefined&&entry.value!==undefined
   return false
 }
 
@@ -375,22 +411,49 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
     return {proof:{kind:'ofEqTrue',proof:{kind:'eqSelf',proof:{kind:'natRefl',term}}},
       formula:natEquality,dependencies:['rfl','trivial','propext','eq_true','eq_self','of_eq_true']}
   }
-  if(expr?.kind==='const'&&isGeneratedProofAuxName(expr.name)){
-    if(!Array.isArray(expr.levels)||expr.levels.length!==0)
+  const {head:auxHead,args:auxArgs}=appParts(expr)
+  if(auxHead?.kind==='const'&&isGeneratedProofAuxName(auxHead.name)){
+    if(!Array.isArray(auxHead.levels)||auxHead.levels.length!==0)
       fail('generated proof auxiliary has unsupported universe arguments')
-    if(dependencyStack.includes(expr.name))fail('generated proof auxiliary dependency cycle')
-    if(!certifiedSourceDependency(dependencyEvidence,expr.name))
+    if(dependencyStack.includes(auxHead.name))fail('generated proof auxiliary dependency cycle')
+    if(!certifiedSourceDependency(dependencyEvidence,auxHead.name))
       fail('generated proof auxiliary requires an exact theorem declaration body/type entry')
-    const entry=dependencyEvidence.find(item=>item.name===expr.name)
-    const formula=formulaOf(context,entry.type)
-    const body=proofOf(context,entry.value,dependencyEvidence,[...dependencyStack,expr.name])
+    const entry=dependencyEvidence.find(item=>item.name===auxHead.name)
+    const nestedStack=[...dependencyStack,auxHead.name]
+    let helperType=stripMetadata(entry.type),helperValue=stripMetadata(entry.value),argumentIndex=0
+    const argumentProofs=[],argumentDependencies=[]
+    while(helperType?.kind==='forallE'){
+      if(helperValue?.kind!=='lam')fail('generated proof auxiliary value does not preserve its declaration binders')
+      if(argumentIndex>=auxArgs.length)fail('generated proof auxiliary application is under-applied')
+      const argument=stripMetadata(auxArgs[argumentIndex])
+      const domain=stripMetadata(helperType.domain),valueDomain=stripMetadata(helperValue.domain)
+      if(stableJson(domain)!==stableJson(valueDomain)||helperType.binderInfo!==helperValue.binderInfo)
+        fail('generated proof auxiliary lambda domain differs from its exact declaration binder')
+      if(sortZero(domain)){
+        formulaOf(context,argument)
+      }else if(stableJson(domain)===stableJson(natType)){
+        natTermOf(context,argument)
+      }else{
+        const expected=formulaOf(context,domain)
+        const argumentProof=proofOf(context,argument,dependencyEvidence,nestedStack)
+        if(stableJson(argumentProof.formula)!==stableJson(expected))
+          fail('generated proof auxiliary proof argument has a different exact binder formula')
+        argumentProofs.push(argumentProof.proof)
+        argumentDependencies.push(...argumentProof.dependencies)
+      }
+      helperType=instantiateExpr(helperType.body,argument)
+      helperValue=instantiateExpr(helperValue.body,argument)
+      argumentIndex++
+    }
+    if(argumentIndex!==auxArgs.length)fail('generated proof auxiliary application has extra arguments')
+    if(helperValue?.kind==='lam')fail('generated proof auxiliary value has unmatched lambda binders')
+    const formula=formulaOf(context,helperType)
+    const body=proofOf(context,helperValue,dependencyEvidence,nestedStack)
     if(stableJson(body.formula)!==stableJson(formula))
       fail('generated proof auxiliary body does not prove its exact declaration type')
-    return {proof:{kind:'dependency',name:expr.name,proof:body.proof},formula,
-      dependencies:[expr.name,...body.dependencies]}
+    return {proof:{kind:'dependency',name:auxHead.name,arguments:argumentProofs,proof:body.proof},formula,
+      dependencies:[auxHead.name,...argumentDependencies,...body.dependencies]}
   }
-  if(appParts(expr).head?.kind==='const'&&isGeneratedProofAuxName(appParts(expr).head.name))
-    fail('generated proof auxiliary applications are unsupported')
   const expressionHead=appParts(expr).head
   if(expressionHead?.kind==='const'&&expressionHead.name==='False.elim'&&
       stableJson(expressionHead.levels)!==stableJson([{kind:'zero'}]))
@@ -421,7 +484,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       fail('Eq.symm requires exact exported declaration type/body evidence')
     if(stableJson(eqSymm[0])!==stableJson(natType))fail('Eq.symm certificate carrier is not exactly Nat')
     const left=natTermOf(context,eqSymm[1]),right=natTermOf(context,eqSymm[2])
-    const premise=proofOf(context,eqSymm[3],dependencyEvidence)
+    const premise=proofOf(context,eqSymm[3],dependencyEvidence,dependencyStack)
     if(stableJson(premise.formula)!==stableJson({kind:'natEq',left,right}))
       fail('Eq.symm premise does not match its exact Nat endpoints')
     return {proof:{kind:'natSymm',left,right,proof:premise.proof},
@@ -435,8 +498,8 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       fail('Eq.trans requires exact exported declaration type/body evidence')
     if(stableJson(eqTrans[0])!==stableJson(natType))fail('Eq.trans certificate carrier is not exactly Nat')
     const left=natTermOf(context,eqTrans[1]),middle=natTermOf(context,eqTrans[2]),right=natTermOf(context,eqTrans[3])
-    const leftPremise=proofOf(context,eqTrans[4],dependencyEvidence)
-    const rightPremise=proofOf(context,eqTrans[5],dependencyEvidence)
+    const leftPremise=proofOf(context,eqTrans[4],dependencyEvidence,dependencyStack)
+    const rightPremise=proofOf(context,eqTrans[5],dependencyEvidence,dependencyStack)
     if(stableJson(leftPremise.formula)!==stableJson({kind:'natEq',left,right:middle}))
       fail('Eq.trans first premise does not match its exact Nat endpoints and middle term')
     if(stableJson(rightPremise.formula)!==stableJson({kind:'natEq',left:middle,right}))
