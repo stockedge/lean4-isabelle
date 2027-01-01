@@ -327,7 +327,9 @@ export function findCheckedReplay({accepted,parts,readTheory,sessions}){
 export function assertCompleteCoverage(report){
   assert.equal(report.scope,'all','full-coverage gate requires all scope')
   const counts=['inventoryCandidates','selectedCandidates','exactProofTermsAccepted','exactProofTermsRejected',
-    'unmatchedStrictMarkers','verifiedNonProofRejections','unclassifiedRejections','unmarkedSourceDeclarations',
+    'unmatchedStrictMarkers','verifiedNonProofRejections','verifiedKernelProofHoleRejections',
+    'verifiedTypedNonPropositionRejections','verifiedOfficialNegativeFixtureRejections',
+    'unclassifiedRejections','unmarkedSourceDeclarations',
     'exactProofTermsIsabelleChecked','unclassifiedInventoryCandidates','acceptedProofTermsNotIsabelleChecked',
     'sourceTermCertificatesAccepted','sourceTermCertificatesIsabelleChecked',
     'sourceTermCertificatesNotIsabelleChecked']
@@ -339,6 +341,9 @@ export function assertCompleteCoverage(report){
   assert.ok(report.exactProofTermsIsabelleChecked>0,'full coverage requires at least one Isabelle-checked proof term')
   assert.equal(report.exactProofTermsRejected,report.verifiedNonProofRejections,
     'rejected proof terms lack an independently verified non-proof classification')
+  assert.equal(report.verifiedNonProofRejections,report.verifiedKernelProofHoleRejections+
+    report.verifiedTypedNonPropositionRejections+report.verifiedOfficialNegativeFixtureRejections,
+    'independently verified non-proof category counts do not sum to the rejection total')
   assert.equal(report.unclassifiedRejections,0,'unsupported rejections remain unclassified')
   assert.equal(report.unmatchedStrictMarkers,0,'strict markers do not map one-to-one to inventory candidates')
   assert.equal(report.unclassifiedInventoryCandidates,0,'some candidates have no strict result')

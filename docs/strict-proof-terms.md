@@ -644,6 +644,14 @@ non-proof declarations. The accompanying classification audit records 2,458
 `official-negative-fixture` rows; the discrepancy is under audit. Preserve the
 report's exact metric name when referring to the 2,064 value.
 
+Subsequent reports expose the independently matched rejection counts by evidence
+source: `verifiedKernelProofHoleRejections`,
+`verifiedTypedNonPropositionRejections`, and
+`verifiedOfficialNegativeFixtureRejections`. Their sum must equal
+`verifiedNonProofRejections`. These fields count only candidates whose strict
+rejection marker also matches the corresponding pinned evidence; the audit's
+overall category totals are not substituted for matched rejection counts.
+
 Follow-up workflows [53111018362](https://github.com/stockedge/lean4-isabelle/actions/runs/53111018362)
 and [53111018391](https://github.com/stockedge/lean4-isabelle/actions/runs/53111018391)
 passed. The archived report has SHA-256
