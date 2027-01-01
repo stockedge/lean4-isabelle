@@ -304,7 +304,9 @@ for(const row of rows){
   rawRejectedMarkers+=evidence.markerRejects?.length||0
 }
 const selectedCandidates=selectedFiles.reduce((n,file)=>n+candidates.find(row=>row.file===file).candidates.length,0)
-let verifiedNonProofRejections=0,unclassifiedRejections=0,unverifiedAcceptances=0,unmarkedCandidates=0,unselectedCandidates=0
+let verifiedNonProofRejections=0,verifiedKernelProofHoleRejections=0,
+  verifiedTypedNonPropositionRejections=0,verifiedOfficialNegativeFixtureRejections=0,
+  unclassifiedRejections=0,unverifiedAcceptances=0,unmarkedCandidates=0,unselectedCandidates=0
 const selectedSourceByFile=new Map()
 for(const file of selectedFiles){
   const sourceBytes=pinnedSourceBytesByFile.get(file)
@@ -347,15 +349,22 @@ for(const candidate of classification.records){
     if(candidate.classification==='kernel-proof-hole-dependency'&&
        !proofHoleMarkerMatches({marker:rejectedMarker,evidence:proofHoleEvidence}))
       rejectedMarker=null
-    if(rejectedMarker&&candidate.classification!=='unclassified'&&candidate.evidence.length>0)
+    if(rejectedMarker&&candidate.classification!=='unclassified'&&candidate.evidence.length>0){
       verifiedNonProofRejections++
-    else unclassifiedRejections++
+      if(candidate.classification==='kernel-proof-hole-dependency')verifiedKernelProofHoleRejections++
+      else if(candidate.classification==='typed-non-proposition')verifiedTypedNonPropositionRejections++
+      else if(candidate.classification==='official-negative-fixture')verifiedOfficialNegativeFixtureRejections++
+      else throw Error(`unknown verified non-proof classification: ${candidate.classification}`)
+    }else unclassifiedRejections++
   }else unmarkedCandidates++
 }
 const matchedMarkerCount=[...matchedMarkersByFile.values()].reduce((total,markers)=>
   total+markers.accepted.length+markers.rejected.length,0)
 const unmatchedStrictMarkers=rawAcceptedMarkers+rawRejectedMarkers-matchedMarkerCount
 const unclassifiedInventoryCandidates=unverifiedAcceptances+unclassifiedRejections+unmarkedCandidates+unselectedCandidates
+assert.equal(verifiedNonProofRejections,verifiedKernelProofHoleRejections+
+  verifiedTypedNonPropositionRejections+verifiedOfficialNegativeFixtureRejections,
+  'verified non-proof rejection categories do not sum to their total')
 const sourceTermCertificatesAccepted=rows.reduce((count,row)=>count+(row.proofTermEvidence?.sourceTermCertificates?.length||0),0)
 assert.ok(sourceTermCertificatesAccepted<=accepted,'source-term certificates cannot exceed strict acceptances')
 assert.ok(checkedSourceTermCertificates<=checked,'source-term certificates cannot exceed Isabelle-checked strict acceptances')
@@ -373,7 +382,8 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
     rawRejectMarkersWithoutStoredTheory,unboundRejectMarkers:rawRejectMarkersWithoutStoredTheory-mappedRejectsWithoutStoredTheory,
     nullHeadCount,dependencies:Object.fromEntries([...diagnosticDeps].sort(([left],[right])=>left<right?-1:left>right?1:0)),
     heads:Object.fromEntries([...diagnosticHeads].sort(([left],[right])=>left<right?-1:left>right?1:0))},
-  verifiedNonProofRejections,unclassifiedRejections,unmarkedSourceDeclarations:unmarkedCandidates,
+  verifiedNonProofRejections,verifiedKernelProofHoleRejections,verifiedTypedNonPropositionRejections,
+  verifiedOfficialNegativeFixtureRejections,unclassifiedRejections,unmarkedSourceDeclarations:unmarkedCandidates,
   exactProofTermsIsabelleChecked:checked,acceptedProofTermsNotIsabelleChecked:unverifiedAcceptances,
   unclassifiedInventoryCandidates,unverifiedInventoryCandidates:denominator-checked,
   nonProofClassification:{schemaVersion:classification.schemaVersion,candidateCount:classification.candidateCount,

@@ -291,6 +291,8 @@ test('strict report cannot drop the provenance schema, manifest entry, or proof 
 test('full-scope gate separates complete measurement from complete coverage',()=>{
   const full={scope:'all',inventoryCandidates:2,selectedCandidates:2,exactProofTermsAccepted:1,
     exactProofTermsRejected:1,unmatchedStrictMarkers:0,verifiedNonProofRejections:1,unclassifiedRejections:0,
+    verifiedKernelProofHoleRejections:1,verifiedTypedNonPropositionRejections:0,
+    verifiedOfficialNegativeFixtureRejections:0,
     unclassifiedInventoryCandidates:0,unmarkedSourceDeclarations:0,
     exactProofTermsIsabelleChecked:1,acceptedProofTermsNotIsabelleChecked:0,
     sourceTermCertificatesAccepted:1,sourceTermCertificatesIsabelleChecked:1,
@@ -302,6 +304,8 @@ test('full-scope gate separates complete measurement from complete coverage',()=
     verifiedNonProofRejections:2,exactProofTermsIsabelleChecked:0}),/at least one Isabelle-checked/)
   assert.throws(()=>assertCompleteCoverage({...full,verifiedNonProofRejections:0,unclassifiedRejections:1,
     unclassifiedInventoryCandidates:1}),/rejected proof terms lack an independently verified/)
+  assert.throws(()=>assertCompleteCoverage({...full,verifiedTypedNonPropositionRejections:1}),
+    /category counts do not sum/)
   assert.throws(()=>assertCompleteCoverage({...full,unmatchedStrictMarkers:1}),/do not map one-to-one/)
   assert.throws(()=>assertCompleteCoverage({...full,exactProofTermsRejected:undefined}),/missing or invalid coverage count/)
   assert.throws(()=>assertCompleteCoverage({...full,sourceTermCertificatesAccepted:undefined}),/missing or invalid coverage count/)
@@ -311,6 +315,8 @@ test('full-scope gate separates complete measurement from complete coverage',()=
   assert.throws(()=>assertCompleteCoverage({...full,sourceTermCertificatesAreSubset:false}),/not marked as a subset/)
   const empty={...full,inventoryCandidates:0,selectedCandidates:0,exactProofTermsAccepted:0,
     exactProofTermsRejected:0,verifiedNonProofRejections:0,exactProofTermsIsabelleChecked:0,
+    verifiedKernelProofHoleRejections:0,verifiedTypedNonPropositionRejections:0,
+    verifiedOfficialNegativeFixtureRejections:0,
     sourceTermCertificatesAccepted:0,sourceTermCertificatesIsabelleChecked:0}
   assert.throws(()=>assertCompleteCoverage(empty),/at least one Isabelle-checked proof term/)
   assert.throws(()=>assertCompleteCoverage({...full,scope:'focused'}),/requires all scope/)
