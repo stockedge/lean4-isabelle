@@ -15,6 +15,10 @@ const decodedBridgePreamble=[...bridgePreambleSource.matchAll(/"((?:\\.|[^"\\])*
 const preamble=readFileSync(new URL('./strict-cert-preamble.fixture',import.meta.url),'utf8').replace(/\r\n/g,'\n')
 assert.equal(decodedBridgePreamble,preamble,
   'the decoded Bridge preamble must match the independent pinned Isabelle definitions fixture')
+assert.match(preamble,/^  "strict_cert_nat_closed_value SCNatZero = Some 0"$/mu,
+  'the first closed Nat equation must not use a continuation bar')
+assert.doesNotMatch(preamble,/^\| "strict_cert_nat_closed_value SCNatZero/mu,
+  'only subsequent closed Nat equations may use continuation bars')
 const rawSort={kind:'sort',level:{kind:'zero'}}
 const rawConst=name=>({kind:'const',name,levels:[]})
 const rawBvar=index=>({kind:'bvar',index:String(index)})
