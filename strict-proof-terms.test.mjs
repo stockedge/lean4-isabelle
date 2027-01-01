@@ -36,6 +36,7 @@ const selected = [
   'strict_eq_mp_propext',
   'strict_eq_mpr_propext',
   'strict_of_eq_true',
+  'strict_simp_all_eq_true',
   'strict_reject_propext_arbitrary',
   'strict_reject_propext_dropped',
   'strict_reject_eq_mp_data',
@@ -78,7 +79,8 @@ const expectedCertificateNames=[
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
   'strict_eq_symm','strict_eq_trans','strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
-  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans'
+  'strict_cert_refl_nat_literal','strict_cert_refl_nat_variable','strict_cert_nat_eq_symm','strict_cert_nat_eq_trans',
+  'strict_simp_all_eq_true'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
@@ -150,6 +152,7 @@ const expectedAccepted = [
   'strict_iff_propext_intro', 'strict_iff_propext_assumption', 'strict_iff_mp', 'strict_iff_mpr',
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_of_eq_true',
+  'strict_simp_all_eq_true',
   'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
@@ -221,6 +224,12 @@ assert.ok(theory.includes('iffD1[OF strict_eq_premise strict_eq_argument]') &&
   'Eq.mp and Eq.mpr on propositions must replay the exact HOL equality and argument')
 assert.ok(theory.includes('eqTrueE[OF strict_of_eq_true_premise]'),
   'of_eq_true must replay the recursively translated proposition equality premise')
+const simpAllMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_simp_all_eq_true'))
+assert.ok(simpAllMarker,'the deterministic simp_all fixture must have an artifact-bound acceptance marker')
+const simpAllBlock=certificatePlan.blocks.find(block=>block.startsWith(`lemma ${simpAllMarker.lemma}:`))
+assert.ok(simpAllBlock,'the deterministic simp_all fixture must have a replay block')
+assert.ok(simpAllBlock.includes('eqTrueI[OF strict_eq_self_premise]'),
+  'eq_self must replay its certified eq_true reflexivity body without discharging the propext dependency')
 assert.match(theory,
   /PROOF_TERM_REJECT "StrictProofTermEquality\.strict_reject_eq_mp_data" "unsupported proof-term node: let/,
   'an unused Eq.mp data transport must remain unsupported')
@@ -330,6 +339,50 @@ for(const name of ['strict_cert_refl_nat_zero','strict_cert_refl_nat_succ','stri
   assert.match(marker,/formula "SCNatEq /)
   assert.match(marker,/proof "(?:SCLam \()?SCNatRefl /)
 }
+const eqSelfCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_simp_all_eq_true'))
+assert.ok(eqSelfCertificate,'simp_all of_eq_true (eq_self n) must have an independently reconstructed source certificate')
+assert.equal(eqSelfCertificate.formula,'SCNatEq (SCNatOfNat 1) (SCNatOfNat 1)')
+assert.equal(eqSelfCertificate.proof,'SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 1)))',
+  'the source checker must preserve both of_eq_true and eq_self wrappers around the Nat reflexivity proof')
+const eqSelfMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&
+  line.includes('strict_simp_all_eq_true'))
+assert.ok(eqSelfMarker,'the exact nested simp_all term must carry its source-bound certificate marker')
+const dependencyToken=eqSelfMarker.match(/dependency-env-raw-json ("(?:\\.|[^"\\])*")/)
+assert.ok(dependencyToken,'the certificate must bind transitive source declaration evidence')
+const dependencyEvidence=JSON.parse(JSON.parse(dependencyToken[1]))
+assert.deepEqual(dependencyEvidence.map(entry=>entry.name),
+  ['rfl','trivial','propext','eq_true','eq_self','of_eq_true'],
+  'the exact proof chain must include all transitive declarations and its axiom')
+const replaceDependencyEvidence=(entries)=>eqSelfMarker.replace(dependencyToken[1],JSON.stringify(JSON.stringify(entries)))
+assert.throws(()=>splitStrictProofTheory(theory.replace(eqSelfMarker,
+  replaceDependencyEvidence(dependencyEvidence.filter(entry=>entry.name!=='eq_true')))),
+  /exact exported transitive declaration evidence/,
+  'missing eq_true evidence must fail closed')
+const changedEqTrueEvidence=structuredClone(dependencyEvidence)
+changedEqTrueEvidence.find(entry=>entry.name==='eq_true').value.body.body={kind:'const',name:'Classical.choice',levels:[]}
+assert.throws(()=>splitStrictProofTheory(theory.replace(eqSelfMarker,
+  replaceDependencyEvidence(changedEqTrueEvidence))),
+  /exact exported transitive declaration evidence/,
+  'a changed eq_true environment body must fail closed')
+for(const [name,mutate] of [
+  ['eq_self',entry=>entry.value.body.body={kind:'const',name:'Classical.choice',levels:[]}],
+  ['of_eq_true',entry=>entry.type.body.body={kind:'const',name:'False',levels:[]}]
+]){
+  const changed=structuredClone(dependencyEvidence)
+  mutate(changed.find(entry=>entry.name===name))
+  assert.throws(()=>splitStrictProofTheory(theory.replace(eqSelfMarker,replaceDependencyEvidence(changed))),
+    /exact exported transitive declaration evidence/,
+    `a changed ${name} declaration must fail closed`)
+}
+const proofPayloadToken=eqSelfMarker.match(/proof ("(?:\\.|[^"\\])*")/)
+assert.ok(proofPayloadToken)
+const wrongNatProof=eqSelfMarker.replace(proofPayloadToken[1],
+  JSON.stringify('SCOfEqTrue (SCEqSelf (SCNatRefl (SCNatOfNat 2)))'))
+assert.throws(()=>splitStrictProofTheory(theory.replace(eqSelfMarker,wrongNatProof)),
+  /does not match the exact raw Lean type\/value expressions/,
+  'a changed Nat endpoint in the wrapper certificate must fail closed')
+assert.match(theory,/SCOfEqTrue \(SCEqSelf \(SCNatRefl \(SCNatOfNat 1\)\)\)/,
+  'the generated Isabelle checker must replay the explicit wrapper derivation')
 assert.match(theory, /SCTrueIntro/)
 assert.match(theory, /SCFalseElim \(SCAtom 0\) \(SCHyp 0\)/)
 assert.match(theory, /PROOF_TERM_SELFTEST_REJECT "invalid-mutation"/)

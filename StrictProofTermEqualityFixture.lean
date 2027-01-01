@@ -73,6 +73,9 @@ theorem strict_eq_mpr_propext (P Q : Prop) (h : P ↔ Q) (hQ : Q) : P :=
 
 theorem strict_of_eq_true (P : Prop) (h : P ↔ True) : P := of_eq_true (propext h)
 
+theorem strict_simp_all_eq_true : (1 : Nat) = 1 := by
+  simp_all
+
 axiom strict_forbidden_forward (P Q : Prop) : P → Q
 
 theorem strict_reject_propext_arbitrary (P Q : Prop) (hQP : Q → P) : P = Q :=

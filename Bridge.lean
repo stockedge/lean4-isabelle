@@ -7347,6 +7347,105 @@ private def strictOfEqTrueSignatureCertified (env : Environment) : Bool :=
         | _ => false
   | _ => false
 
+private def strictEqTrueSignatureCertified (env : Environment) : Bool :=
+  match env.find? ``eq_true with
+  | some (.thmInfo info) =>
+      info.levelParams.isEmpty &&
+        match info.type.consumeMData with
+        | .forallE _ propositionDomain premiseRest _ =>
+            propositionDomain.consumeMData == mkSort .zero &&
+              match premiseRest.consumeMData with
+              | .forallE _ premiseDomain result _ =>
+                  premiseDomain.consumeMData == .bvar 0 &&
+                    result.consumeMData == mkApp3 (mkConst ``Eq [Level.succ .zero])
+                      (mkSort .zero) (.bvar 1) (mkConst ``True)
+              | _ => false
+        | _ => false
+  | _ => false
+
+private def strictEqTrueBodyCertified (env : Environment) : Bool :=
+  match env.find? ``eq_true with
+  | some (.thmInfo info) =>
+      if !strictEqTrueSignatureCertified env || !strictPropextSignatureCertified env then false else
+        match info.value.consumeMData with
+        | .lam _ propositionDomain propositionRest propositionBinderInfo =>
+            if propositionBinderInfo != .implicit || propositionDomain.consumeMData != mkSort .zero then
+              false
+            else
+              match propositionRest.consumeMData with
+              | .lam _ premiseDomain body premiseBinderInfo =>
+                  if premiseBinderInfo != .default || premiseDomain.consumeMData != .bvar 0 then
+                    false
+                  else
+                    let bodyArgs := body.getAppArgs
+                    let exactPropext := match body.getAppFn with
+                      | .const head levels => head == ``propext && levels.isEmpty
+                      | _ => false
+                    if !body.isAppOfArity ``propext 3 || !exactPropext ||
+                        bodyArgs[0]!.consumeMData != .bvar 1 ||
+                        bodyArgs[1]!.consumeMData != mkConst ``True ||
+                        !bodyArgs[2]!.isAppOfArity ``Iff.intro 4 then
+                      false
+                    else
+                      let iffArgs := bodyArgs[2]!.getAppArgs
+                      let exactIff := match bodyArgs[2]!.getAppFn with
+                        | .const head levels => head == ``Iff.intro && levels.isEmpty
+                        | _ => false
+                      if !exactIff || iffArgs[0]!.consumeMData != .bvar 1 ||
+                          iffArgs[1]!.consumeMData != mkConst ``True then false else
+                        match iffArgs[2]!.consumeMData, iffArgs[3]!.consumeMData with
+                        | .lam _ forwardDomain forwardBody .default,
+                            .lam _ backwardDomain backwardBody .default =>
+                            forwardDomain.consumeMData == .bvar 1 &&
+                              forwardBody.consumeMData == mkConst ``trivial &&
+                              backwardDomain.consumeMData == mkConst ``True &&
+                              backwardBody.consumeMData == .bvar 1 &&
+                              strictTrivialBodyCertified env
+                        | _, _ => false
+              | _ => false
+        | _ => false
+  | _ => false
+
+private def strictEqSelfBodyCertified (env : Environment) : Bool :=
+  match env.find? ``eq_self with
+  | some (.thmInfo info) =>
+      if info.levelParams.length != 1 then false else
+        let level := Level.param info.levelParams[0]!
+        match info.type.consumeMData, info.value.consumeMData with
+        | .forallE _ typeDomain typeRest _, .lam _ valueDomain valueRest _ =>
+            if typeDomain.consumeMData != .sort level || valueDomain.consumeMData != .sort level then
+              false
+            else
+              match typeRest.consumeMData, valueRest.consumeMData with
+              | .forallE _ typeArgDomain typeResult _, .lam _ valueArgDomain value _ =>
+                  let expectedInner := mkApp3 (mkConst ``Eq [level]) (.bvar 1) (.bvar 0) (.bvar 0)
+                  let expectedResult := mkApp3 (mkConst ``Eq [Level.succ .zero])
+                    (mkSort .zero) expectedInner (mkConst ``True)
+                  if typeArgDomain.consumeMData != .bvar 0 ||
+                      valueArgDomain.consumeMData != .bvar 0 ||
+                      typeResult.consumeMData != expectedResult then false else
+                    let bodyArgs := value.getAppArgs
+                    let eqTrueHeadCertified := match value.getAppFn with
+                      | .const eqTrueHead eqTrueLevels => eqTrueHead == ``eq_true &&
+                        eqTrueLevels.isEmpty && strictEqTrueBodyCertified env
+                      | _ => false
+                    if !value.isAppOfArity ``eq_true 2 || !eqTrueHeadCertified ||
+                        bodyArgs[0]!.consumeMData != expectedInner then
+                      false
+                    else
+                      let refl := bodyArgs[1]!
+                    if !strictRflBodyCertified env || !refl.isAppOfArity ``rfl 2 then false else
+                        (match refl.getAppFn with
+                         | .const reflHead reflLevels =>
+                             let reflArgs := refl.getAppArgs
+                             reflHead == ``rfl && reflLevels == [level] &&
+                               reflArgs[0]!.consumeMData == .bvar 1 &&
+                               reflArgs[1]!.consumeMData == .bvar 0
+                         | _ => false)
+              | _, _ => false
+        | _, _ => false
+  | _ => false
+
 private def strictUniqueNames (names : Array Name) : Array Name :=
   names.foldl (fun found name => if found.contains name then found else found.push name) #[]
 
@@ -7361,6 +7460,7 @@ private partial def strictProofAxiomUses : Expr → Array Name
           if name == ``propext && args.size == 3 then #[``propext]
           else if name == ``of_eq_true && args.size == 2 then
             strictProofAxiomUses args[1]!
+          else if name == ``eq_self && args.size == 2 then #[``propext]
           else if name == ``Eq.symm && args.size == 4 then strictProofAxiomUses args[3]!
           else if name == ``Eq.trans && args.size == 6 then
             strictProofAxiomUses args[4]! ++ strictProofAxiomUses args[5]!
@@ -7766,6 +7866,39 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless iffType.consumeMData == iffGoal.consumeMData do
           return .error "propext premise is not the exact endpoint equivalence"
         return ← strictProofTermBody env ds iffGoal args[2]! context
+      if proof.isAppOfArity ``eq_self 2 then
+        let .const head levels := proof.getAppFn
+          | return .error "eq_self application has no exact constant head"
+        unless head == ``eq_self && strictEqSelfBodyCertified env do
+          return .error "eq_self declaration body is not the exact eq_true reflexivity proof"
+        let args := proof.getAppArgs
+        let alphaType ← Meta.inferType args[0]!
+        let .sort level := alphaType.consumeMData
+          | return .error "eq_self carrier is not a type"
+        unless levels == [level] do
+          return .error "eq_self universe does not match its exact carrier"
+        let expectedInner := mkApp3 (mkConst ``Eq [level]) args[0]! args[1]! args[1]!
+        let expectedGoal := mkApp3 (mkConst ``Eq [Level.succ .zero])
+          (mkSort .zero) expectedInner (mkConst ``True)
+        unless goal.consumeMData == expectedGoal.consumeMData do
+          return .error "eq_self does not prove the exact equality-to-True goal"
+        let proofType ← Meta.inferType proof
+        unless proofType.consumeMData == goal.consumeMData do
+          return .error "eq_self proof type differs from its exact goal"
+        let child ← strictProofTermBody env ds expectedInner
+          (mkApp2 (mkConst ``Eq.refl [level]) args[0]! args[1]!) context
+        match child with
+        | .error error => return .error error
+        | .ok childBody =>
+            let premiseText ← match strictProofEmit expectedInner context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported eq_self reflexivity premise"
+            let goalText ← match strictProofEmit goal context with
+              | .ok text => pure text
+              | .error _ => return .error "unsupported eq_self goal"
+            return .ok ("proof -\n  have strict_eq_self_premise: \"" ++ premiseText ++ "\"\n" ++
+              strictIndent childBody 4 ++ "\n  show \"" ++ goalText ++
+              "\" by (rule eqTrueI[OF strict_eq_self_premise])\nqed")
       if proof.isAppOfArity ``of_eq_true 2 then
         let .const head levels := proof.getAppFn
           | return .error "of_eq_true application has no exact constant head"
@@ -8167,6 +8300,7 @@ private inductive StrictCertFormula where
   | true
   | false
   | natEq (left right : StrictCertNatTerm)
+  | propEqTrue (proposition : StrictCertFormula)
   | imp (left right : StrictCertFormula)
   | and (left right : StrictCertFormula)
   deriving Inhabited, Repr, BEq
@@ -8181,6 +8315,8 @@ private inductive StrictCertProof where
   | natRefl (term : StrictCertNatTerm)
   | natSymm (left right : StrictCertNatTerm) (proof : StrictCertProof)
   | natTrans (left middle right : StrictCertNatTerm) (leftProof rightProof : StrictCertProof)
+  | eqSelf (proof : StrictCertProof)
+  | ofEqTrue (proof : StrictCertProof)
   | lam (body : StrictCertProof)
   | app (domain : StrictCertFormula) (function argument : StrictCertProof)
   | andIntro (left right : StrictCertProof)
@@ -8199,6 +8335,8 @@ private structure StrictCertData where
 private partial def strictCertDependencies : StrictCertProof → Array Name
   | .trivial => #[``trivial]
   | .rflNatRefl _ => #[``rfl]
+  | .eqSelf proof => strictCertDependencies proof ++ #[``eq_self, ``eq_true, ``propext, ``trivial]
+  | .ofEqTrue proof => strictCertDependencies proof ++ #[``of_eq_true]
   | .falseElim _ proof => strictCertDependencies proof
   | .id proof => strictCertDependencies proof
   | .lam body => strictCertDependencies body
@@ -8225,11 +8363,17 @@ private def strictCertDependencyEvidence (env : Environment) (name : Name) : Opt
         ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
         ("type", strictCertExprJson declaration.type.consumeMData),
         ("value", strictCertExprJson declaration.value.consumeMData)]
+  | .axiomInfo declaration =>
+      return Json.mkObj [
+        ("name", Json.str name.toString), ("kind", Json.str "axiom"),
+        ("levelParams", Json.arr (declaration.levelParams.toArray.map fun param => Json.str param.toString)),
+        ("type", strictCertExprJson declaration.type.consumeMData)]
   | _ => none
 
 private def strictCertDependenciesJsonField (env : Environment) (proof : StrictCertProof) : String := Id.run do
   let allNames := strictCertDependencies proof
-  let names := #[``rfl, ``trivial].filter fun name => allNames.contains name
+  let names := #[``rfl, ``trivial, ``propext, ``eq_true, ``eq_self, ``of_eq_true].filter
+    fun name => allNames.contains name
   let evidence := names.filterMap (strictCertDependencyEvidence env)
   return strictJsonString (Json.arr evidence).compress
 
@@ -8370,6 +8514,35 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
         unless strictTrivialApplication? env proof goal do
           return .error "trivial declaration body/type differs from exact True.intro"
         return .ok .trivial
+      if strictConstExact head ``of_eq_true && args.size == 2 then
+        unless strictOfEqTrueSignatureCertified env do
+          return .error "of_eq_true declaration does not have its exact proposition-equality signature"
+        unless strictEqSelfBodyCertified env do
+          return .error "eq_self/eq_true/rfl transitive declaration bodies are not exact"
+        unless args[0]!.consumeMData == goal.consumeMData do
+          return .error "of_eq_true proposition differs from its exact goal"
+        let .const selfHead selfLevels := args[1]!.getAppFn
+          | return .error "of_eq_true premise is not the exact eq_self application"
+        unless selfHead == ``eq_self && selfLevels == [Level.succ .zero] &&
+            args[1]!.getAppArgs.size == 2 do
+          return .error "of_eq_true premise is not exact Nat eq_self"
+        let selfArgs := args[1]!.getAppArgs
+        unless selfArgs[0]!.consumeMData == mkConst ``Nat do
+          return .error "eq_self premise carrier is not exactly Nat"
+        let proposition ← match ← strictCertFormula? context args[0]! with
+          | .ok formula => pure formula
+          | .error error => return .error error
+        let term ← match ← strictCertNatTerm? context selfArgs[1]! with
+          | .ok term => pure term
+          | .error error => return .error error
+        unless proposition == .natEq term term do
+          return .error "eq_self value differs from the exact Nat proposition endpoints"
+        let selfType ← Meta.inferType args[1]!
+        let exactSelfType := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkSort .zero)
+          args[0]! (mkConst ``True)
+        unless selfType.consumeMData == exactSelfType.consumeMData do
+          return .error "eq_self proof does not have the exact proposition-equality premise type"
+        return .ok (.ofEqTrue (.eqSelf (.rflNatRefl term)))
       if head.isConstOf ``rfl then
         unless strictSourceDependencyCertified env ``rfl do
           return .error "rfl declaration body/type differs from exact Eq.refl"
@@ -8640,6 +8813,7 @@ private partial def strictCertFormulaText : StrictCertFormula → String
   | .true => "SCTrue"
   | .false => "SCFalse"
   | .natEq left right => s!"SCNatEq ({strictCertNatTermText left}) ({strictCertNatTermText right})"
+  | .propEqTrue proposition => s!"SCPropEqTrue ({strictCertFormulaText proposition})"
   | .imp left right => s!"SCImp ({strictCertFormulaText left}) ({strictCertFormulaText right})"
   | .and left right => s!"SCAnd ({strictCertFormulaText left}) ({strictCertFormulaText right})"
 
@@ -8655,6 +8829,8 @@ private partial def strictCertProofText : StrictCertProof → String
       s!"SCNatSymm ({strictCertNatTermText left}) ({strictCertNatTermText right}) ({strictCertProofText proof})"
   | .natTrans left middle right leftProof rightProof =>
       s!"SCNatTrans ({strictCertNatTermText left}) ({strictCertNatTermText middle}) ({strictCertNatTermText right}) ({strictCertProofText leftProof}) ({strictCertProofText rightProof})"
+  | .eqSelf proof => s!"SCEqSelf ({strictCertProofText proof})"
+  | .ofEqTrue proof => s!"SCOfEqTrue ({strictCertProofText proof})"
   | .lam body => s!"SCLam ({strictCertProofText body})"
   | .app domain function argument =>
       s!"SCApp ({strictCertFormulaText domain}) ({strictCertProofText function}) ({strictCertProofText argument})"
@@ -8689,6 +8865,9 @@ private partial def strictCertGoalBodyText (propNames natNames : Array String) :
       let leftText ← strictCertNatGoalText natNames left
       let rightText ← strictCertNatGoalText natNames right
       return s!"({leftText} = {rightText})"
+  | .propEqTrue proposition => do
+      let propositionText ← strictCertGoalBodyText propNames natNames proposition
+      return s!"({propositionText} = True)"
   | .imp left right => do
       let leftText ← strictCertGoalBodyText propNames natNames left
       let rightText ← strictCertGoalBodyText propNames natNames right
@@ -8700,8 +8879,8 @@ private partial def strictCertGoalBodyText (propNames natNames : Array String) :
 
 private def strictCertIsabellePreamble : String :=
   "datatype strict_cert_nat = SCNatVariable nat | SCNatZero | SCNatOfNat nat | SCNatLiteral nat | SCNatSuccessor strict_cert_nat\n" ++
-  "datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCNatEq strict_cert_nat strict_cert_nat | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula\n" ++
-  "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCNatRefl strict_cert_nat | SCNatSymm strict_cert_nat strict_cert_nat strict_cert_proof | SCNatTrans strict_cert_nat strict_cert_nat strict_cert_nat strict_cert_proof strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
+  "datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCNatEq strict_cert_nat strict_cert_nat | SCPropEqTrue strict_cert_formula | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula\n" ++
+  "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCNatRefl strict_cert_nat | SCNatSymm strict_cert_nat strict_cert_nat strict_cert_proof | SCNatTrans strict_cert_nat strict_cert_nat strict_cert_nat strict_cert_proof strict_cert_proof | SCEqSelf strict_cert_proof | SCOfEqTrue strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
   "fun strict_cert_check :: \"strict_cert_formula list \\<Rightarrow> strict_cert_proof \\<Rightarrow> strict_cert_formula \\<Rightarrow> bool\" where\n" ++
   "  \"strict_cert_check G (SCHyp n) A = (n < length G \\<and> nth G n = A)\"\n" ++
   "| \"strict_cert_check G SCTrueIntro A = (A = SCTrue)\"\n" ++
@@ -8713,6 +8892,9 @@ private def strictCertIsabellePreamble : String :=
   "| \"strict_cert_check G (SCNatSymm left right p) A = False\"\n" ++
   "| \"strict_cert_check G (SCNatTrans left middle right p q) (SCNatEq outLeft outRight) = (outLeft = left \\<and> outRight = right \\<and> strict_cert_check G p (SCNatEq left middle) \\<and> strict_cert_check G q (SCNatEq middle right))\"\n" ++
   "| \"strict_cert_check G (SCNatTrans left middle right p q) A = False\"\n" ++
+  "| \"strict_cert_check G (SCEqSelf p) (SCPropEqTrue A) = strict_cert_check G p A\"\n" ++
+  "| \"strict_cert_check G (SCEqSelf p) A = False\"\n" ++
+  "| \"strict_cert_check G (SCOfEqTrue p) A = strict_cert_check G p (SCPropEqTrue A)\"\n" ++
   "| \"strict_cert_check G (SCLam p) (SCImp A B) = strict_cert_check (A # G) p B\"\n" ++
   "| \"strict_cert_check G (SCLam p) (SCAnd A B) = False\"\n" ++
   "| \"strict_cert_check G (SCApp A f x) B = (strict_cert_check G f (SCImp A B) \\<and> strict_cert_check G x A)\"\n" ++
@@ -8729,6 +8911,8 @@ private def strictCertIsabellePreamble : String :=
   "| strict_cert_nat_refl: \"strict_cert_typing G (SCNatRefl n) (SCNatEq n n)\"\n" ++
   "| strict_cert_nat_symm: \"strict_cert_typing G p (SCNatEq left right) \\<Longrightarrow> strict_cert_typing G (SCNatSymm left right p) (SCNatEq right left)\"\n" ++
   "| strict_cert_nat_trans: \"strict_cert_typing G p (SCNatEq left middle) \\<Longrightarrow> strict_cert_typing G q (SCNatEq middle right) \\<Longrightarrow> strict_cert_typing G (SCNatTrans left middle right p q) (SCNatEq left right)\"\n" ++
+  "| strict_cert_eq_self: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G (SCEqSelf p) (SCPropEqTrue A)\"\n" ++
+  "| strict_cert_of_eq_true: \"strict_cert_typing G p (SCPropEqTrue A) \\<Longrightarrow> strict_cert_typing G (SCOfEqTrue p) A\"\n" ++
   "| strict_cert_lam: \"strict_cert_typing (A # G) p B \\<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)\"\n" ++
   "| strict_cert_app: \"strict_cert_typing G f (SCImp A B) \\<Longrightarrow> strict_cert_typing G x A \\<Longrightarrow> strict_cert_typing G (SCApp A f x) B\"\n" ++
   "| strict_cert_and: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G q B \\<Longrightarrow> strict_cert_typing G (SCAndIntro p q) (SCAnd A B)\"\n" ++
@@ -8757,6 +8941,12 @@ private def strictCertIsabellePreamble : String :=
   "  case (SCNatTrans left middle right p q)\n" ++
   "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_nat_trans)\n" ++
   "next\n" ++
+  "  case (SCEqSelf p)\n" ++
+  "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_eq_self)\n" ++
+  "next\n" ++
+  "  case (SCOfEqTrue p)\n" ++
+  "  then show ?case by (auto intro: strict_cert_typing.strict_cert_of_eq_true)\n" ++
+  "next\n" ++
   "  case (SCLam p)\n" ++
   "  then show ?case\n" ++
   "  proof (cases A)\n" ++
@@ -8770,6 +8960,9 @@ private def strictCertIsabellePreamble : String :=
   "    then show ?thesis using SCLam.prems by simp\n" ++
   "  next\n" ++
   "    case (SCNatEq n m)\n" ++
+  "    then show ?thesis using SCLam.prems by simp\n" ++
+  "  next\n" ++
+  "    case (SCPropEqTrue B)\n" ++
   "    then show ?thesis using SCLam.prems by simp\n" ++
   "  next\n" ++
   "    case (SCAnd B C)\n" ++
@@ -8797,6 +8990,9 @@ private def strictCertIsabellePreamble : String :=
   "    then show ?thesis using SCAndIntro.prems by simp\n" ++
   "  next\n" ++
   "    case (SCNatEq n m)\n" ++
+  "    then show ?thesis using SCAndIntro.prems by simp\n" ++
+  "  next\n" ++
+  "    case (SCPropEqTrue B)\n" ++
   "    then show ?thesis using SCAndIntro.prems by simp\n" ++
   "  next\n" ++
   "    case (SCImp B C)\n" ++
