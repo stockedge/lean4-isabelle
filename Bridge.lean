@@ -8732,6 +8732,12 @@ private def strictNatAddInstanceCertified (env : Environment) (instanceExpr : Ex
     return false
   return true
 
+private def strictCertClosedNatValue : StrictCertNatTerm → Option Nat
+  | .zero => some 0
+  | .ofNat value | .literal value => some value
+  | .succ term => (strictCertClosedNatValue term).map Nat.succ
+  | .variable _ => none
+
 private partial def strictCertNatTerm? (context : Array StrictProofBinder)
     (expression : Expr) : MetaM (Except String StrictCertNatTerm) := do
   let actualType ← Meta.inferType expression
@@ -8778,19 +8784,21 @@ private partial def strictCertNatTerm? (context : Array StrictProofBinder)
           return .error "Nat addition has non-Nat carrier parameters"
         unless strictNatAddInstanceCertified (← getEnv) args[3]! do
           return .error "Nat addition does not use the exact standard instAddNat definition"
-        for operand in #[args[4]!, args[5]!] do
-          let operandType ← Meta.inferType operand
-          unless operandType.consumeMData == mkConst ``Nat do
-            return .error "Nat addition operand is not exactly Nat"
-          match operand.consumeMData with
-          | .lit (.natVal _) | .const ``Nat.zero [] => pure ()
-          | .app .. =>
-              unless (← Meta.whnf operand).rawNatLit?.isSome do
-                return .error "Nat addition accepts only closed numeral operands"
-          | _ => return .error "Nat addition accepts only closed numeral operands"
-        let reduced ← Meta.whnf expression
-        if let some value := reduced.rawNatLit? then return .ok (.ofNat value)
-        return .error "standard closed Nat addition did not reduce to a literal"
+        let leftType ← Meta.inferType args[4]!
+        let rightType ← Meta.inferType args[5]!
+        unless leftType.consumeMData == mkConst ``Nat && rightType.consumeMData == mkConst ``Nat do
+          return .error "Nat addition operand is not exactly Nat"
+        let leftTerm ← match ← strictCertNatTerm? context args[4]! with
+          | .ok term => pure term
+          | .error error => return .error error
+        let rightTerm ← match ← strictCertNatTerm? context args[5]! with
+          | .ok term => pure term
+          | .error error => return .error error
+        let some leftValue := strictCertClosedNatValue leftTerm
+          | return .error "Nat addition left operand is not closed"
+        let some rightValue := strictCertClosedNatValue rightTerm
+          | return .error "Nat addition right operand is not closed"
+        return .ok (.ofNat (leftValue + rightValue))
       if strictConstExact head ``OfNat.ofNat [Level.zero] && args.size == 3 &&
           args[1]!.rawNatLit?.isSome then
         let numeral := args[1]!
@@ -8800,58 +8808,22 @@ private partial def strictCertNatTerm? (context : Array StrictProofBinder)
           return .ok (.ofNat (numeral.rawNatLit?.getD 0))
       return .error "natural term is outside the exact literal/successor/OfNat fragment"
 
-private def strictCertClosedNatValue : StrictCertNatTerm → Option Nat
-  | .zero => some 0
-  | .ofNat value | .literal value => some value
-  | .succ term => (strictCertClosedNatValue term).map Nat.succ
-  | .variable _ => none
-
-private def strictCertNatAddNormalizationFacts (type : Expr) : MetaM (Except String (Array (String × String))) := do
-  let mut pending := #[type]
-  let mut facts : Array (String × String) := #[]
-  while !pending.isEmpty do
-    let expression := pending.back!.consumeMData
-    pending := pending.pop
-    if expression.isAppOfArity ``HAdd.hAdd 6 then
-      let args := expression.getAppArgs
-      if strictConstExact args[0]! ``Nat && strictConstExact args[1]! ``Nat &&
-          strictConstExact args[2]! ``Nat && strictNatAddInstanceCertified (← getEnv) args[3]! then
-        let leftTerm ← match ← strictCertNatTerm? #[] args[4]! with
-          | .ok term => pure term
-          | .error error => return .error error
-        let rightTerm ← match ← strictCertNatTerm? #[] args[5]! with
-          | .ok term => pure term
-          | .error error => return .error error
-        let some leftValue := strictCertClosedNatValue leftTerm | return .error "Nat addition left operand is not closed"
-        let some rightValue := strictCertClosedNatValue rightTerm | return .error "Nat addition right operand is not closed"
-        let result ← match ← strictCertNatTerm? #[] expression with
-          | .ok (.ofNat value) => pure value
-          | .ok (.literal value) => pure value
-          | _ => return .error "Nat addition result is not a canonical closed numeral"
-        let sourceExpr := mkApp3 (mkConst ``Eq [Level.succ .zero]) (mkConst ``Nat) expression (mkNatLit result)
-        let .ok source ← strictProofGoalText sourceExpr #[] true
-          | return .error "Nat addition equality cannot be rendered"
-        let smallLiteral := leftValue <= 1 || rightValue <= 1
-        let rules := if smallLiteral then
-            "One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0"
-          else "numeral_plus_numeral add_num_simps"
-        if !(facts.any fun fact => fact.1 == source) then facts := facts.push (source, rules)
-    match expression with
-    | .app fn arg =>
-        pending := pending.push fn |>.push arg
-    | .forallE _ domain body _ | .lam _ domain body _ =>
-        pending := pending.push domain |>.push body
-    | .letE _ domain value body _ =>
-        pending := pending.push domain |>.push value |>.push body
-    | .mdata _ body | .proj _ _ body => pending := pending.push body
-    | _ => pure ()
-  return .ok (facts.mergeSort fun left right => left.1 < right.1)
-
 private def strictCertNatListType? (type : Expr) : Bool :=
   type.consumeMData == mkApp (mkConst ``List [Level.zero]) (mkConst ``Nat)
 
 private def strictCertNatArrayType? (type : Expr) : Bool :=
   type.consumeMData == mkApp (mkConst ``Array [Level.zero]) (mkConst ``Nat)
+
+private partial def strictCertLeadingDataBinderCount (expression : Expr) : Nat :=
+  match expression.consumeMData with
+  | .letE _ _ _ body _ => strictCertLeadingDataBinderCount body
+  | .forallE _ domain body _ =>
+      let domain := domain.consumeMData
+      if domain == mkSort .zero || domain == mkConst ``Nat || domain == mkConst ``Bool ||
+          strictCertNatListType? domain || strictCertNatArrayType? domain then
+        1 + strictCertLeadingDataBinderCount body
+      else 0
+  | _ => 0
 
 private partial def strictCertListTerm? (context : Array StrictProofBinder)
     (expression : Expr) : MetaM (Except String StrictCertListTerm) := do
@@ -9071,6 +9043,122 @@ private partial def strictCertFormula? (context : Array StrictProofBinder)
         | _, .error error => return .error error
       if let .mdata _ body := expression then strictCertFormula? context body
       else return .error "proposition is outside the atom/implication/conjunction fragment"
+
+private partial def strictCertNatAddNormalizationFactsVisit (expression : Expr)
+    (context : Array StrictProofBinder) : MetaM (Except String (Array (String × String))) := do
+  let expression := expression.consumeMData
+  let mut facts : Array (String × String) := #[]
+  if expression.isAppOfArity ``HAdd.hAdd 6 then
+    let args := expression.getAppArgs
+    if strictConstExact args[0]! ``Nat && strictConstExact args[1]! ``Nat &&
+        strictConstExact args[2]! ``Nat && strictNatAddInstanceCertified (← getEnv) args[3]! then
+      let leftTerm ← match ← strictCertNatTerm? context args[4]! with
+        | .ok term => pure term
+        | .error error => return .error error
+      let rightTerm ← match ← strictCertNatTerm? context args[5]! with
+        | .ok term => pure term
+        | .error error => return .error error
+      let some leftValue := strictCertClosedNatValue leftTerm | return .error "Nat addition left operand is not closed"
+      let some rightValue := strictCertClosedNatValue rightTerm | return .error "Nat addition right operand is not closed"
+      let result := leftValue + rightValue
+      let source := s!"((({leftValue}::nat) + ({rightValue}::nat)) = ({result}::nat))"
+      let smallLiteral := leftValue <= 1 || rightValue <= 1
+      let rules := if smallLiteral then
+          "One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0"
+        else "numeral_plus_numeral add_num_simps"
+      facts := facts.push (source, rules)
+  let mut children : Array Expr := #[]
+  match expression with
+  | .app fn arg => children := #[fn, arg]
+  | .mdata _ body | .proj _ _ body => children := #[body]
+  | .forallE name domain body binderInfo =>
+      let domainFacts ← strictCertNatAddNormalizationFactsVisit domain context
+      let childFacts ← match domainFacts with
+        | .ok domainFactsArray => pure domainFactsArray
+        | .error error => return .error error
+      let bodyFacts ← Meta.withLocalDecl name binderInfo domain fun fvar => do
+        let domainType ← Meta.inferType domain
+        let proofName := if domainType.consumeMData == mkSort .zero then some "H" else none
+        let binder : StrictProofBinder := {
+          fvarId := fvar.fvarId!, valueName := "", proofName }
+        strictCertNatAddNormalizationFactsVisit (body.instantiate1 fvar) (context.push binder)
+      match bodyFacts with
+      | .error error => return .error error
+      | .ok nested => facts := facts ++ childFacts ++ nested
+      return .ok facts
+  | .lam name domain body binderInfo =>
+      let domainFacts ← strictCertNatAddNormalizationFactsVisit domain context
+      let childFacts ← match domainFacts with
+        | .ok domainFactsArray => pure domainFactsArray
+        | .error error => return .error error
+      let bodyFacts ← Meta.withLocalDecl name binderInfo domain fun fvar => do
+        let domainType ← Meta.inferType domain
+        let proofName := if domainType.consumeMData == mkSort .zero then some "H" else none
+        let binder : StrictProofBinder := {
+          fvarId := fvar.fvarId!, valueName := "", proofName }
+        strictCertNatAddNormalizationFactsVisit (body.instantiate1 fvar) (context.push binder)
+      match bodyFacts with
+      | .error error => return .error error
+      | .ok nested => facts := facts ++ childFacts ++ nested
+      return .ok facts
+  | .letE _ domain value body _ =>
+      let natValue? ← if domain.consumeMData == mkConst ``Nat then
+          match ← strictCertNatTerm? context value with
+          | .ok term => pure (some term)
+          | .error error => return .error error
+        else pure none
+      let validated ← if domain.consumeMData == mkSort .zero then
+          match ← strictCertFormula? context value with
+          | .ok _ => pure true
+          | .error error => return .error error
+        else if domain.consumeMData == mkConst ``Nat then pure true
+        else if domain.consumeMData == mkConst ``Bool then
+          match ← strictCertBoolTerm? context value with
+          | .ok _ => pure true
+          | .error error => return .error error
+        else if strictCertNatListType? domain then
+          match ← strictCertListTerm? context value with
+          | .ok _ => pure true
+          | .error error => return .error error
+        else if strictCertNatArrayType? domain then
+          match ← strictCertArrayTerm? context value with
+          | .ok _ => pure true
+          | .error error => return .error error
+        else if domain.consumeMData == mkConst ``String then
+          match ← strictCertStringTerm? value with
+          | .ok _ => pure true
+          | .error error => return .error error
+        else return .error "Nat addition normalization encountered an unsupported exact let carrier"
+      if validated then
+        let valueFacts ← strictCertNatAddNormalizationFactsVisit value context
+        let .ok valueFacts := valueFacts | return .error "Nat addition let value is unsupported"
+        return ← Meta.withLetDecl `_ domain value fun fvar => do
+          let binder : StrictProofBinder := {
+            fvarId := fvar.fvarId!, valueName := "", proofName := none,
+            letValue := if natValue?.isSome then none else some value,
+            natValue := natValue? }
+          match ← strictCertNatAddNormalizationFactsVisit (body.instantiate1 fvar) (context.push binder) with
+          | .error error => return .error error
+          | .ok nested => return .ok (facts ++ valueFacts ++ nested)
+  | _ => pure ()
+  for child in children do
+    let childFacts ← strictCertNatAddNormalizationFactsVisit child context
+    match childFacts with
+    | .error error => return .error error
+    | .ok nested => facts := facts ++ nested
+  return .ok facts
+
+private def strictCertNatAddNormalizationFacts (type : Expr) : MetaM (Except String (Array (String × String))) := do
+  unless type.getUsedConstants.contains ``HAdd.hAdd do
+    return .ok #[]
+  match ← strictCertNatAddNormalizationFactsVisit type #[] with
+  | .error error => return .error error
+  | .ok facts =>
+      let sorted := facts.mergeSort fun left right => compare left.1 right.1 == .lt
+      let mut unique : Array (String × String) := #[]
+      for fact in sorted do
+        if !(unique.any fun current => current.1 == fact.1) then unique := unique.push fact
+      return .ok unique
 
 private partial def strictCertProof? (env : Environment) (context : Array StrictProofBinder)
     (goal proof : Expr) (dependencyStack : Array Name := #[]) : MetaM (Except String StrictCertProof) := do
@@ -10454,24 +10542,28 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
               else if certificate.arrayNames.contains name then "strict_cert_array"
               else if certificate.natNames.contains name then "nat" else "bool"
             s!"(\\<forall>{name}::{sort}. {body})") bodyGoalText
-          let goalText := if strictCertContainsLet info.type then letGoalText else
+          let goalText := if strictCertContainsLet info.type && hasNatAddNormalization then goalText
+            else if strictCertContainsLet info.type then letGoalText else
             match certificate.formula with
             | .stringEq _ _ => bodyGoalText
             | _ => goalText
+          let emittedDataNames := if strictCertContainsLet info.type && hasNatAddNormalization then
+              certificate.dataNames.extract 0 (min certificate.dataNames.size (strictCertLeadingDataBinderCount info.type))
+            else certificate.dataNames
           let valuation := "(\\<lambda>i. nth [" ++
-            String.intercalate ", " certificate.propNames.toList ++ "] i)"
-          let natValuation := "[" ++ String.intercalate ", " certificate.natNames.toList ++ "]"
-          let listValuation := "[" ++ String.intercalate ", " certificate.listNames.toList ++ "]"
-          let arrayValuation := "[" ++ String.intercalate ", " certificate.arrayNames.toList ++ "]"
-          let boolValuation := "[" ++ String.intercalate ", " certificate.boolNames.toList ++ "]"
+            String.intercalate ", " (certificate.propNames.map fun name => if emittedDataNames.contains name then name else "True").toList ++ "] i)"
+          let natValuation := "[" ++ String.intercalate ", " (certificate.natNames.map fun name => if emittedDataNames.contains name then name else "(0::nat)").toList ++ "]"
+          let listValuation := "[" ++ String.intercalate ", " (certificate.listNames.map fun name => if emittedDataNames.contains name then name else "([]::nat list)").toList ++ "]"
+          let arrayValuation := "[" ++ String.intercalate ", " (certificate.arrayNames.map fun name => if emittedDataNames.contains name then name else "[]").toList ++ "]"
+          let boolValuation := "[" ++ String.intercalate ", " (certificate.boolNames.map fun name => if emittedDataNames.contains name then name else "False").toList ++ "]"
           let listValueUnfolding := if certificate.listNames.isEmpty then "" else " strict_cert_list_value.simps"
           let arrayValueUnfolding := if certificate.arrayNames.isEmpty then "" else " strict_cert_array_value.simps"
           let boolValueUnfolding := " strict_cert_bool_value.simps"
-          let fixed := String.intercalate "\n" <| certificate.dataNames.toList.map fun name =>
+          let fixed := String.intercalate "\n" <| emittedDataNames.toList.map fun name =>
             s!"  fix {name} :: {if certificate.listNames.contains name then "\"(nat list)\"" else if certificate.arrayNames.contains name then "\"strict_cert_array\"" else if certificate.natNames.contains name then "nat" else "bool"}"
           let checker := s!"lemma {checkerName}: \"strict_cert_check [] ({proofTermText}) ({formulaText})\"\n" ++
             "  by (simp add: strict_cert_check.simps)\n"
-          let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
+          let proofStart := if emittedDataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let normalizationName := s!"strict_cert_normalization_{lemmaName}"
           let useNatAddNormalization := hasNatAddNormalization && sourceBodyGoalText != bodyGoalText
           let normalizationFacts? ← attemptMetaBounded 5000 (strictCertNatAddNormalizationFacts info.type)
@@ -10479,16 +10571,26 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
             | some (.ok facts) => facts
             | _ => #[]
           if useNatAddNormalization && normalizationFacts.isEmpty then
-            let why := "closed Nat addition normalization witness unavailable"
+            let why := match normalizationFacts? with
+              | some (.error error) => s!"closed Nat addition normalization witness unavailable: {error}"
+              | _ => "closed Nat addition normalization witness unavailable"
             out := out ++ strictProofRejectComment env n.toString why sourceLine axs info.type value ++ "\n"
             IO.println s!"PROOF_TERM_REJECT {n} {why}"
             continue
           let normalization := if !useNatAddNormalization then "" else
+            let hasSourceLet := sourceBodyGoalText.contains "let "
+            let normalizationFinish := if hasSourceLet then
+                s!"\n    unfolding Let_def\n    by ({String.intercalate "; " (normalizationFacts.toList.zipIdx.map fun (_, index) => s!"simp only: {normalizationName}_add_{index}")}; simp only: HOL.simp_thms; rule refl)\n"
+              else
+                s!" by ({String.intercalate "; " (normalizationFacts.toList.zipIdx.map fun (_, index) => s!"simp only: {normalizationName}_add_{index}")}; rule refl)\n"
             String.join (normalizationFacts.toList.zipIdx.map fun ((source, rules), index) =>
               s!"  have {normalizationName}_add_{index}: \"{source}\" by (simp only: {rules})\n") ++
-            s!"  have {normalizationName}: \"({sourceBodyGoalText}) = ({bodyGoalText})\" by ({String.intercalate "; " (normalizationFacts.toList.zipIdx.map fun (_, index) => s!"simp only: {normalizationName}_add_{index}")}; rule refl)\n"
+            s!"  have {normalizationName}: \"({sourceBodyGoalText}) = ({bodyGoalText})\"" ++ normalizationFinish
           let normalizedShow := if useNatAddNormalization then
-              s!"  show \"{sourceBodyGoalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
+              if sourceBodyGoalText.contains "let " then
+                s!"  show \"{sourceBodyGoalText}\" by (rule iffD2[OF {normalizationName} strict_cert_valid_{lemmaName}])\nqed"
+              else
+                s!"  show \"{sourceBodyGoalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
             else
               s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           if !strictCertificateDefined then

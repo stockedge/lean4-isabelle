@@ -989,7 +989,7 @@ test('normalizes only closed Nat addition through the exact exported standard de
       nestedResult.normalizationFacts[1].source.includes('(2::nat)')&&
       !nestedResult.normalizationFacts[1].source.includes('(4::nat)'),
     'outer addition witness must be ordered before its nested operand witness')
-  assert.match(nestedResult.normalizationProof,/simp only: strict_cert_normalization_add_0; simp only: strict_cert_normalization_add_1; rule refl/,
+  assert.match(nestedResult.normalizationProof,/by \(simp only: strict_cert_normalization_add_0; simp only: strict_cert_normalization_add_1; rule refl\)/,
     'nested addition rewrites must apply from the outer operation inward')
   assert.throws(()=>assertStrictSourceCertificateBlock({block:block.replace(`unfolding ${normalizationName}`,''),
     name,line,lemma,checker,marker,proofTermMarker,typeRawJson,valueRawJson,dependencyEnvRawJson,
@@ -1039,6 +1039,27 @@ test('preserves closed Nat addition in proof-binder premises with an exact whole
   assert.match(result.goalText,/\\<longrightarrow> True/)
   assert.match(result.bodyGoalText,/\(5::nat\) = \(5::nat\)/)
   assert.doesNotMatch(result.bodyGoalText,/\(2::nat\) \+ \(3::nat\)/)
+
+  const letPremise=letE('x',natType,canonicalOfNat(1),
+    natEq(addNat(bvar(0),canonicalOfNat(1)),letE('y',natType,canonicalOfNat(2),bvar(0))))
+  const letType=forall('h',letPremise,constExpr('True'))
+  const letValue=lam('h',letPremise,constExpr('True.intro'))
+  const letResult=reconstructStrictSourceCertificate({typeRaw:letType,valueRaw:letValue,
+    dependencyEvidence:[...natAddDependencyEvidence].sort((left,right)=>left.name<right.name?-1:left.name>right.name?1:0)})
+  assert.equal(letResult.formula,'SCImp (SCNatEq (SCNatOfNat 2) (SCNatOfNat 2)) (SCTrue)')
+  assert.match(letResult.sourceBodyGoalText,/let x0 = \(\(1::nat\) :: nat\) in/)
+  assert.match(letResult.sourceBodyGoalText,/x0 \+ \(1::nat\)/)
+  assert.equal(letResult.normalization,true)
+
+  const nestedLets=letE('a',natType,canonicalOfNat(2),natEq(
+    letE('x',natType,bvar(0),bvar(0)),
+    letE('y',natType,addNat(bvar(0),canonicalOfNat(0)),bvar(0))))
+  const nestedLetResult=reconstructStrictSourceCertificate({typeRaw:nestedLets,
+    valueRaw:eqRefl(canonicalOfNat(2)),
+    dependencyEvidence:[...natAddDependencyEvidence].sort((left,right)=>left.name<right.name?-1:left.name>right.name?1:0)})
+  assert.equal(nestedLetResult.goalText,nestedLetResult.sourceBodyGoalText)
+  assert.equal(nestedLetResult.sourceBodyGoalText,
+    '(let x0 = ((2::nat) :: nat) in ((let x1 = (x0 :: nat) in x1) = (let x1 = ((x0 + (0::nat)) :: nat) in x1)))')
 })
 
 test('recursively checks exact generated private proof auxiliaries and rejects cycles, axioms, and forged evidence',()=>{

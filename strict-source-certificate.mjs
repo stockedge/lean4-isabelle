@@ -107,7 +107,7 @@ function natTermOfUncached(context,expr,recurse){
   if(expr?.kind==='letE'){
     if(stableJson(expr.domain)!==stableJson(natType))fail('Nat let binder domain is not exactly Nat')
     const term=recurse(context,expr.value)
-    return recurse([...context,{kind:'letNat',term}],expr.body)
+    return recurse([...context,{kind:'letNat',term,sourceValue:expr.value}],expr.body)
   }
   const index=bvarIndex(expr)
   if(index!==undefined){
@@ -310,7 +310,7 @@ function validateLetValue(context,domain,value){
 
 function letBindingOf(context,domain,value){
   if(sortZero(domain))return {kind:'letProp',formula:formulaOf(context,value)}
-  if(stableJson(domain)===stableJson(natType))return {kind:'letNat',term:natTermOf(context,value)}
+  if(stableJson(domain)===stableJson(natType))return {kind:'letNat',term:natTermOf(context,value),sourceValue:value}
   if(stableJson(domain)===stableJson(boolType))return {kind:'letBool',term:boolTermOf(context,value)}
   if(isNatListType(domain))return {kind:'letList',term:listTermOf(context,value)}
   if(isNatArrayType(domain))return {kind:'letArray',term:arrayTermOf(context,value)}
@@ -319,13 +319,26 @@ function letBindingOf(context,domain,value){
 }
 
 function exactZetaNormalize(context,rawExpr){
-  let expr=stripMetadata(rawExpr)
-  while(expr?.kind==='letE'){
+  const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
     // Validate each local definition at its exact supported carrier before zeta
     // substitution; this is syntactic normalization, not an unchecked defeq.
     letBindingOf(context,expr.domain,expr.value)
-    expr=stripMetadata(instantiateExpr(expr.body,expr.value))
+    return exactZetaNormalize(context,instantiateExpr(expr.body,expr.value))
   }
+  if(expr?.kind==='app')return {...expr,
+    function:exactZetaNormalize(context,expr.function),argument:exactZetaNormalize(context,expr.argument)}
+  if(expr?.kind==='forallE'||expr?.kind==='lam'){
+    const domain=exactZetaNormalize(context,expr.domain)
+    const binder=sortZero(domain)?{kind:'atom'}:
+      stableJson(domain)===stableJson(natType)?{kind:'nat'}:
+      stableJson(domain)===stableJson(boolType)?{kind:'bool'}:
+      isNatListType(domain)?{kind:'list'}:
+      isNatArrayType(domain)?{kind:'array'}:{kind:'proof',formula:formulaOf(context,domain)}
+    return {...expr,domain,body:exactZetaNormalize([...context,binder],expr.body)}
+  }
+  if(expr?.kind==='mdata')return {...expr,body:exactZetaNormalize(context,expr.body)}
+  if(expr?.kind==='proj')return {...expr,structure:exactZetaNormalize(context,expr.structure)}
   return expr
 }
 
@@ -614,6 +627,26 @@ function collectRawConstants(expr,result=new Set()){
     else if(value&&typeof value==='object')collectRawConstants(value,result)
   }
   return result
+}
+
+function containsRawLet(expr){
+  if(!expr||typeof expr!=='object')return false
+  if(expr.kind==='letE')return true
+  return Object.values(expr).some(value=>Array.isArray(value)?value.some(containsRawLet):containsRawLet(value))
+}
+
+function leadingDataBinderCount(rawExpr){
+  let expr=stripMetadata(rawExpr),count=0
+  while(expr&&typeof expr==='object'){
+    if(expr.kind==='letE'){expr=stripMetadata(expr.body);continue}
+    if(expr.kind!=='forallE')break
+    const domain=exactZetaNormalize([],expr.domain)
+    if(!sortZero(domain)&&stableJson(domain)!==stableJson(natType)&&
+        !isNatListType(domain)&&!isNatArrayType(domain)&&stableJson(domain)!==stableJson(boolType))break
+    count++
+    expr=stripMetadata(expr.body)
+  }
+  return count
 }
 
 function expectedSourceDependencyClosure(roots,evidence){
@@ -988,6 +1021,24 @@ function formulaAsGoal(formula,propNames,natNames,listNames,arrayNames,boolNames
 
 function natTermSourceGoal(context,rawExpr,natNames){
   const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
+    const binding=letBindingOf(context,expr.domain,expr.value)
+    if(binding.kind==='letNat'){
+      const name=`x${context.length}`
+      const value=natTermSourceGoal(context,expr.value,natNames)
+      const body=natTermSourceGoal([...context,{...binding,sourceName:name}],expr.body,natNames)
+      return `(let ${name} = (${value} :: nat) in ${body})`
+    }
+    return natTermSourceGoal([...context,binding],expr.body,natNames)
+  }
+  const index=bvarIndex(expr)
+  if(index!==undefined){
+    const position=context.length-1-index
+    const binder=context[position]
+    if(binder?.kind==='letNat'&&binder.sourceName!==undefined)return binder.sourceName
+    if(binder?.kind==='letNat'&&binder.sourceValue!==undefined)
+      return natTermSourceGoal(context.slice(0,position),binder.sourceValue,natNames)
+  }
   const addition=namedApp(expr,'HAdd.hAdd',6,[{kind:'zero'},{kind:'zero'},{kind:'zero'}])
   if(addition){
     const expected=appExpr(rawConst('instHAdd',[{kind:'zero'}]),natType,rawConst('instAddNat'))
@@ -999,6 +1050,17 @@ function natTermSourceGoal(context,rawExpr,natNames){
 
 function formulaSourceGoal(context,rawExpr,propNames,natNames,listNames,arrayNames,boolNames){
   const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
+    const binding=letBindingOf(context,expr.domain,expr.value)
+    if(binding.kind==='letNat'){
+      const name=`x${context.filter(binder=>binder.kind!=='proof').length}`
+      const value=natTermSourceGoal(context,expr.value,natNames)
+      const body=formulaSourceGoal([...context,{...binding,sourceName:name}],expr.body,
+        propNames,natNames,listNames,arrayNames,boolNames)
+      return `(let ${name} = (${value} :: nat) in ${body})`
+    }
+    return formulaSourceGoal([...context,binding],expr.body,propNames,natNames,listNames,arrayNames,boolNames)
+  }
   const equality=namedApp(expr,'Eq',3,natReflLevels)??namedApp(expr,'Eq',3,[{kind:'zero'}])
   if(equality&&stableJson(equality[0])===stableJson(natType))
     return `(${natTermSourceGoal(context,equality[1],natNames)} = ${natTermSourceGoal(context,equality[2],natNames)})`
@@ -1018,53 +1080,74 @@ function formulaSourceGoal(context,rawExpr,propNames,natNames,listNames,arrayNam
   return formulaAsGoal(formulaOf(context,expr),propNames,natNames,listNames,arrayNames,boolNames,true)
 }
 
-function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[],listNames=[],arrayNames=[],boolNames=[]){
+function rawNatLetCount(expr){
+  if(!expr||typeof expr!=='object')return 0
+  const own=expr.kind==='letE'&&stableJson(stripMetadata(expr.domain))===stableJson(natType)?1:0
+  let nested=0
+  for(const value of Object.values(expr)){
+    if(Array.isArray(value))for(const item of value)nested+=rawNatLetCount(item)
+    else if(value&&typeof value==='object')nested+=rawNatLetCount(value)
+  }
+  return own+nested
+}
+
+function goalFromExpr(context,rawExpr,dataNames,propNames=[],natNames=[],listNames=[],arrayNames=[],boolNames=[],sourceOffset=0){
   const expr=stripMetadata(rawExpr)
   if(expr?.kind==='letE'){
     const binding=letBindingOf(context,expr.domain,expr.value)
-    return goalFromExpr([...context,binding],expr.body,dataNames,propNames,natNames,listNames,arrayNames,boolNames)
+    const sourceName=binding.kind==='letNat'?`x${context.length}`:undefined
+    const scopedBinding=sourceName===undefined?binding:{...binding,sourceName}
+    const rest=goalFromExpr([...context,scopedBinding],expr.body,dataNames,propNames,natNames,listNames,arrayNames,boolNames,sourceOffset)
+    if(binding.kind==='letNat'){
+      const value=natTermSourceGoal(context,expr.value,natNames)
+      rest.full=`(let ${sourceName} = (${value} :: nat) in ${rest.full})`
+    }
+    return rest
   }
   if(expr?.kind==='forallE'){
     const domain=exactZetaNormalize(context,expr.domain)
+    const goalBinderName=`x${dataNames.length+sourceOffset+context.filter(binder=>binder.kind==='letNat').length}`
+    const certificateBinderName=`x${dataNames.length}`
     if(sortZero(domain)){
-      const name=`x${dataNames.length}`
-      const rest=goalFromExpr([...context,{kind:'atom'}],expr.body,[...dataNames,name],[...propNames,name],natNames,listNames,arrayNames,boolNames)
+      const name=goalBinderName
+      const rest=goalFromExpr([...context,{kind:'atom'}],expr.body,[...dataNames,certificateBinderName],[...propNames,certificateBinderName],natNames,listNames,arrayNames,boolNames,sourceOffset)
       return {full:`(\\<forall>${name}::bool. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
     if(stableJson(domain)===stableJson(natType)){
-      const name=`x${dataNames.length}`
-      const rest=goalFromExpr([...context,{kind:'nat'}],expr.body,[...dataNames,name],propNames,[...natNames,name],listNames,arrayNames,boolNames)
+      const name=goalBinderName
+      const rest=goalFromExpr([...context,{kind:'nat'}],expr.body,[...dataNames,certificateBinderName],propNames,[...natNames,certificateBinderName],listNames,arrayNames,boolNames,sourceOffset)
       return {full:`(\\<forall>${name}::nat. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
     if(isNatListType(domain)){
-      const name=`x${dataNames.length}`
-      const rest=goalFromExpr([...context,{kind:'list'}],expr.body,[...dataNames,name],propNames,natNames,[...listNames,name],arrayNames,boolNames)
+      const name=goalBinderName
+      const rest=goalFromExpr([...context,{kind:'list'}],expr.body,[...dataNames,certificateBinderName],propNames,natNames,[...listNames,certificateBinderName],arrayNames,boolNames,sourceOffset)
       return {full:`(\\<forall>${name}::(nat list). ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
     if(isNatArrayType(domain)){
-      const name=`x${dataNames.length}`
-      const rest=goalFromExpr([...context,{kind:'array'}],expr.body,[...dataNames,name],propNames,natNames,listNames,[...arrayNames,name],boolNames)
+      const name=goalBinderName
+      const rest=goalFromExpr([...context,{kind:'array'}],expr.body,[...dataNames,certificateBinderName],propNames,natNames,listNames,[...arrayNames,certificateBinderName],boolNames,sourceOffset)
       return {full:`(\\<forall>${name}::strict_cert_array. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
     if(stableJson(domain)===stableJson(boolType)){
-      const name=`x${dataNames.length}`
-      const rest=goalFromExpr([...context,{kind:'bool'}],expr.body,[...dataNames,name],propNames,natNames,listNames,arrayNames,[...boolNames,name])
+      const name=goalBinderName
+      const rest=goalFromExpr([...context,{kind:'bool'}],expr.body,[...dataNames,certificateBinderName],propNames,natNames,listNames,arrayNames,[...boolNames,certificateBinderName],sourceOffset)
       return {full:`(\\<forall>${name}::bool. ${rest.full})`,body:rest.body,names:rest.names,
         propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
     }
     const premise=formulaOf(context,domain)
-    const left=formulaSourceGoal(context,domain,propNames,natNames,listNames,arrayNames,boolNames)
-    const rest=goalFromExpr([...context,{kind:'proof',formula:premise}],expr.body,dataNames,propNames,natNames,listNames,arrayNames,boolNames)
+    const left=formulaSourceGoal(context,expr.domain,propNames,natNames,listNames,arrayNames,boolNames)
+    const rest=goalFromExpr([...context,{kind:'proof',formula:premise}],expr.body,dataNames,propNames,natNames,listNames,arrayNames,boolNames,
+      sourceOffset+Math.max(0,rawNatLetCount(expr.domain)-1))
     return {full:`(${left} \\<longrightarrow> ${rest.full})`,body:rest.body,names:rest.names,
       propNames:rest.propNames,natNames:rest.natNames,listNames:rest.listNames,arrayNames:rest.arrayNames,boolNames:rest.boolNames}
   }
   const conclusion=formulaOf(context,expr)
   const body=formulaAsGoal(conclusion,propNames,natNames,listNames,arrayNames,boolNames,true)
-  const sourceBody=collectRawConstants(expr).has('HAdd.hAdd')?
+  const sourceBody=collectRawConstants(expr).has('HAdd.hAdd')||containsRawLet(expr)||context.some(binder=>binder.kind==='letNat')?
     formulaSourceGoal(context,expr,propNames,natNames,listNames,arrayNames,boolNames):body
   return {full:sourceBody,body:sourceBody,names:dataNames,propNames,natNames,listNames,arrayNames,boolNames}
 }
@@ -1099,15 +1182,16 @@ function closedNatValue(term){
 
 function closedNatAddNormalizationFacts(rawExpr){
   const found=new Map()
-  function visit(expr){
+  function visit(expr,context=[]){
     if(!expr||typeof expr!=='object')return
-    const addition=namedApp(stripMetadata(expr),'HAdd.hAdd',6,[{kind:'zero'},{kind:'zero'},{kind:'zero'}])
+    expr=stripMetadata(expr)
+    const addition=namedApp(expr,'HAdd.hAdd',6,[{kind:'zero'},{kind:'zero'},{kind:'zero'}])
     if(addition&&stableJson(addition[0])===stableJson(natType)&&
         stableJson(addition[1])===stableJson(natType)&&stableJson(addition[2])===stableJson(natType)){
-      const leftTerm=natTermOf([],addition[4]),rightTerm=natTermOf([],addition[5])
+      const leftTerm=natTermOf(context,addition[4]),rightTerm=natTermOf(context,addition[5])
       const left=closedNatValue(leftTerm),right=closedNatValue(rightTerm)
       if(left!==undefined&&right!==undefined){
-        const leftText=natTermSourceGoal([],addition[4],[]),rightText=natTermSourceGoal([],addition[5],[])
+        const leftText=natTermSourceGoal(context,addition[4],[]),rightText=natTermSourceGoal(context,addition[5],[])
         const resultText=`(${left+right}::nat)`
         const source=`((${leftText} + ${rightText}) = ${resultText})`
         const hasSmallLiteral=left<=1n||right<=1n
@@ -1117,12 +1201,29 @@ function closedNatAddNormalizationFacts(rawExpr){
         found.set(source,{source,rules})
       }
     }
+    if(expr.kind==='letE'){
+      const binding=letBindingOf(context,expr.domain,expr.value)
+      visit(expr.value,context)
+      visit(expr.body,[...context,binding])
+      return
+    }
+    if(expr.kind==='forallE'||expr.kind==='lam'){
+      visit(expr.domain,context)
+      const domain=exactZetaNormalize(context,expr.domain)
+      const binder=sortZero(domain)?{kind:'atom'}:
+        stableJson(domain)===stableJson(natType)?{kind:'nat'}:
+        stableJson(domain)===stableJson(boolType)?{kind:'bool'}:
+        isNatListType(domain)?{kind:'list'}:
+        isNatArrayType(domain)?{kind:'array'}:{kind:'proof',formula:formulaOf(context,domain)}
+      visit(expr.body,[...context,binder])
+      return
+    }
     for(const value of Object.values(expr)){
-      if(Array.isArray(value))for(const item of value)visit(item)
-      else if(value&&typeof value==='object')visit(value)
+      if(Array.isArray(value))for(const item of value)visit(item,context)
+      else if(value&&typeof value==='object')visit(value,context)
     }
   }
-  visit(rawExpr)
+  visit(rawExpr,[])
   return [...found.values()].sort((left,right)=>left.source<right.source?-1:left.source>right.source?1:0)
 }
 
@@ -1149,11 +1250,8 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
           fail('source proof let differs from its exact source type let')
         const typeBinding=letBindingOf(context,domain,typeValue)
         const proofBinding=letBindingOf(context,proofDomain,proofValue)
-        const typeNatValue=typeBinding.kind==='letNat'?closedNatValue(typeBinding.term):undefined
-        const proofNatValue=proofBinding.kind==='letNat'?closedNatValue(proofBinding.term):undefined
-        const equivalent=typeBinding.kind==='letNat'&&proofBinding.kind==='letNat'&&
-          typeNatValue!==undefined&&proofNatValue!==undefined?
-          typeNatValue===proofNatValue:stableJson(typeBinding)===stableJson(proofBinding)
+        const equivalent=typeBinding.kind==='letNat'&&proofBinding.kind==='letNat'?
+          sameNatTerm(typeBinding.term,proofBinding.term):stableJson(typeBinding)===stableJson(proofBinding)
         if(!equivalent)fail('source proof let value differs from its exact source type let value')
         context.push(typeBinding)
         type=stripMetadata(type.body)
@@ -1208,15 +1306,26 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   for(const _premise of assumptions)proof={kind:'lam',body:proof}
   const goal=goalFromExpr([],typeRaw,[])
   const bodyGoalText=formulaAsGoal(formula,goal.propNames,goal.natNames,goal.listNames,goal.arrayNames,goal.boolNames,true)
-  const normalization=collectRawConstants(typeRaw).has('HAdd.hAdd')&&goal.full!==bodyGoalText
+  const sourceBodyGoalText=goalBodyAfterDataBinders(goal)
+  const normalization=collectRawConstants(typeRaw).has('HAdd.hAdd')&&sourceBodyGoalText!==bodyGoalText
   const normalizationFacts=normalization?closedNatAddNormalizationFacts(typeRaw):[]
   if(normalization&&!normalizationFacts.length)fail('closed Nat addition normalization has no exact arithmetic witness')
-  const sourceBodyGoalText=goalBodyAfterDataBinders(goal)
   const normalizationName='strict_cert_normalization'
+  const normalizationSteps=normalizationFacts.map((_,index)=>`simp only: ${normalizationName}_add_${index}`).join('; ')
+  const hasSourceLet=sourceBodyGoalText.includes('let ')
+  const normalizationFinish=hasSourceLet?
+    `\n    unfolding Let_def\n    by (${normalizationSteps}; simp only: HOL.simp_thms; rule refl)\n`:
+    ` by (${normalizationSteps}; rule refl)\n`
   const normalizationProof=normalizationFacts.map((fact,index)=>
     `  have ${normalizationName}_add_${index}: "${fact.source}" by (simp only: ${fact.rules})\n`).join('')+
-    `  have ${normalizationName}: "(${sourceBodyGoalText}) = (${bodyGoalText})" by (${normalizationFacts.map((_,index)=>`simp only: ${normalizationName}_add_${index}`).join('; ')}; rule refl)\n`
-  return {formula:formulaText(formula),proof:proofText(proof),goalText:goal.full,
+    `  have ${normalizationName}: "(${sourceBodyGoalText}) = (${bodyGoalText})"${normalizationFinish}`
+  const goalText=containsRawLet(typeRaw)&&!collectRawConstants(typeRaw).has('HAdd.hAdd')?
+    goal.names.slice().reverse().reduce((body,name)=>{
+      const sort=goal.listNames.includes(name)?'(nat list)':goal.arrayNames.includes(name)?'strict_cert_array':
+        goal.natNames.includes(name)?'nat':'bool'
+      return `(\\<forall>${name}::${sort}. ${body})`
+    },bodyGoalText):goal.full
+  return {formula:formulaText(formula),proof:proofText(proof),goalText,
     bodyGoalText,dataNames:goal.names,propNames:goal.propNames,natNames:goal.natNames,
     listNames:goal.listNames,arrayNames:goal.arrayNames,
     ...(goal.boolNames.length?{boolNames:goal.boolNames}:{}),
@@ -1238,23 +1347,30 @@ export function assertStrictSourceCertificate({typeRawJson,valueRawJson,dependen
 export function assertStrictSourceCertificateBlock({block,name,line,lemma,checker,marker,
   proofTermMarker,typeRawJson,valueRawJson,dependencyEnvRawJson='[]',formula,proof}){
   const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson,formula,proof})
+  const rawType=JSON.parse(typeRawJson)
+  const hasRawLetNatAdd=containsRawLet(rawType)&&collectRawConstants(rawType).has('HAdd.hAdd')
+  const leadingDataNames=reconstructed.dataNames.slice(0,hasRawLetNatAdd?
+    leadingDataBinderCount(rawType):reconstructed.dataNames.length)
   const validName=`strict_cert_valid_${lemma}`
-  const valuation=`(\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i)`
-  const natValuation=`[${reconstructed.natNames.join(', ')}]`
-  const listValuation=`[${reconstructed.listNames.join(', ')}]`
-  const arrayValuation=`[${reconstructed.arrayNames.join(', ')}]`
   const boolNames=reconstructed.boolNames??[]
-  const boolValuation=`[${boolNames.join(', ')}]`
-  const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.listNames.includes(value)?'"(nat list)"':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
+  const emittedDataNames=hasRawLetNatAdd?leadingDataNames:reconstructed.dataNames
+  const valuation=`(\\<lambda>i. nth [${reconstructed.propNames.map(value=>emittedDataNames.includes(value)?value:'True').join(', ')}] i)`
+  const natValuation=`[${reconstructed.natNames.map(value=>emittedDataNames.includes(value)?value:'(0::nat)').join(', ')}]`
+  const listValuation=`[${reconstructed.listNames.map(value=>emittedDataNames.includes(value)?value:'([]::nat list)').join(', ')}]`
+  const arrayValuation=`[${reconstructed.arrayNames.map(value=>emittedDataNames.includes(value)?value:'[]').join(', ')}]`
+  const boolValuation=`[${boolNames.map(value=>emittedDataNames.includes(value)?value:'False').join(', ')}]`
+  const fixed=emittedDataNames.map(value=>`  fix ${value} :: ${reconstructed.listNames.includes(value)?'"(nat list)"':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
   const listValueUnfolding=reconstructed.listNames.length?' strict_cert_list_value.simps':''
   const arrayValueUnfolding=reconstructed.arrayNames.length?' strict_cert_array_value.simps':''
   const boolValueUnfolding=' strict_cert_bool_value.simps'
-  const proofStart=reconstructed.dataNames.length===0?'proof -\n':'proof (rule allI)+\n'
+  const proofStart=emittedDataNames.length===0?'proof -\n':'proof (rule allI)+\n'
   const normalizationName=`strict_cert_normalization_${lemma}`
   const normalization=reconstructed.normalization?
     reconstructed.normalizationProof.replaceAll('strict_cert_normalization',normalizationName):''
   const showProof=reconstructed.normalization?
-    `  show "${reconstructed.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`:
+    (hasRawLetNatAdd?
+      `  show "${reconstructed.sourceBodyGoalText}" by (rule iffD2[OF ${normalizationName} ${validName}])\nqed`:
+      `  show "${reconstructed.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`):
     `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
   const proofBody=proofStart+`${fixed}\n`+
     normalization+
