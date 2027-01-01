@@ -76,7 +76,7 @@ function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,dependencyEvidenc
   return checkerLemma+lemma
 }
 
-test('splitter independently binds True, False, and direct id source certificates',()=>{
+test('splitter independently binds True, False, and exact id source certificates',()=>{
   const trueType=rawConst('True'),trueValue=rawConst('True.intro')
   const falseType=rawForall('P',rawSort,rawForall('h',rawConst('False'),rawBvar(1)))
   const falseValue=rawLam('P',rawSort,rawLam('h',rawConst('False'),
@@ -84,6 +84,12 @@ test('splitter independently binds True, False, and direct id source certificate
   const identityType=rawForall('P',rawSort,rawForall('h',rawBvar(0),rawBvar(1)))
   const identityValue=rawLam('P',rawSort,rawLam('h',rawBvar(0),
     rawApps({kind:'const',name:'id',levels:[{kind:'zero'}]},rawBvar(1),rawBvar(0))))
+  const idLevel={kind:'param',name:'u'}
+  const identityEnvironment=[{name:'id',kind:'definition',levelParams:['u'],
+    type:{kind:'forallE',name:'α',binderInfo:'implicit',domain:{kind:'sort',level:idLevel},
+      body:rawForall('a',rawBvar(0),rawBvar(1))},
+    value:{kind:'lam',name:'α',binderInfo:'implicit',domain:{kind:'sort',level:idLevel},
+      body:rawLam('a',rawBvar(0),rawBvar(0))}}]
   const trivialType=rawConst('True'),trivialValue=rawConst('trivial')
   const trivialEnvironment=[{name:'trivial',kind:'theorem',levelParams:[],type:rawConst('True'),value:rawConst('True.intro')}]
   const nestedTrivialType=rawForall('P',rawSort,rawApps(rawConst('And'),rawConst('True'),rawConst('True')))
@@ -116,7 +122,8 @@ test('splitter independently binds True, False, and direct id source certificate
   const checkedTheory=`theory TruthCertificate imports Main begin\n${preamble}`+
     sourceCertificateBlock({id:'l0',name:'truth',line:1,typeRaw:trueType,valueRaw:trueValue})+
     sourceCertificateBlock({id:'l1',name:'false_elim',line:2,typeRaw:falseType,valueRaw:falseValue})+
-    sourceCertificateBlock({id:'l2',name:'id_wrapper',line:3,typeRaw:identityType,valueRaw:identityValue})+
+    sourceCertificateBlock({id:'l2',name:'id_wrapper',line:3,typeRaw:identityType,valueRaw:identityValue,
+      dependencyEvidence:identityEnvironment})+
     sourceCertificateBlock({id:'l3',name:'trivial_wrapper',line:4,typeRaw:trivialType,valueRaw:trivialValue,
       dependencyEvidence:trivialEnvironment})+
     sourceCertificateBlock({id:'l4',name:'nested_trivial',line:5,typeRaw:nestedTrivialType,
@@ -137,6 +144,8 @@ test('splitter independently binds True, False, and direct id source certificate
     trivialEnvironment,'split certificate retains its exact dependency evidence')
   assert.deepEqual(plan.certificates.find(item=>item.name==='rfl_literal').dependencyEnvRawJson,
     [rflEnvironment[1]],'split certificate retains its exact rfl declaration evidence')
+  assert.deepEqual(plan.certificates.find(item=>item.name==='id_wrapper').dependencyEnvRawJson,
+    identityEnvironment,'split certificate retains its exact id declaration evidence')
   const nestedTrivialCertificate=plan.certificates.find(item=>item.name==='nested_trivial')
   assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
   assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
