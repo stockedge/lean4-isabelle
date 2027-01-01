@@ -361,14 +361,18 @@ from exact `trivial` environment declarations and one conjunction proof whose
 still lack certificates. The accepted proof-term set remains the same 314
 source keys as measurement 15.
 
-The workflow's 20 measurements passed, but CI aggregation is still queued. The
-report below is an independent rebuild for that run; no byte-for-byte equality
-claim with the pending CI aggregate is made yet. Focused CI runs 53077390361
-and 53077397783 exposed the stale certificate count and omitted environment
-evidence for a nested `trivial` proof. The follow-up gathers that evidence from
-the structurally validated proof tree and rejects evidence present only in a
-type or metadata. These focused failures do not change the archived report's
-counts.
+All 20 CI measurements passed. The aggregate report has SHA-256
+`a8c43636efa4a46763ec184cfed2ec0e3d9696ac0379803e4f5922ae9fdc250e` and is
+byte-identical to the independent rebuild archived below; its Git blob is
+`658bf52c61aca815e51dced17159bf53d0bd830c`. Only the full-coverage gate failed,
+because 143 accepted proof terms still lack source certificates and 20,655
+candidates remain unresolved.
+
+Focused CI run 53077390361 exposed a stale certificate count. Full survey run
+53077397783 failed shard 3 because environment evidence for a nested
+`trivial` proof was omitted. The follow-up gathers that evidence from the
+structurally validated proof tree and rejects evidence present only in a type
+or metadata. These failures do not change the archived report's counts.
 
 The durable independent report is
 [`proof-term-coverage-53080320331.json`](../reports/proof-term-coverage-53080320331.json),
