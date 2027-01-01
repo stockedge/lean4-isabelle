@@ -76,6 +76,7 @@ function namedApp(expr,name,arity,levels=[]){
 }
 
 const natType={kind:'const',name:'Nat',levels:[]}
+const propType={kind:'sort',level:{kind:'zero'}}
 const boolType={kind:'const',name:'Bool',levels:[]}
 const natArrayType={kind:'app',function:{kind:'const',name:'Array',levels:[{kind:'zero'}]},argument:natType}
 const natReflLevels=[{kind:'succ',of:{kind:'zero'}}]
@@ -275,6 +276,8 @@ function formulaOf(context,rawExpr){
       return {kind:'arrayEq',left:arrayTermOf(context,equality[1]),right:arrayTermOf(context,equality[2])}
     if(exactConst(equality[0],'String'))
       return {kind:'stringEq',left:stringLiteralTerm(equality[1]),right:stringLiteralTerm(equality[2])}
+    if(stableJson(equality[0])===stableJson(propType))
+      return {kind:'propEq',left:formulaOf(context,equality[1]),right:formulaOf(context,equality[2])}
     fail('certificate equality carrier is not exactly Nat, Bool, List Nat, Array Nat, or String')
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq')
@@ -302,6 +305,7 @@ function formulaText(formula){
   if(formula.kind==='listEq')return `SCListEq (SCListVariable (${isabelleNat(formula.left.index)})) (SCListVariable (${isabelleNat(formula.right.index)}))`
   if(formula.kind==='arrayEq')return `SCArrayEq (SCArrayVariable (${isabelleNat(formula.left.index)})) (SCArrayVariable (${isabelleNat(formula.right.index)}))`
   if(formula.kind==='stringEq')return `SCStringEq (${stringTermText(formula.left)}) (${stringTermText(formula.right)})`
+  if(formula.kind==='propEq')return `SCPropEq (${formulaText(formula.left)}) (${formulaText(formula.right)})`
   if(formula.kind==='propEqTrue')return `SCPropEqTrue (${formulaText(formula.proposition)})`
   return formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
@@ -592,6 +596,7 @@ function proofText(proof){
   if(proof.kind==='stringRefl'||proof.kind==='stringRfl')return `SCStringRefl (${stringTermText(proof.term)})`
   if(proof.kind==='natSymm')return `SCNatSymm (${natTermText(proof.left)}) (${natTermText(proof.right)}) (${proofText(proof.proof)})`
   if(proof.kind==='natTrans')return `SCNatTrans (${natTermText(proof.left)}) (${natTermText(proof.middle)}) (${natTermText(proof.right)}) (${proofText(proof.leftProof)}) (${proofText(proof.rightProof)})`
+  if(proof.kind==='propMpr')return `SCPropMpr (${formulaText(proof.left)}) (${formulaText(proof.right)}) (${proofText(proof.equalityProof)}) (${proofText(proof.argumentProof)})`
   if(proof.kind==='eqSelf')return `SCEqSelf (${proofText(proof.proof)})`
   if(proof.kind==='ofEqTrue')return `SCOfEqTrue (${proofText(proof.proof)})`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
@@ -722,6 +727,23 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='Eq.refl')
     fail('Eq.refl has an unsupported exact universe or application shape')
+  const eqMpr=namedApp(expr,'Eq.mpr',4,[{kind:'zero'}])
+  if(eqMpr){
+    const [left,right,equality,argument]=eqMpr
+    const leftFormula=formulaOf(context,left)
+    const rightFormula=formulaOf(context,right)
+    const equalityProof=proofOf(context,equality,dependencyEvidence,dependencyStack)
+    if(stableJson(equalityProof.formula)!==stableJson({kind:'propEq',left:leftFormula,right:rightFormula}))
+      fail('Eq.mpr equality premise differs from its exact proposition endpoints')
+    const argumentProof=proofOf(context,argument,dependencyEvidence,dependencyStack)
+    if(stableJson(argumentProof.formula)!==stableJson(rightFormula))
+      fail('Eq.mpr argument differs from its exact right proposition endpoint')
+    return {proof:{kind:'propMpr',left:leftFormula,right:rightFormula,
+      equalityProof:equalityProof.proof,argumentProof:argumentProof.proof},formula:leftFormula,
+      dependencies:[...equalityProof.dependencies,...argumentProof.dependencies]}
+  }
+  if(expressionHead?.kind==='const'&&expressionHead.name==='Eq.mpr')
+    fail('Eq.mpr has an unsupported exact universe or application shape')
   const rfl=namedApp(expr,'rfl',2,natReflLevels)
   if(rfl){
     if(!certifiedSourceDependency(dependencyEvidence,'rfl'))

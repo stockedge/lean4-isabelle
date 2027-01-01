@@ -49,6 +49,7 @@ const selected = [
   'strict_eq_mpr_prop',
   'strict_eq_mp_propext',
   'strict_eq_mpr_propext',
+  'strict_reject_eq_mpr_data',
   'strict_of_eq_true',
   'strict_simp_all_eq_true',
   'strict_reprove_two_plus_two',
@@ -102,6 +103,7 @@ const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
 const expectedCertificateNames=[
   'strict_id_wrapper','strict_imp_elim','strict_same_type_second_slot','strict_cert_and_intro',
+  'strict_eq_mpr_prop',
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
   'strict_eq_symm','strict_eq_trans','strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
@@ -119,6 +121,20 @@ const expectedCertificateNames=[
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
+const eqMprMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_eq_mpr_prop'))
+const eqMprCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_mpr_prop'))
+assert.ok(eqMprMarker&&eqMprCertificate,'exact proposition Eq.mpr must receive a source certificate')
+assert.equal(eqMprCertificate.formula,
+  'SCImp (SCPropEq (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))')
+assert.equal(eqMprCertificate.proof,
+  'SCLam (SCLam (SCPropMpr (SCAtom 0) (SCAtom (Suc 0)) (SCHyp (Suc 0)) (SCHyp 0)))')
+const eqMprCertificateLine=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&
+  line.includes('strict_eq_mpr_prop'))
+assert.ok(eqMprCertificateLine,'Eq.mpr source certificate must include its frozen raw AST evidence')
+assert.throws(()=>splitStrictProofTheory(theory.replace(eqMprCertificateLine,
+  eqMprCertificateLine.replace('SCPropMpr (SCAtom 0) (SCAtom (Suc 0))',
+    'SCPropMpr (SCAtom (Suc 0)) (SCAtom 0)'))),/does not match|differs|certificate/,
+  'changing the Eq.mpr source endpoints must fail independent AST reconstruction')
 for(const name of ['strict_id_wrapper','strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)
@@ -253,6 +269,7 @@ const expectedRejected = [
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
+  'strict_reject_eq_mpr_data',
   'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed',
   'strict_reject_binder_nat_add',
   'strict_cert_refl_nat_ofNat', 'strict_reject_proof_hole_eq_trans','strict_reject_refl_array_int'

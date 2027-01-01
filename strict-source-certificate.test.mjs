@@ -29,6 +29,8 @@ const stringEq=(left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
 const eqRefl=value=>apps({kind:'const',name:'Eq.refl',levels:[{kind:'succ',of:{kind:'zero'}}]},natType,value)
 const eqAt=(carrier,left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
   apps({kind:'const',name:'Eq',levels},carrier,left,right)
+const eqMpr=(left,right,equality,argument)=>apps(
+  {kind:'const',name:'Eq.mpr',levels:[{kind:'zero'}]},left,right,equality,argument)
 const eqReflAt=(carrier,value,levels=[{kind:'succ',of:{kind:'zero'}}])=>
   apps({kind:'const',name:'Eq.refl',levels},carrier,value)
 const boolTrue=constExpr('Bool.true')
@@ -75,6 +77,40 @@ test('reconstructs exact first and second references among same-typed assumption
       bodyGoalText:'(x0 \\<longrightarrow> (x0 \\<longrightarrow> x0))',dataNames:['x0'],propNames:['x0'],natNames:[],listNames:[],arrayNames:[]})
   assertStrictSourceCertificate(first)
   assertStrictSourceCertificate(second)
+})
+
+test('reconstructs exact Eq.mpr over proposition equality with recursive premises',()=>{
+  const type=forall('P',sortProp,forall('Q',sortProp,
+    forall('h',eqAt(sortProp,bvar(1),bvar(0)),forall('hQ',bvar(1),bvar(3)))))
+  const proof=lam('P',sortProp,lam('Q',sortProp,
+    lam('h',eqAt(sortProp,bvar(1),bvar(0)),
+      lam('hQ',bvar(1),eqMpr(bvar(3),bvar(2),bvar(1),bvar(0))))))
+  const certificate=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof})
+  assert.equal(certificate.formula,
+    'SCImp (SCPropEq (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))')
+  assert.equal(certificate.proof,
+    'SCLam (SCLam (SCPropMpr (SCAtom 0) (SCAtom (Suc 0)) (SCHyp (Suc 0)) (SCHyp 0)))')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(type),valueRawJson:JSON.stringify(proof),
+    formula:certificate.formula,proof:certificate.proof})
+
+  const typeWithProps=forall('P',sortProp,forall('Q',sortProp,
+    forall('h',eqAt(sortProp,bvar(1),bvar(0)),forall('hQ',bvar(1),bvar(3)))))
+  const dataEquality=eqMpr(natType,natType,eqReflAt(natType,natLit(1)),eqReflAt(natType,natLit(1)))
+  assert.throws(()=>reconstructStrictSourceCertificate({
+    typeRaw:forall('h',eqAt(natType,natLit(1),natLit(1)),
+      eqAt(natType,natLit(1),natLit(1))),valueRaw:lam('h',
+        eqAt(natType,natLit(1),natLit(1)),dataEquality)}),/formula node|proposition atom|Eq\.mpr/)
+  const badEndpoints=lam('P',sortProp,lam('Q',sortProp,
+    lam('h',eqAt(sortProp,bvar(1),bvar(0)),lam('hQ',bvar(1),
+      eqMpr(bvar(3),bvar(3),bvar(1),bvar(0))))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:typeWithProps,valueRaw:badEndpoints}),
+    /equality premise differs|argument differs/)
+  const wrongUniverseProof=lam('P',sortProp,lam('Q',sortProp,
+    lam('h',eqAt(sortProp,bvar(1),bvar(0)),lam('hQ',bvar(1),
+      apps({kind:'const',name:'Eq.mpr',levels:[{kind:'succ',of:{kind:'zero'}}]},
+        bvar(3),bvar(2),bvar(1),bvar(0))))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:typeWithProps,valueRaw:wrongUniverseProof}),
+    /unsupported exact universe/)
 })
 
 test('rejects changed raw expression payloads and coordinated checker-slot mutations',()=>{
