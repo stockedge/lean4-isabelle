@@ -192,6 +192,95 @@ export function assertInventoryBinding(meta,inventoryBytes){
   assert.equal(meta.inventorySha256,sha(inventoryBytes),'wrong source inventory hash')
 }
 
+export function assertStrictInputProvenance({provenance,upstreamFile,upstreamCommit,inventorySha256,
+  inventorySourceSha256,sourceBytes,expectedInputBytes,expectedCandidates,artifactBytes}){
+  assert.ok(provenance&&provenance.schema==='strict-source-input-v1',
+    'missing strict rewritten-input provenance')
+  assert.equal(provenance.upstreamFile,upstreamFile,'strict input is bound to another upstream file')
+  assert.equal(provenance.upstreamCommit,upstreamCommit,'strict input is bound to another upstream commit')
+  assert.equal(provenance.inventorySha256,inventorySha256,'strict input is bound to another pinned inventory')
+  assert.match(provenance.rawUpstreamSha256,/^[a-f0-9]{64}$/,'invalid raw upstream source hash')
+  assert.equal(provenance.rawUpstreamSha256,sha(sourceBytes),'raw upstream source bytes changed')
+  assert.equal(provenance.rawUpstreamSha256,inventorySourceSha256,
+    'raw upstream source hash differs from the pinned inventory')
+  assert.equal(provenance.rawUpstreamByteLength,sourceBytes.length,'raw upstream source byte length changed')
+  assert.equal(provenance.inputStatus,'created','strict input evidence does not record a created input')
+  assert.equal(provenance.inputReason,null,'created strict input has an unexpected omission reason')
+  assert.deepEqual(provenance.rewrittenCandidates,expectedCandidates,
+    'rewritten candidate list differs from the deterministic pinned-source selection')
+  assert.match(provenance.rewrittenInputSha256,/^[a-f0-9]{64}$/,'invalid rewritten input hash')
+  assert.equal(provenance.rewrittenInputSha256,sha(expectedInputBytes),
+    'rewritten Lean input differs from the exact pinned-source rewrite')
+  assert.equal(provenance.rewrittenInputByteLength,expectedInputBytes.length,
+    'rewritten Lean input byte length changed')
+  assert.ok(typeof provenance.inputArtifact==='string'&&provenance.inputArtifact===
+    provenance.inputArtifact.split(/[\\/]/).at(-1)&&provenance.inputArtifact.endsWith('.lean'),
+    'unsafe rewritten Lean input artifact path')
+  assert.deepEqual(Buffer.from(artifactBytes),Buffer.from(expectedInputBytes),
+    'stored rewritten Lean input bytes differ from the exact pinned-source rewrite')
+  assert.equal(sha(artifactBytes),provenance.rewrittenInputSha256,
+    'stored rewritten Lean input artifact hash changed')
+  return true
+}
+
+export function assertStrictInputProvenanceManifest({schema,manifestName,manifestRows,resultRows}){
+  assert.equal(schema,'strict-source-input-v1','missing strict source provenance schema')
+  assert.equal(manifestName,'source-input-provenance.jsonl','missing strict source provenance manifest')
+  const byFile=new Map(),artifacts=new Set()
+  const noInputReasons=new Set(['official-elab-uncovered','negative-suite','unreachable-after-exit','verif-build-error'])
+  for(const provenance of manifestRows){
+    assert.equal(provenance.schema,schema,'invalid strict source provenance entry')
+    assert.ok(typeof provenance.upstreamFile==='string'&&!byFile.has(provenance.upstreamFile),
+      'duplicate or invalid source provenance file')
+    assert.match(provenance.rawUpstreamSha256,/^[a-f0-9]{64}$/,'invalid manifest raw source hash')
+    assert.ok(Number.isSafeInteger(provenance.rawUpstreamByteLength)&&provenance.rawUpstreamByteLength>=0,
+      'invalid manifest raw source byte length')
+    if(provenance.inputStatus==='created'){
+      assert.equal(provenance.inputReason,null,'created input has an omission reason')
+      assert.ok(Array.isArray(provenance.rewrittenCandidates)&&provenance.rewrittenCandidates.every(candidate=>
+        Array.isArray(candidate)&&candidate.length===2&&Number.isSafeInteger(candidate[0])&&candidate[0]>0&&
+        ['theorem','lemma','example'].includes(candidate[1])),'invalid rewritten candidate list')
+      assert.ok(typeof provenance.inputArtifact==='string'&&
+        provenance.inputArtifact===provenance.inputArtifact.split(/[\\/]/).at(-1)&&
+        provenance.inputArtifact.endsWith('.lean')&&!artifacts.has(provenance.inputArtifact),
+        'duplicate or invalid source provenance artifact')
+      assert.match(provenance.rewrittenInputSha256,/^[a-f0-9]{64}$/,'invalid manifest rewritten input hash')
+      assert.ok(Number.isSafeInteger(provenance.rewrittenInputByteLength)&&provenance.rewrittenInputByteLength>=0,
+        'invalid manifest rewritten input byte length')
+      artifacts.add(provenance.inputArtifact)
+    }else{
+      assert.equal(provenance.inputStatus,'not-created','invalid strict input status')
+      assert.ok(noInputReasons.has(provenance.inputReason),'invalid strict input omission reason')
+      assert.deepEqual(provenance.rewrittenCandidates,[],'uncreated input has rewritten candidates')
+      assert.equal(provenance.inputArtifact,null,'uncreated input has an artifact path')
+      assert.equal(provenance.rewrittenInputSha256,null,'uncreated input has an input hash')
+      assert.equal(provenance.rewrittenInputByteLength,null,'uncreated input has an input byte length')
+    }
+    byFile.set(provenance.upstreamFile,provenance)
+  }
+  const results=new Map()
+  for(const row of resultRows){
+    assert.ok(typeof row.file==='string'&&!results.has(row.file),'duplicate or invalid source result file')
+    results.set(row.file,row)
+    const provenance=byFile.get(row.file)
+    if(provenance?.inputStatus==='created')
+      assert.deepEqual(row.proofTermEvidence?.sourceProvenance,provenance,
+        `${row.file}: proof evidence was removed from or differs from the input provenance manifest`)
+    else assert.equal(row.proofTermEvidence,undefined,
+      `${row.file}: proof evidence exists without a rewritten Lean input`)
+  }
+  for(const file of byFile.keys()){
+    const row=results.get(file)
+    const provenance=byFile.get(file)
+    assert.ok(row,`${file}: input provenance manifest has no selected result row`)
+    if(provenance.inputStatus==='created')
+      assert.ok(row.proofTermEvidence,`${file}: input artifact has no strict proof evidence record`)
+    else assert.equal(row.proofTermEvidence,undefined,
+      `${file}: no-input inventory row has strict proof evidence`)
+  }
+  return byFile
+}
+
 export function assertAcceptedEvidence({accepted,sourceCandidates,sourceText,block,sourceTheory}){
   assert.ok(sourceMarkerMatches({marker:accepted,candidates:sourceCandidates,sourceText}),
     'accept marker does not match pinned source inventory')

@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync,mkdirSync,appendFileSync,rmSync,existsSync} f
 import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {delimiter,resolve} from 'node:path'
-import {readFixture} from './fixture.mjs'
+import {readFixtureBytes,readPinnedFixturesBytes} from './fixture.mjs'
 import {rejectedFalse} from './negative.mjs'
 import {usesVerifLakeProject,verifBuildCommand,verifBuildFailure as getVerifBuildFailure,surveyInvocation} from './verif-survey.mjs'
 import {surveyFailureStatus} from './survey-status.mjs'
@@ -31,6 +31,8 @@ const strictFiles=(process.env.STRICT_PROOF_FILES||'').split(/\r?\n/).map(x=>x.t
 if(new Set(strictFiles).size!==strictFiles.length)throw Error('duplicate strict proof-term file filter')
 const base=resolve(strictProofTerms?'build/proof-term-survey/survey':'build/survey')
 mkdirSync(base,{recursive:true})
+const sourceInputManifest=base+'/source-input-provenance.jsonl'
+if(strictProofTerms)writeFileSync(sourceInputManifest,'')
 const bridgeBytes=readFileSync('Bridge.lean')
 const shardCount=Number(process.env.SHARD_COUNT ?? 4)
 const shard=process.env.SHARD === undefined ? null : Number(process.env.SHARD)
@@ -40,7 +42,8 @@ const runMetadata={schema:1,upstreamCommit:inventory.summary.commit,
   workflowAttempt:process.env.GITHUB_RUN_ATTEMPT??null,
   inventorySha256:createHash('sha256').update(inventoryBytes).digest('hex'),
   bridgeSha256:createHash('sha256').update(bridgeBytes).digest('hex'),shard,shardCount,shardLayout,
-  ...(strictProofTerms?{proofMode:'exact-proof-term-v1',focusedFiles:strictFiles}:{})}
+  ...(strictProofTerms?{proofMode:'exact-proof-term-v1',sourceProvenanceSchema:'strict-source-input-v1',
+    sourceProvenanceManifest:'source-input-provenance.jsonl',focusedFiles:strictFiles}:{})}
 writeFileSync(base+'/run-metadata.json',JSON.stringify(runMetadata,null,2)+'\n')
 // Keep one frontend process per fixture. Only the translator is shared.
 // A full survey always rebuilds it from this checkout before processing inputs.
@@ -126,6 +129,9 @@ const belongsToShard=(r,i)=>shard===null||shardAssignments.get(r.file)===shard
 const fileSelected=r=>strictProofTerms&&strictFiles.length?strictFiles.includes(r.file):
   (!process.argv[3] || r.file.includes(process.argv[3]))
 const selected=candidates.filter((r,i)=>belongsToShard(r,i) && fileSelected(r))
+const pinnedSourceBytesByFile=strictProofTerms
+  ? readPinnedFixturesBytes(root,selected.map(row=>row.file),inventory.summary.commit):undefined
+const sourceProvenanceByFile=new Map()
 const verifSelected=selected.filter(r=>usesVerifLakeProject(r.file))
 let verifBuildFailure
 if(verifSelected.length){
@@ -141,13 +147,20 @@ const scripts=[]
 for (const [i,r] of candidates.entries()){
   if(!belongsToShard(r,i) || !fileSelected(r)) continue
   if(i%100===0) console.log(i,candidates.length,counts)
-  const raw=readFixture(root,r.file)
-  const officialElabCandidate=isTrustedOfficialElabFile({file:r.file,source:raw,...officialElabCheckout,enabled:true})
-  if(strictProofTerms && officialElabCandidate){
-    r.officialElab='unvalidated-under-strict-proof-term-mode'
-    report(r,'strict-official-elab-uncovered',{reason:'official frontend mode has not been combined with strict proof-term mode'})
-    continue
+  const rawSourceBytes=strictProofTerms?pinnedSourceBytesByFile.get(r.file):readFixtureBytes(root,r.file)
+  if(!rawSourceBytes)throw Error('missing pinned source bytes: '+r.file)
+  const rawSourceSha256=createHash('sha256').update(rawSourceBytes).digest('hex')
+  if(strictProofTerms){
+    if(!/^[a-f0-9]{64}$/.test(r.sourceSha256)||r.sourceSha256!==rawSourceSha256)
+      throw Error('pinned inventory source hash differs from upstream Git blob: '+r.file)
+    sourceProvenanceByFile.set(r.file,{schema:'strict-source-input-v1',upstreamFile:r.file,
+      upstreamCommit:inventory.summary.commit,inventorySha256:runMetadata.inventorySha256,
+      rawUpstreamSha256:rawSourceSha256,rawUpstreamByteLength:rawSourceBytes.length,
+      inputStatus:'not-created',inputReason:'not-reached',rewrittenCandidates:[],
+      inputArtifact:null,rewrittenInputSha256:null,rewrittenInputByteLength:null})
   }
+  const raw=rawSourceBytes.toString('utf8')
+  const officialElabCandidate=isTrustedOfficialElabFile({file:r.file,source:raw,...officialElabCheckout,enabled:true})
   const officialElab=process.env.OFFICIAL_ELAB_PARITY==='1' &&
     officialElabCandidate
   if(officialElab) r.officialElab='pinned-upstream'
@@ -160,12 +173,23 @@ for (const [i,r] of candidates.entries()){
   const unreachableKeys=new Set(r.unreachable.map(({line,kind})=>`${line}:${kind}`))
   const reachableCandidates=r.candidates.filter(([line,kind])=>!unreachableKeys.has(`${line}:${kind}`))
   const lines=reachableCandidates.map(([line])=>line)
-  if (r.file.startsWith('tests/elab_fail/')) {report(r,'negative-suite');continue}
+  if(strictProofTerms && officialElabCandidate){
+    sourceProvenanceByFile.get(r.file).inputReason='official-elab-uncovered'
+    r.officialElab='unvalidated-under-strict-proof-term-mode'
+    report(r,'strict-official-elab-uncovered',{reason:'official frontend mode has not been combined with strict proof-term mode'})
+    continue
+  }
+  if (r.file.startsWith('tests/elab_fail/')) {
+    if(strictProofTerms)sourceProvenanceByFile.get(r.file).inputReason='negative-suite'
+    report(r,'negative-suite');continue
+  }
   if (lines.length===0 && r.unreachable.length) {
+    if(strictProofTerms)sourceProvenanceByFile.get(r.file).inputReason='unreachable-after-exit'
     report(r,'unreachable-after-exit')
     continue
   }
   if (usesVerifLakeProject(r.file) && verifBuildFailure) {
+    if(strictProofTerms)sourceProvenanceByFile.get(r.file).inputReason='verif-build-error'
     r.rejected=[]; r.programs=[]; r.sources=[]; r.unmapped=[]
     r.missing=lines
     report(r,'lake-build-error',{detail:verifBuildFailure});continue
@@ -175,7 +199,19 @@ for (const [i,r] of candidates.entries()){
   rmSync(output,{force:true})
   // Conservative naming pass. If a fixture cannot be elaborated in isolation
   // with these names, no theorem from it gets credit.
-  writeFileSync(input,rewriteSurveyExamples(raw,reachableCandidates))
+  const rewrittenInputBytes=Buffer.from(rewriteSurveyExamples(raw,reachableCandidates),'utf8')
+  writeFileSync(input,rewrittenInputBytes)
+  const sourceInputArtifact=`source-input-${i}.lean`
+  let sourceProvenance
+  if(strictProofTerms){
+    writeFileSync(resolve(base,sourceInputArtifact),rewrittenInputBytes)
+    sourceProvenance=sourceProvenanceByFile.get(r.file)
+    Object.assign(sourceProvenance,{inputStatus:'created',inputReason:null,
+      rewrittenCandidates:reachableCandidates.map(([line,kind])=>[line,kind]),
+      inputArtifact:sourceInputArtifact,
+      rewrittenInputSha256:createHash('sha256').update(rewrittenInputBytes).digest('hex'),
+      rewrittenInputByteLength:rewrittenInputBytes.length})
+  }
   const manifest=base+'/lines'
   writeFileSync(manifest,lines.join(','))
   const useLake=usesVerifLakeProject(r.file)
@@ -191,6 +227,7 @@ for (const [i,r] of candidates.entries()){
   let strictMarkers
   if(strictProofTerms){
     r.proofTermEvidence={mode:'exact-proof-term-v1',
+      sourceProvenance,
       accepted:[],rejected:[],unmarked:[],issues:[],valid:false,
       markerAccepts:[],markerRejects:[]}
   }
@@ -570,6 +607,11 @@ function check(group,adaptFile=null){
     check(group.slice(0,half))
     check(group.slice(half))
   }else throw Error('Isabelle infrastructure failure: '+log.slice(-500))
+}
+if(strictProofTerms){
+  const manifestRows=[...sourceProvenanceByFile.values()]
+  writeFileSync(sourceInputManifest,manifestRows.map(row=>JSON.stringify(row)).join('\n')+
+    (manifestRows.length?'\n':''))
 }
 scripts.sort((a,b)=>a.map.length-b.map.length)
 let batch=[]
