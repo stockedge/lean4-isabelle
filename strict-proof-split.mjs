@@ -96,7 +96,7 @@ export function splitStrictProofTheory(sourceTheory){
       const certificateSourceBlock=stripTrailingRejectMarkers(blocks[index])
       const certificateLine=certificateMarkers[0]
       const proofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(JSON.parse(_nameJson))} ${id} line ${line} *)`
-      assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
+      const reconstructed=assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,marker:certificateLine,proofTermMarker,
         typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),
         dependencyEnvRawJson:JSON.parse(dependencyEnvRawJson),formula,proof})
@@ -120,6 +120,10 @@ export function splitStrictProofTheory(sourceTheory){
         throw Error(`source certificate checker proof differs from the exact executable predicate for ${id}`)
       certificates.push({name:JSON.parse(_nameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,formula,proof,
+        ...(reconstructed.normalization?{
+          normalization:true,normalizationRules:reconstructed.normalizationRules,
+          sourceBodyGoalText:reconstructed.sourceBodyGoalText,bodyGoalText:reconstructed.bodyGoalText
+        }:{}),
         dependencyEnvRawJson:JSON.parse(JSON.parse(dependencyEnvRawJson)),
         markerSha256:createHash('sha256').update(certificateMarkers[0]).digest('hex'),
         checkedBlockSha256:createHash('sha256').update(checker.text+certificateSourceBlock).digest('hex')})

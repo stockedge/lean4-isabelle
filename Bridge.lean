@@ -8645,7 +8645,8 @@ private def strictPreludeBodyAvailable (env sourceEnv : Environment) (name : Nam
   let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | return false
   let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | return false
   let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | return false
-  return visibleOrigin == `Init.Prelude && sourceOrigin == visibleOrigin
+  let expectedOrigin := if name == ``Eq.mpr then `Init.Core else `Init.Prelude
+  return visibleOrigin == expectedOrigin && sourceOrigin == visibleOrigin
 
 private def strictProofHasVisibleEqBodies (env : Environment) (sourceEnv? : Option Environment)
     (proof : Expr) : Bool := Id.run do
@@ -10247,7 +10248,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         continue
       let constants := value.getUsedConstants
       let usesPreludeBody := constants.contains ``Eq.symm || constants.contains ``Eq.trans ||
-        constants.contains ``rfl
+        constants.contains ``Eq.mpr || constants.contains ``rfl
       if usesPreludeBody && !strictSourceEnvAttempted then
         strictSourceEnvAttempted := true
         try
@@ -10278,7 +10279,8 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         let certificateDependencies := strictCertDependencyClosure env strictSourceEnv?
           (strictCertDependencies certificate.proof)
         let certificateUsesPreludeBody := certificateDependencies.contains ``Eq.symm ||
-          certificateDependencies.contains ``Eq.trans || certificateDependencies.contains ``rfl
+          certificateDependencies.contains ``Eq.trans || certificateDependencies.contains ``Eq.mpr ||
+          certificateDependencies.contains ``rfl
         if certificateUsesPreludeBody && !strictSourceEnvAttempted then
           strictSourceEnvAttempted := true
           try
@@ -10336,8 +10338,11 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let proofStart := if certificate.dataNames.isEmpty then "proof -\n" else "proof (rule allI)+\n"
           let normalizationName := s!"strict_cert_normalization_{lemmaName}"
           let useNatAddNormalization := hasNatAddNormalization && goalText != bodyGoalText
+          let normalizationRules := if (goalText.splitOn "(1::nat)").length > 1 then
+              "One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0"
+            else "numeral_plus_numeral add_num_simps"
           let normalization := if !useNatAddNormalization then "" else
-            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by (simp only: numeral_plus_numeral add_num_simps)\n"
+            s!"  have {normalizationName}: \"({goalText}) = ({bodyGoalText})\" by (simp only: {normalizationRules})\n"
           let normalizedShow := if useNatAddNormalization then
               s!"  show \"{goalText}\" using strict_cert_valid_{lemmaName} unfolding {normalizationName} .\nqed"
             else

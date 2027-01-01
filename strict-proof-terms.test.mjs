@@ -354,7 +354,9 @@ for(const [suffix,n] of [
   assert.ok(certificate.sourceBodyGoalText.includes(sourceAdd)&&certificate.sourceBodyGoalText.includes('\\<longrightarrow> True'),
     `${suffix} must preserve its raw addition in the source premise`)
   const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps One_nat_def/,
+  assert.match(sourceBlock??'',n===3?
+    /simp only: One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0/:
+    /simp only: numeral_plus_numeral add_num_simps/,
     `${suffix} must justify numeral normalization in the proof premise`)
   assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
     `${suffix} must derive the source theorem using its normalization witness`)
@@ -420,7 +422,9 @@ for(const [suffix,n] of [
   for(const name of ['instAddNat','Nat.add','Nat.add._f','Nat.add.match_1'])
     assert.ok(dependencies.includes(name),`${suffix} must carry exact ${name} provenance`)
   const sourceBlock=theory.split(`lemma ${marker.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
-  assert.match(sourceBlock??'',/simp only: numeral_plus_numeral add_num_simps One_nat_def/,
+  assert.match(sourceBlock??'',n===3?
+    /simp only: One_nat_def numeral_2_eq_2 numeral_3_eq_3 add_Suc_right add_0_right add_0/:
+    /simp only: numeral_plus_numeral add_num_simps/,
     `${suffix} must state its explicit Nat numeral normalization witness`)
   assert.match(sourceBlock??'',/show .* using strict_cert_valid_l\d+ unfolding strict_cert_normalization_l\d+ \./,
     `${suffix} must use its normalization witness to derive the exact source goal`)

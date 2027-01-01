@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Check strict certificate preamble
+        run: node --test strict-proof-split.test.mjs
       - name: Install pinned Lean and Isabelle
         working-directory: ${{ runner.temp }}
         run: |
@@ -43,7 +45,7 @@ jobs:
           node strict-rejected-only.mjs
           node strict-module-replay.mjs
           node strict-official-certificate-replay.mjs
-          node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs strict-proof-split.test.mjs strict-source-certificate.test.mjs strict-axiom-dependencies.test.mjs survey-hol-timeout.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
+          node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs strict-source-certificate.test.mjs strict-axiom-dependencies.test.mjs survey-hol-timeout.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
           node string-reflexivity-regression.mjs
       - uses: actions/upload-artifact@v4
         if: always()

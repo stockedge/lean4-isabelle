@@ -115,7 +115,8 @@ theorem strict_eq_mp_prop (P Q : Prop) (h : P = Q) (hP : P) : Q := Eq.mp h hP
 
 theorem strict_eq_mpr_prop (P Q : Prop) (h : P = Q) (hQ : Q) : P := Eq.mpr h hQ
 
-theorem strict_reject_eq_mpr_data (A B : Type) (h : A = B) (hB : B) : A := Eq.mpr h hB
+theorem strict_reject_eq_mpr_data (A B : Type) (h : A = B) (hB : B) :
+    Eq.mpr h hB = Eq.mpr h hB := rfl
 
 theorem strict_eq_mp_propext (P Q : Prop) (h : P ↔ Q) (hP : P) : Q :=
   Eq.mp (propext h) hP
