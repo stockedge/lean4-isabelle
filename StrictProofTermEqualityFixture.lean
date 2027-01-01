@@ -85,6 +85,8 @@ theorem strict_reject_refl_array_l (l : Array Nat) : l = l := rfl
 
 theorem strict_reject_refl_array_l_prime (l : Array Nat) : l = l := rfl
 
+theorem strict_reject_refl_array_eq_refl (l : Array Nat) : l = l := Eq.refl l
+
 theorem strict_reject_cert_refl_nat_computed (n : Nat) : Nat.add n 0 = Nat.add n 0 :=
   Eq.refl (Nat.add n 0)
 

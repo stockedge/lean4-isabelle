@@ -8107,11 +8107,25 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         unless strictTrivialApplication? env proof goal do
           return .error "trivial theorem failed exact declaration/application checks"
         return ← strictProofTermBody env ds goal (mkConst ``True.intro) context dependencyStack
-      else if proof.isAppOfArity ``rfl 2 || proof.isAppOfArity ``Eq.refl 2 then
+      else if proof.isAppOfArity ``rfl 2 then
+        let some value := strictRflApplication? env proof goal
+          | return .error "rfl application has unsupported exact universe, carrier, or equality endpoints"
+        let _valueText ← match ← strictTermEmit env value context with
+          | .ok text => pure text
+          | .error _ => return .error "unsupported reflexivity value expression"
+        return .ok "by (rule refl)"
+      else if proof.isAppOfArity ``Eq.refl 2 then
         let args := proof.getAppArgs
+        let .const reflName reflLevels := proof.getAppFn
+          | return .error "Eq.refl has an unsupported application head"
+        unless reflName == ``Eq.refl && reflLevels == [Level.succ .zero] do
+          return .error "Eq.refl has an unsupported exact universe"
         unless goal.isAppOfArity ``Eq 3 do
           return .error "reflexivity proof has a non-equality goal"
         let goalArgs := goal.getAppArgs
+        let listNatType := mkApp (mkConst ``List [Level.zero]) (mkConst ``Nat)
+        unless args[0]!.consumeMData == mkConst ``Nat || args[0]!.consumeMData == listNatType do
+          return .error "reflexivity carrier is outside exact Nat or List Nat support"
         unless args[0]!.consumeMData == goalArgs[0]!.consumeMData do
           return .error "reflexivity carrier is not syntactically identical to its exact goal"
         let valueType ← Meta.inferType args[1]!
