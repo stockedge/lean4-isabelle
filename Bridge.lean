@@ -8375,7 +8375,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
           let proof := "proof (rule allI)+\n" ++ fixed ++ "\n" ++
             s!"  have strict_cert_valid_{lemmaName}: \"strict_cert_holds {valuation} ({formulaText})\"\n" ++
             s!"    by (rule strict_cert_sound[OF {checkerName}])\n" ++
-            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps nth_Cons_0 nth_Cons_Suc]\n" ++
+            s!"  note strict_cert_valid_{lemmaName} = strict_cert_valid_{lemmaName}[unfolded strict_cert_holds.simps One_nat_def nth_Cons_Suc nth_Cons_0]\n" ++
             s!"  show \"{bodyGoalText}\" using strict_cert_valid_{lemmaName} .\nqed"
           let typeExpr := strictCertExprJsonField info.type
           let valueExpr := strictCertExprJsonField value
