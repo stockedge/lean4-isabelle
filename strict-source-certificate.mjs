@@ -75,6 +75,7 @@ function proofText(proof){
   if(proof.kind==='hyp')return `SCHyp ${isabelleNat(proof.index)}`
   if(proof.kind==='trueIntro')return 'SCTrueIntro'
   if(proof.kind==='falseElim')return `SCFalseElim (${formulaText(proof.target)}) (${proofText(proof.proof)})`
+  if(proof.kind==='id')return `SCId (${proofText(proof.proof)})`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
   if(proof.kind==='app')return `SCApp (${formulaText(proof.domain)}) (${proofText(proof.function)}) (${proofText(proof.argument)})`
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
@@ -105,6 +106,19 @@ function proofOf(context,rawExpr){
     if(contradiction.formula?.kind!=='false')fail('False.elim argument is not an exact False proof')
     return {proof:{kind:'falseElim',target,proof:contradiction.proof},formula:target}
   }
+  const idWrapper=namedApp(expr,'id',2,[{kind:'zero'}])
+  if(idWrapper){
+    if(bvarIndex(stripMetadata(idWrapper[1]))===undefined)
+      fail('id wrapper must contain one direct local proof reference')
+    const declaredType=formulaOf(context,idWrapper[0])
+    const argument=proofOf(context,idWrapper[1])
+    if(stableJson(declaredType)!==stableJson(argument.formula))
+      fail('id wrapper type argument differs from its exact proof argument')
+    return {proof:{kind:'id',proof:argument.proof},formula:argument.formula}
+  }
+  const idHead=appParts(expr).head
+  if(idHead?.kind==='const'&&idHead.name==='id')
+    fail('id wrapper has unsupported universe or application shape')
   const intro=namedApp(expr,'And.intro',4)
   if(intro){
     const left=formulaOf(context,intro[0]),right=formulaOf(context,intro[1])
