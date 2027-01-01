@@ -3,7 +3,7 @@ import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mj
 import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
-const CERTIFICATE_PREAMBLE_SHA256='049809aa8478a9199727970edf90348d92b706f5cf604f9e5bbfdd1e73b894a4'
+const CERTIFICATE_PREAMBLE_SHA256='d27bc9f4c31008915038d33ba073863a93521cdd0c1d526c5cae6d4d0e321161'
 const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
 
 function stripTrailingRejectMarkers(block){
@@ -15,7 +15,7 @@ function stripTrailingRejectMarkers(block){
 export function splitStrictProofTheory(sourceTheory){
   const theory=sourceTheory.replace(/\nend\s*$/,'\n')
   const hasCertificateMarker=theory.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')
-  const preambleStart=theory.search(/^datatype strict_cert_formula\b/m)
+  const preambleStart=theory.search(/^datatype strict_cert_(?:nat|formula)\b/m)
   const firstChecker=theory.search(/^lemma strict_cert_checked_l\d+:/m)
   if(hasCertificateMarker&&(preambleStart<0||firstChecker<preambleStart))
     throw Error('source certificate marker has no shared Isabelle checker preamble')
@@ -28,7 +28,7 @@ export function splitStrictProofTheory(sourceTheory){
     certificatePreamble=theory.slice(preambleStart,firstChecker)
     const preambleHash=createHash('sha256').update(certificatePreamble.replace(/\r\n/g,'\n')).digest('hex')
     if(preambleHash!==CERTIFICATE_PREAMBLE_SHA256)
-      throw Error('source certificate preamble differs from the reviewed Isabelle checker definitions')
+      throw Error(`source certificate preamble differs from the reviewed Isabelle checker definitions (${preambleHash}, ${certificatePreamble.length} characters)`)
     withoutPreamble=theory.slice(0,preambleStart)+theory.slice(firstChecker)
   }
 

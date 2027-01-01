@@ -10,6 +10,17 @@ const apps=(fn,...args)=>args.reduce(app,fn)
 const forall=(name,domain,body,binderInfo='default')=>({kind:'forallE',name,binderInfo,domain,body})
 const lam=(name,domain,body,binderInfo='default')=>({kind:'lam',name,binderInfo,domain,body})
 const and=(left,right)=>apps(constExpr('And'),left,right)
+const natType=constExpr('Nat')
+const natLit=value=>({kind:'lit',literalKind:'nat',value:String(value)})
+const natEq=(left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
+  apps({kind:'const',name:'Eq',levels},natType,left,right)
+const eqRefl=value=>apps({kind:'const',name:'Eq.refl',levels:[{kind:'succ',of:{kind:'zero'}}]},natType,value)
+const natSucc=value=>apps(constExpr('Nat.succ'),value)
+const canonicalOfNat=value=>{
+  const numeral=natLit(value)
+  return apps({kind:'const',name:'OfNat.ofNat',levels:[{kind:'zero'}]},natType,numeral,
+    app(constExpr('instOfNatNat'),numeral))
+}
 function sameTypeCase(selected){
   const type=forall('P',sortProp,
     forall('h0',bvar(0),forall('h1',bvar(1),bvar(2))))
@@ -24,10 +35,10 @@ test('reconstructs exact first and second references among same-typed assumption
   const first=sameTypeCase(1),second=sameTypeCase(0)
   assert.deepEqual(reconstructStrictSourceCertificate({typeRaw:JSON.parse(first.typeRawJson),valueRaw:JSON.parse(first.valueRawJson)}),
     {formula:first.formula,proof:first.proof,goalText:'(\\<forall>x0::bool. (x0 \\<longrightarrow> (x0 \\<longrightarrow> x0)))',
-      bodyGoalText:'(x0 \\<longrightarrow> (x0 \\<longrightarrow> x0))',dataNames:['x0']})
+      bodyGoalText:'(x0 \\<longrightarrow> (x0 \\<longrightarrow> x0))',dataNames:['x0'],propNames:['x0'],natNames:[]})
   assert.deepEqual(reconstructStrictSourceCertificate({typeRaw:JSON.parse(second.typeRawJson),valueRaw:JSON.parse(second.valueRawJson)}),
     {formula:second.formula,proof:second.proof,goalText:'(\\<forall>x0::bool. (x0 \\<longrightarrow> (x0 \\<longrightarrow> x0)))',
-      bodyGoalText:'(x0 \\<longrightarrow> (x0 \\<longrightarrow> x0))',dataNames:['x0']})
+      bodyGoalText:'(x0 \\<longrightarrow> (x0 \\<longrightarrow> x0))',dataNames:['x0'],propNames:['x0'],natNames:[]})
   assertStrictSourceCertificate(first)
   assertStrictSourceCertificate(second)
 })
@@ -86,7 +97,8 @@ test('reconstructs exact conjunction introduction and projection certificates',(
     formula:'SCImp (SCAtom 0) (SCImp (SCAtom (Suc 0)) (SCAnd (SCAtom 0) (SCAtom (Suc 0))))',
     proof:'SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))',
     goalText:'(\\<forall>x0::bool. (\\<forall>x1::bool. (x0 \\<longrightarrow> (x1 \\<longrightarrow> (x0 \\<and> x1)))))',
-    bodyGoalText:'(x0 \\<longrightarrow> (x1 \\<longrightarrow> (x0 \\<and> x1)))',dataNames:['x0','x1']})
+    bodyGoalText:'(x0 \\<longrightarrow> (x1 \\<longrightarrow> (x0 \\<and> x1)))',dataNames:['x0','x1'],
+    propNames:['x0','x1'],natNames:[]})
   for(const [which,expectedFormula,expectedProof] of [
     ['left','SCImp (SCAnd (SCAtom 0) (SCAtom (Suc 0))) (SCAtom 0)',
       'SCLam (SCAndLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))'],
@@ -139,7 +151,7 @@ test('reconstructs exact True introduction and False elimination certificates',(
   const trueValue=constExpr('True.intro')
   const truth=reconstructStrictSourceCertificate({typeRaw:trueType,valueRaw:trueValue})
   assert.deepEqual(truth,{formula:'SCTrue',proof:'SCTrueIntro',goalText:'True',
-    bodyGoalText:'True',dataNames:[]})
+    bodyGoalText:'True',dataNames:[],propNames:[],natNames:[]})
   assertStrictSourceCertificate({typeRawJson:JSON.stringify(trueType),valueRawJson:JSON.stringify(trueValue),
     formula:'SCTrue',proof:'SCTrueIntro'})
 
@@ -150,7 +162,7 @@ test('reconstructs exact True introduction and False elimination certificates',(
   assert.deepEqual(eliminated,{formula:'SCImp (SCFalse) (SCAtom 0)',
     proof:'SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))',
     goalText:'(\\<forall>x0::bool. (False \\<longrightarrow> x0))',
-    bodyGoalText:'(False \\<longrightarrow> x0)',dataNames:['x0']})
+    bodyGoalText:'(False \\<longrightarrow> x0)',dataNames:['x0'],propNames:['x0'],natNames:[]})
   assertStrictSourceCertificate({typeRawJson:JSON.stringify(falseElimType),
     valueRawJson:JSON.stringify(falseElimValue),formula:eliminated.formula,proof:eliminated.proof})
 })
@@ -182,7 +194,7 @@ test('reconstructs exact direct id and True.intro while rejecting trivial aliase
   assert.deepEqual(identity,{formula:'SCImp (SCAtom 0) (SCAtom 0)',
     proof:'SCLam (SCId (SCHyp 0))',
     goalText:'(\\<forall>x0::bool. (x0 \\<longrightarrow> x0))',
-    bodyGoalText:'(x0 \\<longrightarrow> x0)',dataNames:['x0']})
+    bodyGoalText:'(x0 \\<longrightarrow> x0)',dataNames:['x0'],propNames:['x0'],natNames:[]})
   assertStrictSourceCertificate({typeRawJson:JSON.stringify(identityType),valueRawJson:JSON.stringify(identityValue),
     formula:identity.formula,proof:identity.proof})
 
@@ -204,4 +216,90 @@ test('reconstructs exact direct id and True.intro while rejecting trivial aliase
   wrongUniverse.body.body.function.function.levels=[{kind:'succ',of:{kind:'zero'}}]
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongUniverse}),
     /id wrapper has unsupported universe or application shape/)
+})
+
+test('reconstructs exact Nat Eq.refl terms for literals, successors, canonical OfNat, and Nat variables',()=>{
+  const zero=natLit(0)
+  const zeroProof=reconstructStrictSourceCertificate({typeRaw:natEq(zero,zero),valueRaw:eqRefl(zero)})
+  assert.equal(zeroProof.formula,'SCNatEq (SCNatLiteral 0) (SCNatLiteral 0)')
+  assert.equal(zeroProof.proof,'SCNatRefl (SCNatLiteral 0)')
+  assert.equal(zeroProof.bodyGoalText,'(0 = 0)')
+  const zeroConstructor=constExpr('Nat.zero')
+  const zeroConstructorProof=reconstructStrictSourceCertificate({
+    typeRaw:natEq(zeroConstructor,zeroConstructor),valueRaw:eqRefl(zeroConstructor)})
+  assert.equal(zeroConstructorProof.formula,'SCNatEq (SCNatZero) (SCNatZero)')
+  assert.equal(zeroConstructorProof.proof,'SCNatRefl (SCNatZero)')
+
+  const successor=natSucc(natLit(1))
+  const succProof=reconstructStrictSourceCertificate({typeRaw:natEq(successor,successor),valueRaw:eqRefl(successor)})
+  assert.equal(succProof.formula,'SCNatEq (SCNatSuccessor (SCNatLiteral 1)) (SCNatSuccessor (SCNatLiteral 1))')
+  assert.equal(succProof.proof,'SCNatRefl (SCNatSuccessor (SCNatLiteral 1))')
+
+  const ofNat=canonicalOfNat(7)
+  const ofNatProof=reconstructStrictSourceCertificate({typeRaw:natEq(ofNat,ofNat),valueRaw:eqRefl(ofNat)})
+  assert.equal(ofNatProof.formula,'SCNatEq (SCNatOfNat 7) (SCNatOfNat 7)')
+  assert.equal(ofNatProof.proof,'SCNatRefl (SCNatOfNat 7)')
+
+  const variableType=forall('n',natType,natEq(bvar(0),bvar(0)))
+  const variableValue=lam('n',natType,eqRefl(bvar(0)))
+  const variableProof=reconstructStrictSourceCertificate({typeRaw:variableType,valueRaw:variableValue})
+  assert.deepEqual(variableProof,{formula:'SCNatEq (SCNatVariable 0) (SCNatVariable 0)',
+    proof:'SCNatRefl (SCNatVariable 0)',
+    goalText:'(\\<forall>x0::nat. (x0 = x0))',bodyGoalText:'(x0 = x0)',
+    dataNames:['x0'],propNames:[],natNames:['x0']})
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(variableType),valueRawJson:JSON.stringify(variableValue),
+    formula:variableProof.formula,proof:variableProof.proof})
+  assert.throws(()=>assertStrictSourceCertificate({typeRawJson:JSON.stringify(variableType),
+    valueRawJson:JSON.stringify(lam('n',natType,eqRefl(natSucc(bvar(0))))),
+    formula:variableProof.formula,proof:variableProof.proof}),/exact declaration conclusion type/)
+
+  const mixedType=forall('P',sortProp,forall('n',natType,natEq(bvar(0),bvar(0))))
+  const mixedValue=lam('P',sortProp,lam('n',natType,eqRefl(bvar(0))))
+  const mixed=reconstructStrictSourceCertificate({typeRaw:mixedType,valueRaw:mixedValue})
+  assert.equal(mixed.goalText,'(\\<forall>x0::bool. (\\<forall>x1::nat. (x1 = x1)))')
+  assert.equal(mixed.formula,'SCNatEq (SCNatVariable 0) (SCNatVariable 0)')
+})
+
+test('rejects altered Eq.refl endpoints, universes, carriers, and computed or malformed Nat terms',()=>{
+  const n=bvar(0)
+  const type=forall('n',natType,natEq(n,n))
+  const wrongEndpoint=lam('n',natType,eqRefl(natLit(0)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:wrongEndpoint}),
+    /exact declaration conclusion type/)
+  const zeroType=natEq(constExpr('Nat.zero'),natLit(0))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:zeroType,valueRaw:eqRefl(constExpr('Nat.zero'))}),
+    /exact declaration conclusion type/,
+    'Nat.zero and a numeral stay distinct raw constructors even when Lean can reduce them to the same value')
+  const succVsLiteralType=natEq(natSucc(natLit(0)),natLit(1))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:succVsLiteralType,valueRaw:eqRefl(natSucc(natLit(0)))}),
+    /exact declaration conclusion type/,
+    'a successor term must not collapse into a closed literal in the source certificate')
+  const ofNatVsLiteralType=natEq(canonicalOfNat(7),natLit(7))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:ofNatVsLiteralType,valueRaw:eqRefl(canonicalOfNat(7))}),
+    /exact declaration conclusion type/,
+    'canonical OfNat and literal constructors must remain distinct raw inputs')
+
+  assert.throws(()=>reconstructStrictSourceCertificate({
+    typeRaw:natEq(natLit(0),natLit(0),[{kind:'zero'}]),valueRaw:eqRefl(natLit(0))}),/unsupported exact universe/)
+  const wrongReflUniverse=structuredClone(eqRefl(natLit(0)))
+  wrongReflUniverse.function.function.levels=[{kind:'zero'}]
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(natLit(0),natLit(0)),valueRaw:wrongReflUniverse}),
+    /Eq\.refl has an unsupported exact universe/)
+
+  const boolEq=apps({kind:'const',name:'Eq',levels:[{kind:'succ',of:{kind:'zero'}}]},
+    constExpr('Bool'),natLit(0),natLit(0))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:boolEq,valueRaw:eqRefl(natLit(0))}),
+    /equality carrier is not exactly Nat/)
+
+  const computed=apps(constExpr('Nat.add'),natLit(1),natLit(0))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(computed,computed),valueRaw:eqRefl(computed)}),
+    /outside the exact literal\/successor\/OfNat fragment/)
+
+  const badOfNat=structuredClone(canonicalOfNat(7))
+  badOfNat.argument.argument=natLit(8)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:natEq(badOfNat,badOfNat),valueRaw:eqRefl(badOfNat)}),
+    /exact canonical Nat instance/)
+  const badNatSlot=forall('n',natType,natEq(bvar(1),bvar(1)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:badNatSlot,valueRaw:lam('n',natType,eqRefl(bvar(0)))}),
+    /out-of-range or non-Nat data binder/)
 })
