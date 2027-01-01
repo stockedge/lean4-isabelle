@@ -37,7 +37,7 @@ lemma l1: "(\<forall>x0::bool. (x0 \<longrightarrow> x0))"
 (* SOURCE_TERM_CERTIFICATE_ACCEPT "strict_certificate" line 2 lemma l1 checker strict_cert_checked_l1 expr-schema strict-raw-expr-v1 type-raw-json ${JSON.stringify(typeRawJson)} value-raw-json ${JSON.stringify(valueRawJson)} dependency-env-raw-json ${JSON.stringify('[]')} formula ${JSON.stringify(formula)} proof ${JSON.stringify(proof)} *)
 proof (rule allI)+
   fix x0 :: bool
-  have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) [] [] [] (${formula})"
+  have strict_cert_valid_l1: "strict_cert_holds (\<lambda>i. nth [x0] i) [] [] [] [] (${formula})"
     by (rule strict_cert_sound[OF strict_cert_checked_l1])
   note strict_cert_valid_l1 = strict_cert_valid_l1[unfolded strict_cert_holds.simps strict_cert_nat_value.simps nth_Cons_Suc nth_Cons_0]
   show "(x0 \<longrightarrow> x0)" using strict_cert_valid_l1 .
@@ -58,11 +58,13 @@ function sourceCertificateBlock({id,name,line,typeRaw,valueRaw,dependencyEvidenc
   const fixed=reconstructed.dataNames.map(value=>`  fix ${value} :: ${reconstructed.listNames.includes(value)?'"(nat list)"':reconstructed.arrayNames.includes(value)?'"strict_cert_array"':reconstructed.natNames.includes(value)?'nat':'bool'}`).join('\n')
   const listValueUnfolding=reconstructed.listNames.length?' strict_cert_list_value.simps':''
   const arrayValueUnfolding=reconstructed.arrayNames.length?' strict_cert_array_value.simps':''
+  const boolNames=reconstructed.boolNames??[]
+  const boolValueUnfolding=boolNames.length?' strict_cert_bool_value.simps':''
   const proofStart=reconstructed.dataNames.length?'proof (rule allI)+\n':'proof -\n'
   const proofBody=proofStart+`${fixed}\n`+
-    `  have strict_cert_valid_${id}: "strict_cert_holds (\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i) [${reconstructed.natNames.join(', ')}] [${reconstructed.listNames.join(', ')}] [${reconstructed.arrayNames.join(', ')}] (${reconstructed.formula})"\n`+
+    `  have strict_cert_valid_${id}: "strict_cert_holds (\\<lambda>i. nth [${reconstructed.propNames.join(', ')}] i) [${reconstructed.natNames.join(', ')}] [${reconstructed.listNames.join(', ')}] [${reconstructed.arrayNames.join(', ')}] [${boolNames.join(', ')}] (${reconstructed.formula})"\n`+
     `    by (rule strict_cert_sound[OF ${checker}])\n`+
-    `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps${listValueUnfolding}${arrayValueUnfolding} nth_Cons_Suc nth_Cons_0]\n`+
+    `  note strict_cert_valid_${id} = strict_cert_valid_${id}[unfolded strict_cert_holds.simps strict_cert_nat_value.simps${listValueUnfolding}${arrayValueUnfolding}${boolValueUnfolding} nth_Cons_Suc nth_Cons_0]\n`+
     `  show "${reconstructed.bodyGoalText}" using strict_cert_valid_${id} .\nqed`
   const checkerLemma=`lemma ${checker}: "strict_cert_check [] (${reconstructed.proof}) (${reconstructed.formula})"\n  by (simp add: strict_cert_check.simps)\n`
   const lemma=`lemma ${id}: "${reconstructed.goalText}"\n${proofTermMarker}\n${marker}\n${proofBody}\n`+
@@ -91,6 +93,14 @@ test('splitter independently binds True, False, and direct id source certificate
   const natLiteralType=rawApps(eqConst,natType,{kind:'lit',literalKind:'nat',value:'5'},{kind:'lit',literalKind:'nat',value:'5'})
   const rflConst={kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]}
   const natLiteralRfl=rawApps(rflConst,natType,{kind:'lit',literalKind:'nat',value:'5'})
+  const boolType=rawConst('Bool')
+  const boolEq=(left,right)=>rawApps(eqConst,boolType,left,right)
+  const boolRefl=value=>rawApps(reflConst,boolType,value)
+  const boolLiteral=rawConst('Bool.true')
+  const boolLiteralType=boolEq(boolLiteral,boolLiteral)
+  const boolLiteralProof=boolRefl(boolLiteral)
+  const boolVariableType=rawForall('b',boolType,boolEq(rawBvar(0),rawBvar(0)))
+  const boolVariableProof=rawLam('b',boolType,boolRefl(rawBvar(0)))
   const param={kind:'param',name:'u'},b0=rawBvar(0),b1=rawBvar(1)
   const depForall=(name,domain,body)=>({kind:'forallE',name,binderInfo:'implicit',domain,body})
   const depLam=(name,domain,body)=>({kind:'lam',name,binderInfo:'implicit',domain,body})
@@ -109,10 +119,16 @@ test('splitter independently binds True, False, and direct id source certificate
       valueRaw:nestedTrivialValue,dependencyEvidence:trivialEnvironment})+
     sourceCertificateBlock({id:'l5',name:'nat_refl',line:6,typeRaw:natVariableType,valueRaw:natVariableValue})+
     sourceCertificateBlock({id:'l6',name:'rfl_literal',line:7,typeRaw:natLiteralType,valueRaw:natLiteralRfl,
-      dependencyEvidence:[rflEnvironment[1]]})+'end\n'
+      dependencyEvidence:[rflEnvironment[1]]})+
+    sourceCertificateBlock({id:'l7',name:'bool_literal_refl',line:8,typeRaw:boolLiteralType,valueRaw:boolLiteralProof})+
+    sourceCertificateBlock({id:'l8',name:'bool_variable_refl',line:9,typeRaw:boolVariableType,valueRaw:boolVariableProof})+'end\n'
   const plan=splitStrictProofTheory(checkedTheory)
+  assert.match(preamble,/datatype strict_cert_bool = SCBoolVariable nat \| SCBoolLiteral bool/)
+  assert.match(preamble,/strict_cert_bool_value ws \(SCBoolVariable n\) = nth ws n/)
+  assert.match(preamble,/strict_cert_holds r xs ys zs ws \(SCBoolEq a b\) = \(strict_cert_bool_value ws a = strict_cert_bool_value ws b\)/)
   assert.deepEqual(plan.certificates.map(item=>item.name),
-    ['truth','false_elim','id_wrapper','trivial_wrapper','nested_trivial','nat_refl','rfl_literal'])
+    ['truth','false_elim','id_wrapper','trivial_wrapper','nested_trivial','nat_refl','rfl_literal',
+      'bool_literal_refl','bool_variable_refl'])
   assert.deepEqual(plan.certificates.find(item=>item.name==='trivial_wrapper').dependencyEnvRawJson,
     trivialEnvironment,'split certificate retains its exact dependency evidence')
   assert.deepEqual(plan.certificates.find(item=>item.name==='rfl_literal').dependencyEnvRawJson,
@@ -120,9 +136,16 @@ test('splitter independently binds True, False, and direct id source certificate
   const nestedTrivialCertificate=plan.certificates.find(item=>item.name==='nested_trivial')
   assert.equal(nestedTrivialCertificate.formula,'SCAnd (SCTrue) (SCTrue)')
   assert.equal(nestedTrivialCertificate.proof,'SCAndIntro (SCTrueIntro) (SCTrueIntro)')
+  const boolLiteralCertificate=plan.certificates.find(item=>item.name==='bool_literal_refl')
+  assert.equal(boolLiteralCertificate.formula,'SCBoolEq (SCBoolLiteral true) (SCBoolLiteral true)')
+  assert.equal(boolLiteralCertificate.proof,'SCBoolRefl (SCBoolLiteral true)')
+  const boolVariableCertificate=plan.certificates.find(item=>item.name==='bool_variable_refl')
+  assert.equal(boolVariableCertificate.formula,'SCBoolEq (SCBoolVariable (0)) (SCBoolVariable (0))')
+  assert.equal(boolVariableCertificate.proof,'SCBoolRefl (SCBoolVariable (0))')
+  assert.match(plan.lemmaBlocks.get('l8'),/strict_cert_bool_value\.simps/)
   assert.match(checkedTheory,/strict_cert_check \[\] \(SCNatRefl \(SCNatVariable \(0\)\)\) \(SCNatEq \(SCNatVariable \(0\)\) \(SCNatVariable \(0\)\)\)/)
   assert.match(checkedTheory,/fix x0 :: nat/)
-  assert.ok(checkedTheory.includes('strict_cert_holds (\\<lambda>i. nth [] i) [x0] [] []'),
+  assert.ok(checkedTheory.includes('strict_cert_holds (\\<lambda>i. nth [] i) [x0] [] [] []'),
     'Nat variables must be supplied through the typed Nat valuation')
   const tampered=checkedTheory.replace('proof "SCLam (SCFalseElim (SCAtom 0) (SCHyp 0))"',
     'proof "SCLam (SCFalseElim (SCAtom 1) (SCHyp 0))"')
@@ -148,6 +171,10 @@ test('splitter independently binds True, False, and direct id source certificate
   const malformedNatRefl=checkedTheory.replace('proof "SCNatRefl (SCNatVariable (0))"',
     'proof "SCNatRefl (SCNatVariable ((Suc 0)))"')
   assert.throws(()=>splitStrictProofTheory(malformedNatRefl),/does not match|differs|certificate/)
+  const tamperedBoolRefl=checkedTheory.replace('proof "SCBoolRefl (SCBoolLiteral true)"',
+    'proof "SCBoolRefl (SCBoolLiteral false)"')
+  assert.notEqual(tamperedBoolRefl,checkedTheory)
+  assert.throws(()=>splitStrictProofTheory(tamperedBoolRefl),/does not match|differs|certificate/)
 })
 
 test('split theories keep each certificate checker and shared preamble with its source lemma',()=>{

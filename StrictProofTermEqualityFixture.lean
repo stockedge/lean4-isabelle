@@ -87,6 +87,12 @@ theorem strict_cert_refl_array_l_prime (l : Array Nat) : l = l := rfl
 
 theorem strict_cert_refl_array_eq_refl (l : Array Nat) : l = l := Eq.refl l
 
+theorem strict_cert_refl_bool_true : true = true := Eq.refl true
+
+theorem strict_cert_refl_bool_false : false = false := Eq.refl false
+
+theorem strict_cert_refl_bool_variable (b : Bool) : b = b := Eq.refl b
+
 theorem strict_reject_refl_array_int (xs : Array Int) : xs = xs := rfl
 
 theorem strict_reject_cert_refl_nat_computed (n : Nat) : Nat.add n 0 = Nat.add n 0 :=
