@@ -8486,18 +8486,22 @@ private def strictPreludeBodyAvailable (env sourceEnv : Environment) (name : Nam
     | some (.defnInfo declaration) => some (declaration.levelParams, declaration.type, some declaration.value)
     | _ => none
   let some (sourceLevelParams, sourceType, sourceValue?) := sourceDeclaration? | return false
-  let visibleDeclarationMatches := match env.find? name with
+  let visibleDeclarationMatches : Bool := match env.find? name with
     | some (.axiomInfo publicDecl) =>
         publicDecl.levelParams == sourceLevelParams &&
           publicDecl.type.consumeMData == sourceType.consumeMData
     | some (.thmInfo publicDecl) =>
         publicDecl.levelParams == sourceLevelParams &&
           publicDecl.type.consumeMData == sourceType.consumeMData &&
-          sourceValue?.map (·.consumeMData) == some publicDecl.value.consumeMData
+          (match sourceValue? with
+          | some sourceValue => sourceValue.consumeMData == publicDecl.value.consumeMData
+          | none => false)
     | some (.defnInfo publicDecl) =>
         publicDecl.levelParams == sourceLevelParams &&
           publicDecl.type.consumeMData == sourceType.consumeMData &&
-          sourceValue?.map (·.consumeMData) == some publicDecl.value.consumeMData
+          (match sourceValue? with
+          | some sourceValue => sourceValue.consumeMData == publicDecl.value.consumeMData
+          | none => false)
     | _ => false
   unless visibleDeclarationMatches do return false
   let some visibleModuleIdx := env.getModuleIdxFor? name | return false

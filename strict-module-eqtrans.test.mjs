@@ -44,7 +44,7 @@ assert.equal(recovered.visibleOrigin,'Init.Prelude')
 assert.equal(recovered.sourceOrigin,'Init.Prelude')
 assert.equal(recovered.sourceImportMode,'OLeanLevel.private')
 assert.equal(recovered.sourceVersion,'leanprover/lean4:v4.37.1')
-assert.deepEqual(recovered.sourceAxioms,['Eq.trans'])
+assert.deepEqual(recovered.sourceDeclarationGroup,['Eq.trans'])
 
 assert.ok(theory.includes('Init.Prelude'),'recovered payload must name the real Prelude origin')
 const forgedOrigin=theory.replace('Init.Prelude','StrictFakePrelude')
