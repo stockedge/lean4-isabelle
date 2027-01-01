@@ -8165,7 +8165,7 @@ private partial def strictCertUsesTrivial : StrictCertProof → Bool
   | .andIntro left right => strictCertUsesTrivial left || strictCertUsesTrivial right
   | .andLeft _ _ proof => strictCertUsesTrivial proof
   | .andRight _ _ proof => strictCertUsesTrivial proof
-  | .hyp _ | .trueIntro => false
+  | .hyp _ | .trueIntro | .natRefl _ => false
 
 private def strictCertTrivialEnvJsonField (env : Environment) (proof : StrictCertProof) : String :=
   if !strictCertUsesTrivial proof then strictJsonString "null" else
