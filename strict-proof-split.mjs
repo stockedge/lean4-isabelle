@@ -4,7 +4,44 @@ import {parseStrictProofMarkers,parseStrictProofRejectLine,parseStrictSourceType
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
 const CERTIFICATE_PREAMBLE_SHA256='cc0328a69629c3b624d603601d352f677a64bfa773868328a21c7a900af39f39'
-const certificateMarkerPattern=/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json ("(?:\\.|[^"\\])*") value-raw-json ("(?:\\.|[^"\\])*") dependency-env-raw-json ("(?:\\.|[^"\\])*") formula ("(?:\\.|[^"\\])*") proof ("(?:\\.|[^"\\])*") \*\)$/u
+function jsonStringAt(line,offset){
+  while(line[offset]===' ')offset++
+  if(line[offset]!=='"')return null
+  let escaped=false
+  for(let index=offset+1;index<line.length;index++){
+    const character=line[index]
+    if(escaped){escaped=false;continue}
+    if(character==='\\'){escaped=true;continue}
+    if(character==='"'){
+      const raw=line.slice(offset,index+1)
+      try{return {raw,value:JSON.parse(raw),next:index+1}}catch{return null}
+    }
+  }
+  return null
+}
+
+function parseCertificateMarker(line){
+  const header=line.match(/^\(\* SOURCE_TERM_CERTIFICATE_ACCEPT ("(?:\\.|[^"\\])*") line (\d+) lemma (l\d+) checker (strict_cert_checked_l\d+) expr-schema strict-raw-expr-v1 type-raw-json /u)
+  if(!header)return null
+  let offset=header[0].length
+  const typeRaw=jsonStringAt(line,offset)
+  if(!typeRaw)return null
+  offset=typeRaw.next
+  const fields=[]
+  for(const label of ['value-raw-json ','dependency-env-raw-json ','formula ','proof ']){
+    while(line[offset]===' ')offset++
+    if(!line.startsWith(label,offset))return null
+    offset+=label.length
+    const parsed=jsonStringAt(line,offset)
+    if(!parsed)return null
+    fields.push(parsed)
+    offset=parsed.next
+  }
+  if(line.slice(offset).trimStart()!=='*)')return null
+  return {nameJson:header[1],line:header[2],lemma:header[3],checker:header[4],
+    typeRawJson:typeRaw.value,valueRawJson:fields[0].value,dependencyEnvRawJson:fields[1].value,
+    formulaJson:fields[2].raw,proofJson:fields[3].raw}
+}
 
 function stripTrailingRejectMarkers(block){
   const lines=block.replace(/\r\n/g,'\n').trimEnd().split('\n')
@@ -82,24 +119,25 @@ export function splitStrictProofTheory(sourceTheory){
       throw Error(`source certificate marker/checker mismatch for ${id}`)
     if(checker){
       if(certificateMarkers.length!==1)throw Error(`source certificate marker is not unique for ${id}`)
-      const markerMatch=certificateMarkers[0].match(certificateMarkerPattern)
+      const markerMatch=parseCertificateMarker(certificateMarkers[0])
       if(!markerMatch)throw Error(`malformed source certificate marker for ${id}`)
-      const [,_nameJson,line,markerLemma,markerChecker,typeRawJson,valueRawJson,dependencyEnvRawJson,formulaJson,proofJson]=markerMatch
-      const nameJson=blocks[index].match(/^\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"\\])*") (l\d+) line (\d+) \*\)$/m)
-      if(!nameJson||nameJson[2]!==id||Number(nameJson[3])!==Number(line)||markerLemma!==id||markerChecker!==checker.checkerName)
+      const {nameJson:markerNameJson,line,lemma:markerLemma,checker:markerChecker,typeRawJson,valueRawJson,
+        dependencyEnvRawJson,formulaJson,proofJson}=markerMatch
+      const acceptNameMatch=blocks[index].match(/^\(\* PROOF_TERM_ACCEPT ("(?:\\.|[^"\\])*") (l\d+) line (\d+) \*\)$/m)
+      const acceptNameJson=acceptNameMatch?.[1]
+      if(!acceptNameMatch||acceptNameMatch[2]!==id||Number(acceptNameMatch[3])!==Number(line)||markerLemma!==id||markerChecker!==checker.checkerName)
         throw Error(`source certificate marker is detached from its accepted theorem ${id}`)
-      if(JSON.parse(_nameJson)!==JSON.parse(nameJson[1]))
+      if(JSON.parse(markerNameJson)!==JSON.parse(acceptNameJson))
         throw Error(`source certificate name differs from proof-term acceptance for ${id}`)
       const formula=JSON.parse(formulaJson),proof=JSON.parse(proofJson)
       if(typeof formula!=='string'||typeof proof!=='string')
         throw Error(`source certificate payload is incomplete for ${id}`)
       const certificateSourceBlock=stripTrailingRejectMarkers(blocks[index])
       const certificateLine=certificateMarkers[0]
-      const proofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(JSON.parse(_nameJson))} ${id} line ${line} *)`
-      const reconstructed=assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(_nameJson),line:Number(line),lemma:id,
+      const proofTermMarker=`(* PROOF_TERM_ACCEPT ${JSON.stringify(JSON.parse(markerNameJson))} ${id} line ${line} *)`
+      const reconstructed=assertStrictSourceCertificateBlock({block:blocks[index],name:JSON.parse(markerNameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,marker:certificateLine,proofTermMarker,
-        typeRawJson:JSON.parse(typeRawJson),valueRawJson:JSON.parse(valueRawJson),
-        dependencyEnvRawJson:JSON.parse(dependencyEnvRawJson),formula,proof})
+        typeRawJson,valueRawJson,dependencyEnvRawJson,formula,proof})
       const checkerStatement=withoutPreamble.match(new RegExp(`^lemma ${checker.checkerName}: "([^\\r\\n]*)"`,'m'))?.[1]
       if(!checkerStatement||checkerStatement!==`strict_cert_check [] (${proof}) (${formula})`)
         throw Error(`source certificate checker proposition differs from marker AST for ${id}`)
@@ -118,14 +156,14 @@ export function splitStrictProofTheory(sourceTheory){
       const checkerProof=`lemma ${checker.checkerName}: "${checkerStatement}"\n  by (simp add: strict_cert_check.simps)`
       if(checker.text.trimEnd()!==checkerProof)
         throw Error(`source certificate checker proof differs from the exact executable predicate for ${id}`)
-      certificates.push({name:JSON.parse(_nameJson),line:Number(line),lemma:id,
+      certificates.push({name:JSON.parse(markerNameJson),line:Number(line),lemma:id,
         checker:checker.checkerName,formula,proof,
         ...(reconstructed.normalization?{
           normalization:true,normalizationFacts:reconstructed.normalizationFacts,
           normalizationProof:reconstructed.normalizationProof,
           sourceBodyGoalText:reconstructed.sourceBodyGoalText,bodyGoalText:reconstructed.bodyGoalText
         }:{}),
-        dependencyEnvRawJson:JSON.parse(JSON.parse(dependencyEnvRawJson)),
+        dependencyEnvRawJson:JSON.parse(dependencyEnvRawJson),
         markerSha256:createHash('sha256').update(certificateMarkers[0]).digest('hex'),
         checkedBlockSha256:createHash('sha256').update(checker.text+certificateSourceBlock).digest('hex')})
       blocks[index]=checker.text+blocks[index]

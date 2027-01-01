@@ -7109,10 +7109,20 @@ partial def hasBitVecLastBitTest (e : Expr) : Bool := Id.run do
   | .mdata _ b | .proj _ _ b => return hasBitVecLastBitTest b
   | _ => return false
 
+private inductive StrictCertNatTerm where
+  | variable (index : Nat)
+  | zero
+  | ofNat (value : Nat)
+  | literal (value : Nat)
+  | succ (term : StrictCertNatTerm)
+  deriving Inhabited, Repr, BEq
+
 private structure StrictProofBinder where
   fvarId : FVarId
   valueName : String
   proofName : Option String
+  letValue : Option Expr := none
+  natValue : Option StrictCertNatTerm := none
   deriving Inhabited
 
 private def strictProofEmit (expression : Expr) (context : Array StrictProofBinder) : Except String String :=
@@ -7166,6 +7176,17 @@ private partial def strictDataExpr? (env : Environment) (context : Array StrictP
       let resultType ← Meta.inferType expression
       if resultType.hasMVar then return .error "data application result contains a metavariable"
       return .ok ()
+  | .letE name domain value body _ => do
+      let valueType ← Meta.inferType value
+      unless valueType.consumeMData == domain.consumeMData do
+        return .error "let data value does not have its exact declared type"
+      match ← strictDataExpr? env context value with
+      | .error error => return .error error
+      | .ok () =>
+          Meta.withLetDecl name domain value fun fvar => do
+            let binder : StrictProofBinder := {
+              fvarId := fvar.fvarId!, valueName := "", proofName := none, letValue := some value }
+            strictDataExpr? env (context.push binder) (body.instantiate1 fvar)
   | .mdata _ body => strictDataExpr? env context body
   | _ => pure (.error "unsupported data expression form")
 
@@ -8396,14 +8417,6 @@ private def strictProofTermTranslation? (env : Environment) (ds : DataEnv)
    proposition parameters, implication premises, and exact references to
    those premises.  The Isabelle side checks this term and derives the
    emitted theorem from the checker soundness theorem. -/
-private inductive StrictCertNatTerm where
-  | variable (index : Nat)
-  | zero
-  | ofNat (value : Nat)
-  | literal (value : Nat)
-  | succ (term : StrictCertNatTerm)
-  deriving Inhabited, Repr, BEq
-
 private inductive StrictCertListTerm where
   | variable (index : Nat)
   deriving Inhabited, Repr, BEq
@@ -8736,11 +8749,15 @@ private partial def strictCertNatTerm? (context : Array StrictProofBinder)
       | none => return .error "natural variable is outside its exact binder context"
       | some index =>
           let some binder := context[index]? | return .error "missing natural binder"
+          if let some value := binder.natValue then
+            return .ok value
+          if let some value := binder.letValue then
+            return ← strictCertNatTerm? context value
           if binder.proofName.isSome then
             return .error "proof binder used as a natural variable"
           let mut natIndex := 0
           for prior in context.extract 0 (index + 1) do
-            if prior.proofName.isNone then
+            if prior.proofName.isNone && prior.letValue.isNone && prior.natValue.isNone then
               let priorType ← Meta.inferType (mkFVar prior.fvarId)
               if priorType.consumeMData == mkConst ``Nat then natIndex := natIndex + 1
           unless natIndex > 0 do
@@ -8848,11 +8865,13 @@ private partial def strictCertListTerm? (context : Array StrictProofBinder)
   | none => return .error "List Nat variable is outside its exact binder context"
   | some index =>
       let some binder := context[index]? | return .error "missing List Nat binder"
+      if let some value := binder.letValue then
+        return ← strictCertListTerm? context value
       if binder.proofName.isSome then
         return .error "proof binder used as a List Nat variable"
       let mut listIndex := 0
       for prior in context.extract 0 (index + 1) do
-        if prior.proofName.isNone then
+        if prior.proofName.isNone && prior.letValue.isNone && prior.natValue.isNone then
           let priorType ← Meta.inferType (mkFVar prior.fvarId)
           if strictCertNatListType? priorType then listIndex := listIndex + 1
       unless listIndex > 0 do
@@ -8871,11 +8890,13 @@ private partial def strictCertArrayTerm? (context : Array StrictProofBinder)
   | none => return .error "Array Nat variable is outside its exact binder context"
   | some index =>
       let some binder := context[index]? | return .error "missing Array Nat binder"
+      if let some value := binder.letValue then
+        return ← strictCertArrayTerm? context value
       if binder.proofName.isSome then
         return .error "proof binder used as an Array Nat variable"
       let mut arrayIndex := 0
       for prior in context.extract 0 (index + 1) do
-        if prior.proofName.isNone then
+        if prior.proofName.isNone && prior.letValue.isNone && prior.natValue.isNone then
           let priorType ← Meta.inferType (mkFVar prior.fvarId)
           if strictCertNatArrayType? priorType then arrayIndex := arrayIndex + 1
       unless arrayIndex > 0 do
@@ -8909,11 +8930,13 @@ private partial def strictCertBoolTerm? (context : Array StrictProofBinder)
       | none => return .error "Bool variable is outside its exact binder context"
       | some index =>
           let some binder := context[index]? | return .error "missing Bool binder"
+          if let some value := binder.letValue then
+            return ← strictCertBoolTerm? context value
           if binder.proofName.isSome then
             return .error "proof binder used as a Bool variable"
           let mut boolIndex := 0
           for prior in context.extract 0 (index + 1) do
-            if prior.proofName.isNone then
+            if prior.proofName.isNone && prior.letValue.isNone && prior.natValue.isNone then
               let priorType ← Meta.inferType (mkFVar prior.fvarId)
               if priorType.consumeMData == mkConst ``Bool then boolIndex := boolIndex + 1
           unless boolIndex > 0 do
@@ -8959,6 +8982,8 @@ private partial def strictCertFormula? (context : Array StrictProofBinder)
       match context.findIdx? (fun binder => binder.fvarId == id) with
       | some index =>
           let some binder := context[index]? | return .error "missing proposition binder"
+          if let some value := binder.letValue then
+            return ← strictCertFormula? context value
           if binder.proofName.isSome then
             return .error "proof assumption used as a proposition atom"
           let actualType ← Meta.inferType expression
@@ -8966,7 +8991,7 @@ private partial def strictCertFormula? (context : Array StrictProofBinder)
             return .error "non-proposition data used as a proposition atom"
           let mut atomCount := 0
           for prior in context.extract 0 (index + 1) do
-            if prior.proofName.isNone then
+            if prior.proofName.isNone && prior.letValue.isNone && prior.natValue.isNone then
               let priorType ← Meta.inferType (mkFVar prior.fvarId)
               if priorType.consumeMData == mkSort .zero then atomCount := atomCount + 1
           let atomIndex := atomCount - 1
@@ -9201,7 +9226,9 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
               return .ok (.arrayRefl term)
           | .error error => return .error error
           | .ok _ => return .error "rfl has an unsupported exact Array Nat equality goal"
-        let some value := strictRflApplication? env proof goal
+        let value? := strictRflApplication? env proof goal <|>
+          if strictConstExact head ``rfl [Level.succ .zero] && args.size == 2 then some args[1]! else none
+        let some value := value?
           | return .error "rfl application is not exact Nat or List Nat reflexivity"
         match ← strictCertFormula? context goal with
         | .ok (.natEq left right) =>
@@ -9511,23 +9538,61 @@ private partial def strictCertSource? (env : Environment) (type proof : Expr)
       if domain.consumeMData == mkSort .zero then
         match ← strictCertFormula? context value with
         | .error error => return .error error
-        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+        | .ok _ => Meta.withLetDecl `_ domain value fun fvar => do
+            let binder : StrictProofBinder := {
+              fvarId := fvar.fvarId!, valueName := "", proofName := none, letValue := some value }
+            strictCertSource? env (body.instantiate1 fvar) proof (context.push binder)
+              dataNames propNames natNames listNames arrayNames boolNames assumptions
       else if domain.consumeMData == mkConst ``Nat then
         match ← strictCertNatTerm? context value with
         | .error error => return .error error
-        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+        | .ok natValue => do
+            let proofBody? := match proof.consumeMData with
+              | .letE _ proofDomain proofValue proofBody _ =>
+                  some (proofDomain, proofValue, proofBody)
+              | _ => none
+            let mut nextProofBody? := none
+            if let some (proofDomain, proofValue, proofBody) := proofBody? then
+              unless proofDomain.consumeMData == domain.consumeMData do
+                return .error "source proof let domain differs from its exact source type let"
+              match ← strictCertNatTerm? context proofValue with
+              | .error error => return .error error
+              | .ok _ =>
+                  unless ← Meta.isDefEq proofValue value do
+                    return .error "source proof let value differs from its exact source type let value"
+                  nextProofBody? := some proofBody
+            Meta.withLetDecl `_ domain value fun fvar => do
+              let binder : StrictProofBinder := {
+                fvarId := fvar.fvarId!, valueName := "", proofName := none, natValue := some natValue }
+              let nextProof := match nextProofBody? with
+                | some proofBody => proofBody.instantiate1 fvar
+                | none => proof
+              strictCertSource? env (body.instantiate1 fvar) nextProof (context.push binder)
+                dataNames propNames natNames listNames arrayNames boolNames assumptions
       else if domain.consumeMData == mkConst ``Bool then
         match ← strictCertBoolTerm? context value with
         | .error error => return .error error
-        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+        | .ok _ => Meta.withLetDecl `_ domain value fun fvar => do
+            let binder : StrictProofBinder := {
+              fvarId := fvar.fvarId!, valueName := "", proofName := none, letValue := some value }
+            strictCertSource? env (body.instantiate1 fvar) proof (context.push binder)
+              dataNames propNames natNames listNames arrayNames boolNames assumptions
       else if strictCertNatListType? domain then
         match ← strictCertListTerm? context value with
         | .error error => return .error error
-        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+        | .ok _ => Meta.withLetDecl `_ domain value fun fvar => do
+            let binder : StrictProofBinder := {
+              fvarId := fvar.fvarId!, valueName := "", proofName := none, letValue := some value }
+            strictCertSource? env (body.instantiate1 fvar) proof (context.push binder)
+              dataNames propNames natNames listNames arrayNames boolNames assumptions
       else if strictCertNatArrayType? domain then
         match ← strictCertArrayTerm? context value with
         | .error error => return .error error
-        | .ok _ => return ← strictCertSource? env (body.instantiate1 value) proof context dataNames propNames natNames listNames arrayNames boolNames assumptions
+        | .ok _ => Meta.withLetDecl `_ domain value fun fvar => do
+            let binder : StrictProofBinder := {
+              fvarId := fvar.fvarId!, valueName := "", proofName := none, letValue := some value }
+            strictCertSource? env (body.instantiate1 fvar) proof (context.push binder)
+              dataNames propNames natNames listNames arrayNames boolNames assumptions
       else if domain.consumeMData == mkConst ``String then
         match ← strictCertStringTerm? value with
         | .error error => return .error error
@@ -9535,7 +9600,18 @@ private partial def strictCertSource? (env : Environment) (type proof : Expr)
       else
         return .error "source type let binder is outside the exact supported carrier fragment"
   | .forallE name domain codomain binderInfo, .lam proofName proofDomain proofBody _ => do
-      unless domain.consumeMData == proofDomain.consumeMData do
+      let domainsMatch ← if domain.consumeMData == proofDomain.consumeMData then
+          pure true
+        else do
+          let domainSort ← Meta.inferType domain
+          let proofDomainSort ← Meta.inferType proofDomain
+          if domainSort.consumeMData == mkSort .zero && proofDomainSort.consumeMData == mkSort .zero then
+            match ← strictCertFormula? context domain, ← strictCertFormula? context proofDomain with
+            | .ok domainFormula, .ok proofFormula => pure (domainFormula == proofFormula)
+            | _, _ => pure false
+          else
+            pure false
+      unless domainsMatch do
         return .error "source lambda domain differs from its declaration binder"
       let isPropData := domain.consumeMData == mkSort .zero
       let isNatData := domain.consumeMData == mkConst ``Nat
@@ -9567,6 +9643,18 @@ private partial def strictCertSource? (env : Environment) (type proof : Expr)
                 proofName := some s!"H{assumptions.size}" }
               strictCertSource? env (codomain.instantiate1 fvar) (proofBody.instantiate1 fvar)
                 (context.push binder) dataNames propNames natNames listNames arrayNames boolNames (assumptions.push premiseFormula)
+  | target, .letE name domain value body _ => do
+      if domain.consumeMData == mkConst ``Nat then
+        match ← strictCertNatTerm? context value with
+        | .error error => return .error error
+        | .ok natValue =>
+            Meta.withLetDecl name domain value fun fvar => do
+              let binder : StrictProofBinder := {
+                fvarId := fvar.fvarId!, valueName := "", proofName := none, natValue := some natValue }
+              strictCertSource? env target (body.instantiate1 fvar) (context.push binder)
+                dataNames propNames natNames listNames arrayNames boolNames assumptions
+      else
+        return .error "source proof let binder is outside the exact supported Nat carrier"
   | .forallE .., _ => return .error "source proof does not preserve declaration binder structure"
   | _, .lam .. => return .error "source proof has an extra lambda"
   | target, source => do

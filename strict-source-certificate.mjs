@@ -91,25 +91,30 @@ const natArrayType={kind:'app',function:{kind:'const',name:'Array',levels:[{kind
 const natReflLevels=[{kind:'succ',of:{kind:'zero'}}]
 
 const natTermCachesByContext=new WeakMap()
-function natTermOf(context,rawExpr,memo){
-  if(!memo){
-    memo=natTermCachesByContext.get(context)
-    if(!memo){memo=new WeakMap();natTermCachesByContext.set(context,memo)}
-  }
+function natTermOf(context,rawExpr){
+  let memo=natTermCachesByContext.get(context)
+  if(!memo){memo=new WeakMap();natTermCachesByContext.set(context,memo)}
   const expr=stripMetadata(rawExpr)
   const cached=expr&&typeof expr==='object'?memo.get(expr):undefined
   if(cached)return cached
-  const recurse=(nextContext,nextExpr)=>natTermOf(nextContext,nextExpr,memo)
+  const recurse=(nextContext,nextExpr)=>natTermOf(nextContext,nextExpr)
+  const result=natTermOfUncached(context,expr,recurse)
+  if(expr&&typeof expr==='object')memo.set(expr,result)
+  return result
+}
+
+function natTermOfUncached(context,expr,recurse){
   if(expr?.kind==='letE'){
     if(stableJson(expr.domain)!==stableJson(natType))fail('Nat let binder domain is not exactly Nat')
-    recurse(context,expr.value)
-    return recurse(context,instantiateExpr(expr.body,expr.value))
+    const term=recurse(context,expr.value)
+    return recurse([...context,{kind:'letNat',term}],expr.body)
   }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
-    if(position<0||context[position]?.kind!=='nat')
+    if(position<0||!['nat','letNat'].includes(context[position]?.kind))
       fail('Nat term references an out-of-range or non-Nat data binder')
+    if(context[position].kind==='letNat')return context[position].term
     const natIndex=context.slice(0,position+1).filter(item=>item.kind==='nat').length-1
     return {kind:'variable',index:natIndex}
   }
@@ -144,9 +149,7 @@ function natTermOf(context,rawExpr,memo){
       if(term.kind==='successor')return numeralValue(term.term)+1n
       fail('Nat addition operands must be closed canonical numerals')
     }
-    const result={kind:'ofNat',value:String(numeralValue(left)+numeralValue(right))}
-    memo.set(expr,result)
-    return result
+    return {kind:'ofNat',value:String(numeralValue(left)+numeralValue(right))}
   }
   const head=appParts(expr).head
   if(head?.kind==='const'&&['Nat.succ','OfNat.ofNat'].includes(head.name))
@@ -165,8 +168,9 @@ function listTermOf(context,rawExpr){
   const index=bvarIndex(expr)
   if(index===undefined)fail('List Nat certificate term is outside the exact variable fragment')
   const position=context.length-1-index
-  if(position<0||context[position]?.kind!=='list')
+  if(position<0||!['list','letList'].includes(context[position]?.kind))
     fail('List Nat term references an out-of-range or non-List-Nat data binder')
+  if(context[position].kind==='letList')return context[position].term
   const listIndex=context.slice(0,position+1).filter(item=>item.kind==='list').length-1
   return {kind:'variable',index:listIndex}
 }
@@ -182,8 +186,9 @@ function arrayTermOf(context,rawExpr){
   const index=bvarIndex(expr)
   if(index===undefined)fail('Array Nat certificate term is outside the exact variable fragment')
   const position=context.length-1-index
-  if(position<0||context[position]?.kind!=='array')
+  if(position<0||!['array','letArray'].includes(context[position]?.kind))
     fail('Array Nat term references an out-of-range or non-Array-Nat data binder')
+  if(context[position].kind==='letArray')return context[position].term
   const arrayIndex=context.slice(0,position+1).filter(item=>item.kind==='array').length-1
   return {kind:'variable',index:arrayIndex}
 }
@@ -192,14 +197,15 @@ function boolTermOf(context,rawExpr){
   const expr=stripMetadata(rawExpr)
   if(expr?.kind==='letE'){
     if(stableJson(expr.domain)!==stableJson(boolType))fail('Bool let binder domain is not exactly Bool')
-    boolTermOf(context,expr.value)
-    return boolTermOf(context,instantiateExpr(expr.body,expr.value))
+    const term=boolTermOf(context,expr.value)
+    return boolTermOf([...context,{kind:'letBool',term}],expr.body)
   }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
-    if(position<0||context[position]?.kind!=='bool')
+    if(position<0||!['bool','letBool'].includes(context[position]?.kind))
       fail('Bool term references an out-of-range or non-Bool data binder')
+    if(context[position].kind==='letBool')return context[position].term
     const boolIndex=context.slice(0,position+1).filter(item=>item.kind==='bool').length-1
     return {kind:'variable',index:boolIndex}
   }
@@ -223,6 +229,16 @@ function stringLiteralTerm(rawExpr){
   if(scalars.some(value=>value>0x10ffff||(value>=0xd800&&value<=0xdfff)))
     fail('String certificate literal contains a non-scalar Unicode value')
   return {kind:'literal',scalars}
+}
+
+function stringTermOf(context,rawExpr){
+  const expr=stripMetadata(rawExpr)
+  const index=bvarIndex(expr)
+  if(index===undefined)return stringLiteralTerm(expr)
+  const position=context.length-1-index
+  if(position<0||context[position]?.kind!=='letString')
+    fail('String certificate term is not an exact raw Lean string literal')
+  return context[position].term
 }
 
 function natTermText(term){
@@ -292,17 +308,43 @@ function validateLetValue(context,domain,value){
   else fail('let certificate binder domain is outside the exact supported carrier fragment')
 }
 
+function letBindingOf(context,domain,value){
+  if(sortZero(domain))return {kind:'letProp',formula:formulaOf(context,value)}
+  if(stableJson(domain)===stableJson(natType))return {kind:'letNat',term:natTermOf(context,value)}
+  if(stableJson(domain)===stableJson(boolType))return {kind:'letBool',term:boolTermOf(context,value)}
+  if(isNatListType(domain))return {kind:'letList',term:listTermOf(context,value)}
+  if(isNatArrayType(domain))return {kind:'letArray',term:arrayTermOf(context,value)}
+  if(exactConst(domain,'String'))return {kind:'letString',term:stringLiteralTerm(value)}
+  fail('let certificate binder domain is outside the exact supported carrier fragment')
+}
+
+function sameNatTerm(left,right){
+  if(stableJson(left)===stableJson(right))return true
+  const leftValue=closedNatValue(left),rightValue=closedNatValue(right)
+  return leftValue!==undefined&&rightValue!==undefined&&leftValue===rightValue
+}
+
+function sameCertificateFormula(left,right){
+  if(left?.kind!==right?.kind)return false
+  if(left.kind==='natEq')return sameNatTerm(left.left,right.left)&&sameNatTerm(left.right,right.right)
+  if(left.kind==='imp'||left.kind==='and')
+    return sameCertificateFormula(left.left,right.left)&&sameCertificateFormula(left.right,right.right)
+  if(left.kind==='propEq')return sameCertificateFormula(left.left,right.left)&&sameCertificateFormula(left.right,right.right)
+  if(left.kind==='propEqTrue')return sameCertificateFormula(left.proposition,right.proposition)
+  return stableJson(left)===stableJson(right)
+}
+
 function formulaOf(context,rawExpr){
   const expr=stripMetadata(rawExpr)
   if(expr?.kind==='letE'){
-    validateLetValue(context,expr.domain,expr.value)
-    return formulaOf(context,instantiateExpr(expr.body,expr.value))
+    return formulaOf([...context,letBindingOf(context,expr.domain,expr.value)],expr.body)
   }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
     if(position<0)fail('formula uses an out-of-range bound variable')
     const binder=context[position]
+    if(binder.kind==='letProp')return binder.formula
     if(binder.kind!=='atom')fail('formula uses a proof binder as an atom')
     const atomIndex=context.slice(0,position+1).filter(item=>item.kind==='atom').length-1
     return {kind:'atom',index:atomIndex}
@@ -318,7 +360,7 @@ function formulaOf(context,rawExpr){
     if(isNatArrayType(equality[0]))
       return {kind:'arrayEq',left:arrayTermOf(context,equality[1]),right:arrayTermOf(context,equality[2])}
     if(exactConst(equality[0],'String'))
-      return {kind:'stringEq',left:stringLiteralTerm(equality[1]),right:stringLiteralTerm(equality[2])}
+      return {kind:'stringEq',left:stringTermOf(context,equality[1]),right:stringTermOf(context,equality[2])}
     if(stableJson(equality[0])===stableJson(propType))
       return {kind:'propEq',left:formulaOf(context,equality[1]),right:formulaOf(context,equality[2])}
     fail('certificate equality carrier is not exactly Nat, Bool, List Nat, Array Nat, or String')
@@ -664,6 +706,12 @@ function proofText(proof){
 
 function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
   const expr=stripMetadata(rawExpr)
+  if(expr?.kind==='letE'){
+    if(stableJson(stripMetadata(expr.domain))!==stableJson(natType))
+      fail('source proof let binder domain is not exactly Nat')
+    const binder=letBindingOf(context,expr.domain,expr.value)
+    return proofOf([...context,binder],expr.body,dependencyEvidence,dependencyStack)
+  }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index
@@ -698,7 +746,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
     }else if(exactConst(eqSelf[0],'String')){
       if(target.kind!=='stringEq'||stableJson(target.left)!==stableJson(target.right))
         fail('of_eq_true source target must be exact String reflexivity')
-      const term=stringLiteralTerm(eqSelf[1])
+      const term=stringTermOf(context,eqSelf[1])
       if(stableJson(target.left)!==stableJson(term)||stableJson(target.right)!==stableJson(term))
         fail('eq_self value differs from the exact String target endpoints')
       reflexiveProof={kind:'stringRefl',term}
@@ -776,7 +824,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       return {proof:{kind:'arrayRefl',term},formula:{kind:'arrayEq',left:term,right:term},dependencies:[]}
     }
     if(exactConst(eqRefl[0],'String')){
-      const term=stringLiteralTerm(eqRefl[1])
+      const term=stringTermOf(context,eqRefl[1])
       return {proof:{kind:'stringRefl',term},formula:{kind:'stringEq',left:term,right:term},dependencies:[]}
     }
     fail('Eq.refl certificate carrier is not exactly Nat, Bool, List Nat, Array Nat, or String')
@@ -821,7 +869,7 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
       return {proof:{kind:'arrayRefl',term},formula:{kind:'arrayEq',left:term,right:term},dependencies:['rfl']}
     }
     if(exactConst(rfl[0],'String')){
-      const term=stringLiteralTerm(rfl[1])
+      const term=stringTermOf(context,rfl[1])
       return {proof:{kind:'stringRfl',term},formula:{kind:'stringEq',left:term,right:term},dependencies:['rfl']}
     }
     fail('rfl certificate carrier is not exactly Nat, Bool, List Nat, Array Nat, or String')
@@ -1066,8 +1114,26 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   let type=stripMetadata(typeRaw),value=stripMetadata(valueRaw)
   while(type?.kind==='letE'||type?.kind==='forallE'){
     if(type.kind==='letE'){
-      validateLetValue(context,stripMetadata(type.domain),stripMetadata(type.value))
-      type=stripMetadata(instantiateExpr(type.body,type.value))
+      const domain=stripMetadata(type.domain),typeValue=stripMetadata(type.value)
+      if(value?.kind==='letE'){
+        const proofDomain=stripMetadata(value.domain),proofValue=stripMetadata(value.value)
+        if(stableJson(domain)!==stableJson(proofDomain))
+          fail('source proof let differs from its exact source type let')
+        const typeBinding=letBindingOf(context,domain,typeValue)
+        const proofBinding=letBindingOf(context,proofDomain,proofValue)
+        const typeNatValue=typeBinding.kind==='letNat'?closedNatValue(typeBinding.term):undefined
+        const proofNatValue=proofBinding.kind==='letNat'?closedNatValue(proofBinding.term):undefined
+        const equivalent=typeBinding.kind==='letNat'&&proofBinding.kind==='letNat'&&
+          typeNatValue!==undefined&&proofNatValue!==undefined?
+          typeNatValue===proofNatValue:stableJson(typeBinding)===stableJson(proofBinding)
+        if(!equivalent)fail('source proof let value differs from its exact source type let value')
+        context.push(typeBinding)
+        type=stripMetadata(type.body)
+        value=stripMetadata(value.body)
+      }else{
+        validateLetValue(context,domain,typeValue)
+        type=stripMetadata(instantiateExpr(type.body,typeValue))
+      }
       continue
     }
     if(value?.kind!=='lam')fail('source value does not preserve the declaration binder structure')
@@ -1104,7 +1170,10 @@ export function reconstructStrictSourceCertificate({typeRaw,valueRaw,dependencyE
   const expectedNames=expectedSourceDependencyClosure([...bodyProof.dependencies,...sourceDependencies],dependencyEvidence)
   if(new Set(evidenceNames).size!==evidenceNames.length||stableJson(evidenceNames)!==stableJson(expectedNames))
     fail(`dependency evidence must exactly match used source constants in canonical order (expected ${expectedNames.join(',')}; got ${evidenceNames.join(',')})`)
-  if(stableJson(bodyProof.formula)!==stableJson(conclusionFormula)&&
+  const formulaMatches=context.some(binder=>binder.kind==='letNat')?
+    sameCertificateFormula(bodyProof.formula,conclusionFormula):
+    stableJson(bodyProof.formula)===stableJson(conclusionFormula)
+  if(!formulaMatches&&
       !exactWrappedNatReflexivity(bodyProof.proof,conclusionFormula))
     fail('source proof term does not have the exact declaration conclusion type')
   let proof=bodyProof.proof
