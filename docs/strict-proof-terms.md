@@ -476,3 +476,31 @@ or metadata. These failures do not change the archived report's counts.
 The durable independent report is
 [`proof-term-coverage-53080320331.json`](../reports/proof-term-coverage-53080320331.json),
 SHA-256 `a8c43636efa4a46763ec184cfed2ec0e3d9696ac0379803e4f5922ae9fdc250e`.
+
+### Full-scope measurement 22
+
+Run [53083168159](https://github.com/stockedge/lean4-isabelle/actions/runs/53083168159),
+at translator commit `aad61023c35b9c6ae9637e7672e513d4454c357c`, measured all
+23,039 candidates from 2,530 pinned source files. All 20 survey shards, report
+validation, and focused strict jobs succeeded; only the full-coverage gate
+failed. The report records 313 accepted proof terms, all 313 replayed by
+Isabelle, 19,917 rejections, 2,070 independently validated non-proof
+classifications, 17,847 unclassified rejections, 2,809 declarations without
+strict markers, and 177 unmatched markers. This leaves 20,656 unresolved
+candidates.
+
+The 171 accepted source-term certificates all passed Isabelle replay and have
+the same source keys as measurement 15. The other 142 accepted proof terms
+still lack certificates. The accepted proof-term count decreased from 314 in
+the previous 20-shard run because `tests/elab/try_eval_suggest.lean:36` took a
+different `first_par` branch; this report credits the result from this run.
+
+The strict provenance manifest covers all 2,530 selected files: 2,393 have a
+stored rewritten Lean input, 125 are negative-suite files, five have only
+post-`#exit` candidates, and seven are outside strict official-elaboration
+coverage. The archived report is copied directly from the CI report and has
+SHA-256
+`1890fd5746646d6279a7d6cb47836ddff8c3fc03cdf927244c00b415ca6f8e9f`.
+
+The durable report is
+[`proof-term-coverage-53083168159.json`](../reports/proof-term-coverage-53083168159.json).
