@@ -356,22 +356,8 @@ function certifiedSourceDependency(evidence,name){
   const constant=(constName,levels=[])=>({kind:'const',name:constName,levels})
   const binder=(kind,binderName,binderInfo,domain,body)=>({kind,name:binderName,binderInfo,domain,body})
   if(name==='instAddNat'||name==='Nat.add')return exactNatAdditionDefinition(sourceEntry,name)
-  if(name==='Nat.add._f'||name==='Nat.add.match_1'){
-    const constants=collectRawConstants(sourceEntry.value)
-    const expectedLevels=name==='Nat.add._f'?[]:['u_1']
-    if(sourceEntry.kind!=='definition'||stableJson(sourceEntry.levelParams)!==stableJson(expectedLevels)||
-        sourceEntry.value?.kind!=='lam'||
-        (name==='Nat.add._f'&&!constants.has('Nat.add.match_1'))||
-        constants.has('Classical.choice')||constants.has('Quot.sound'))return false
-    if(name==='Nat.add._f'){
-      const motive=rawBinder('lam','x',natType,rawBinder('forallE','y',natType,natType))
-      const below=appExpr(rawConst('Nat.below',[{kind:'succ',of:{kind:'zero'}}]),motive,bvar(0))
-      const expectedType=rawBinder('forallE','x',natType,
-        rawBinder('forallE','f',below,rawBinder('forallE','x_1',natType,natType)))
-      return sameRawDeclarationExpr(sourceEntry.type,expectedType)
-    }
-    return true
-  }
+  if(name==='Nat.add._f'||name==='Nat.add.match_1')
+    return exactNatAdditionHelperDefinition(sourceEntry,name)
   if(name==='propext'){
     const iff=appExpr(constant('Iff'),bvar(1),bvar(0))
     const result=appExpr(constant('Eq',[{kind:'succ',of:zero}]),sortZero,bvar(2),bvar(1))
@@ -503,6 +489,15 @@ function exactNatAdditionDefinition(entry,name){
       exactConst(brec.args[2],'Nat.add._f')&&brec.args[3]?.kind==='bvar'&&brec.args[3].index==='1'
   }
   return false
+}
+
+function exactNatAdditionHelperDefinition(entry,name){
+  const expectedHashes={
+    'Nat.add._f':'43b56241ddea8be8d1816d14cf9e53c55113d4b7a6a77c7571fb61b337e9b7c2',
+    'Nat.add.match_1':'2fb479bed39b323e6c806ac207bc77fb33973d3e3025b066fcaceb0f4a983b30'
+  }
+  return entry?.name===name&&entry.kind==='definition'&&Array.isArray(entry.levelParams)&&
+    entry.type&&entry.value&&createHash('sha256').update(stableJson(entry)).digest('hex')===expectedHashes[name]
 }
 
 function requireExactNatAdditionEvidence(evidence){

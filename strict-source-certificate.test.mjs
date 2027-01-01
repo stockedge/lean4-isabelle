@@ -6,6 +6,7 @@ import {assertStrictSourceCertificate,assertStrictSourceCertificateBlock,reconst
 const equalityDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-source-dependency-fixture.json',import.meta.url),'utf8'))
 const ofEqTrueDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-of-eq-true-dependency-fixture.json',import.meta.url),'utf8'))
 const ofEqTrueShardCertificate=JSON.parse(readFileSync(new URL('./strict-of-eq-true-shard-fixture.json',import.meta.url),'utf8'))
+const natAddDependencyEvidence=JSON.parse(readFileSync(new URL('./strict-nat-add-dependency-fixture.json',import.meta.url),'utf8'))
 
 const sortProp={kind:'sort',level:{kind:'zero'}}
 const bvar=index=>({kind:'bvar',index:String(index)})
@@ -731,21 +732,8 @@ test('reconstructs of_eq_true (eq_self n) only with exact transitive declaration
 
 test('normalizes only closed Nat addition through the exact exported standard definition chain',()=>{
   const zero={kind:'zero'},succZero={kind:'succ',of:zero}
-  const addType=forall('x',natType,forall('x_1',natType,natType))
-  const motive=lam('x',natType,forall('y',natType,natType))
-  const below=apps({kind:'const',name:'Nat.below',levels:[succZero]},motive,bvar(0))
-  const addStepType=forall('x',natType,forall('f',below,forall('x_1',natType,natType)))
-  const addValue=lam('x',natType,lam('x_1',natType,
-    apps({kind:'const',name:'Nat.brecOn',levels:[succZero]},motive,bvar(0),constExpr('Nat.add._f'),bvar(1))))
-  const addInstance={name:'instAddNat',kind:'definition',levelParams:[],
-    type:app({kind:'const',name:'Add',levels:[zero]},natType),value:apps({kind:'const',name:'Add.mk',levels:[zero]},natType,constExpr('Nat.add'))}
-  const natAdd={name:'Nat.add',kind:'definition',levelParams:[],type:addType,value:addValue}
-  const addStep={name:'Nat.add._f',kind:'definition',levelParams:[],type:addStepType,
-    value:lam('x',natType,constExpr('Nat.add.match_1'))}
-  const addMatch={name:'Nat.add.match_1',kind:'definition',levelParams:['u_1'],type:natType,
-    value:lam('x',natType,bvar(0))}
   const inherited=JSON.parse(ofEqTrueShardCertificate.dependencyEnvRawJson)
-  const dependencies=[...inherited,addInstance,natAdd,addStep,addMatch].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
+  const dependencies=[...inherited,...natAddDependencyEvidence].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
   const addNat=(left,right,instance=apps({kind:'const',name:'instHAdd',levels:[zero]},natType,constExpr('instAddNat')))=>apps({kind:'const',name:'HAdd.hAdd',levels:[zero,zero,zero]},
     natType,natType,natType,
     instance,left,right)
@@ -777,8 +765,14 @@ test('normalizes only closed Nat addition through the exact exported standard de
     formula:result.formula,proof:result.proof}),/differs/)
   for(const [label,mutate] of [
     ['operator instance',entries=>entries.find(e=>e.name==='instAddNat').value=constExpr('Nat.sub')],
+    ['operator instance type',entries=>entries.find(e=>e.name==='instAddNat').type=constExpr('Nat')],
     ['Nat.add definition',entries=>entries.find(e=>e.name==='Nat.add').value.body.body.function=constExpr('Other.add')],
-    ['recursive source helper',entries=>entries.find(e=>e.name==='Nat.add._f').value.body=constExpr('Classical.choice')]
+    ['Nat.add signature',entries=>entries.find(e=>e.name==='Nat.add').type=constExpr('Nat')],
+    ['recursive source helper body',entries=>entries.find(e=>e.name==='Nat.add._f').value.body=constExpr('Classical.choice')],
+    ['recursive source helper substitution',entries=>entries.find(e=>e.name==='Nat.add._f').value.body=constExpr('Nat.add.match_1')],
+    ['recursive source helper type',entries=>entries.find(e=>e.name==='Nat.add._f').type=constExpr('Nat')],
+    ['recursive match helper body',entries=>entries.find(e=>e.name==='Nat.add.match_1').value.body=constExpr('Nat.zero')],
+    ['recursive match helper type',entries=>entries.find(e=>e.name==='Nat.add.match_1').type=constExpr('Nat')]
   ]){
     const changed=structuredClone(dependencies)
     mutate(changed)
