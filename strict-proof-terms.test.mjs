@@ -31,6 +31,7 @@ const selected = [
   'strict_cert_refl_list_ps',
   'strict_reject_refl_array_l',
   'strict_reject_refl_array_l_prime',
+  'strict_reject_refl_array_eq_refl',
   'strict_reject_cert_refl_nat_computed',
   'strict_id_wrapper',
   'strict_reject_nested_id_wrapper',
@@ -207,7 +208,7 @@ const expectedRejected = [
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',
   'strict_reject_of_eq_true_axiom', 'strict_reject_cert_refl_nat_computed',
   'strict_cert_refl_nat_ofNat', 'strict_reject_proof_hole_eq_trans',
-  'strict_reject_refl_array_l','strict_reject_refl_array_l_prime'
+  'strict_reject_refl_array_l','strict_reject_refl_array_l_prime','strict_reject_refl_array_eq_refl'
 ]
 for (const name of expectedAccepted) {
   const qualified = `StrictProofTermEquality.${name}`
