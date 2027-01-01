@@ -155,6 +155,15 @@ for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime','
   assert.match(certificate?.goalText??'',/strict_cert_array/)
   assert.doesNotMatch(certificate?.goalText??'',/nat list/)
 }
+for(const name of ['strict_cert_refl_array_l','strict_cert_refl_array_l_prime']){
+  const certificate=certificatePlan.certificates.find(item=>item.name.endsWith(`.${name}`))
+  assert.deepEqual(certificate?.dependencyEnvRawJson.map(entry=>entry.name),['rfl'],
+    `${name} must preserve the used rfl dependency`)
+}
+const explicitArrayReflCertificate=certificatePlan.certificates.find(item=>
+  item.name.endsWith('.strict_cert_refl_array_eq_refl'))
+assert.deepEqual(explicitArrayReflCertificate?.dependencyEnvRawJson,[],
+  'direct Eq.refl must not acquire an unused rfl dependency')
 const natSymmCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_cert_nat_eq_symm'))
 assert.equal(natSymmCertificate?.formula,
   'SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCNatEq (SCNatVariable ((Suc 0))) (SCNatVariable (0)))')

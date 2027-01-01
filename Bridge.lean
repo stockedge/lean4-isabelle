@@ -8403,7 +8403,9 @@ private inductive StrictCertProof where
   | trivial
   | rflNatRefl (term : StrictCertNatTerm)
   | listRefl (term : StrictCertListTerm)
+  | listEqRefl (term : StrictCertListTerm)
   | arrayRefl (term : StrictCertArrayTerm)
+  | arrayEqRefl (term : StrictCertArrayTerm)
   | dependency (name : Name) (argumentProofs : Array StrictCertProof)
       (proof : StrictCertProof)
   | falseElim (target : StrictCertFormula) (proof : StrictCertProof)
@@ -8434,7 +8436,9 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
   | .trivial => #[``trivial]
   | .rflNatRefl _ => #[``rfl]
   | .listRefl _ => #[``rfl]
+  | .listEqRefl _ => #[]
   | .arrayRefl _ => #[``rfl]
+  | .arrayEqRefl _ => #[]
   | .eqSelf proof => strictCertDependencies proof ++ #[``eq_self, ``eq_true, ``propext, ``trivial]
   | .ofEqTrue proof => strictCertDependencies proof ++ #[``of_eq_true, ``Eq.symm, ``trivial]
   | .dependency name argumentProofs proof =>
@@ -8969,7 +8973,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
               | .ok (.listEq left right) =>
                   unless left == term && right == term do
                     return .error "Eq.refl value differs from its exact List Nat equality endpoints"
-                  return .ok (.listRefl term)
+                  return .ok (.listEqRefl term)
               | .error error => return .error error
               | .ok _ => return .error "Eq.refl has a non-List-Nat-equality exact goal"
         if strictCertNatArrayType? args[0]! then
@@ -8981,7 +8985,7 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
               | .ok (.arrayEq left right) =>
                   unless left == term && right == term do
                     return .error "Eq.refl value differs from its exact Array Nat equality endpoints"
-                  return .ok (.arrayRefl term)
+                  return .ok (.arrayEqRefl term)
               | .error error => return .error error
               | .ok _ => return .error "Eq.refl has a non-Array-Nat-equality exact goal"
         return .error "Eq.refl carrier is not exactly Nat, List Nat, or Array Nat"
@@ -9232,7 +9236,9 @@ private partial def strictCertProofText : StrictCertProof → String
   | .trivial => "SCTrueIntro"
   | .rflNatRefl term => s!"SCNatRefl ({strictCertNatTermText term})"
   | .listRefl term => s!"SCListRefl ({strictCertListTermText term})"
+  | .listEqRefl term => s!"SCListRefl ({strictCertListTermText term})"
   | .arrayRefl term => s!"SCArrayRefl ({strictCertArrayTermText term})"
+  | .arrayEqRefl term => s!"SCArrayRefl ({strictCertArrayTermText term})"
   | .dependency _ _ proof => strictCertProofText proof
   | .falseElim target proof => s!"SCFalseElim ({strictCertFormulaText target}) ({strictCertProofText proof})"
   | .id proof => s!"SCId ({strictCertProofText proof})"

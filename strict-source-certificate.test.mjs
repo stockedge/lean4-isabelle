@@ -162,6 +162,12 @@ test('certifies List Nat reflexivity with exact universe, binder order, and rfl 
       goalText:'(\\<forall>x0::(nat list). (x0 = x0))',bodyGoalText:'(x0 = x0)',
       dataNames:['x0'],propNames:[],natNames:[],listNames:['x0'],arrayNames:[]})
   }
+  const explicitType=forall('xs',natListType,listEq(bvar(0),bvar(0)))
+  const explicitValue=lam('xs',natListType,listRefl(bvar(0)))
+  assert.equal(reconstructStrictSourceCertificate({typeRaw:explicitType,valueRaw:explicitValue}).proof,
+    'SCListRefl (SCListVariable (0))')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:explicitType,valueRaw:explicitValue,
+    dependencyEvidence:[rfl]}),/dependency evidence must exactly match used source constants in canonical order/)
   const mixedType=forall('xs',natListType,forall('n',natType,
     forall('ys',natListType,listEq(bvar(2),bvar(2)))))
   const mixedValue=lam('xs',natListType,lam('n',natType,lam('ys',natListType,
@@ -197,6 +203,12 @@ test('certifies Array Nat reflexivity in a distinct HOL type and keeps mixed bin
   assert.doesNotMatch(certified.goalText,/nat list/)
   const explicit=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:lam('arr',arrayType,arrayRefl(bvar(0)))})
   assert.equal(explicit.proof,'SCArrayRefl (SCArrayVariable (0))')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,
+    valueRaw:lam('arr',arrayType,arrayRefl(bvar(0))),dependencyEvidence:[rfl]}),
+  /dependency evidence must exactly match used source constants in canonical order/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,
+    valueRaw:lam('arr',arrayType,apps({kind:'const',name:'rfl',levels:[{kind:'succ',of:{kind:'zero'}}]},arrayType,bvar(0)))}),
+  /rfl requires exact exported declaration type\/body evidence/)
   const mixedType=forall('xs',natListType,forall('arr',arrayType,arrayEq(bvar(0),bvar(0))))
   const mixedValue=lam('xs',natListType,lam('arr',arrayType,arrayRefl(bvar(0))))
   const mixed=reconstructStrictSourceCertificate({typeRaw:mixedType,valueRaw:mixedValue})
