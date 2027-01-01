@@ -716,12 +716,26 @@ cases in string-related files.
 
 The report records 20,651 unclassified candidates, 2,070 verified kernel
 proof-hole rejections, and 17 verified typed-non-proposition rejections; there
-were no verified official-negative-fixture rejections. The 17 is the aggregate
-reported by this run and differs from the prior expected count of 10. The
-archived coverage report has no per-candidate classification rows, so this note
-does not claim an itemized reconciliation of that difference. Four files had
-resource-error status. The only failed gate was completeness, since full
-coverage remains incomplete. Focused runs
+were no verified official-negative-fixture rejections. The independent
+classification artifact itemizes the 17 cases: 10 in `tests/elab` (six Nat,
+three Bool, one Int) and seven in `tests/server_interactive` (all Nat).
+
+| File | Source lines | Type |
+| --- | --- | --- |
+| `tests/elab/1420.lean` | 1 | Nat |
+| `tests/elab/1850.lean` | 1 | Nat |
+| `tests/elab/change.lean` | 37 | Nat |
+| `tests/elab/classical.lean` | 1, 9, 14 | Bool |
+| `tests/elab/replace_tac.lean` | 23, 28, 33 | Nat |
+| `tests/elab/showTests.lean` | 7 | Int |
+| `tests/server_interactive/explicitAppInstHole.lean` | 5 | Nat |
+| `tests/server_interactive/highlight.lean` | 28, 34, 45 | Nat |
+| `tests/server_interactive/hoverTacticHoleSibling.lean` | 8, 11, 14 | Nat |
+
+Each credited non-proposition is bound to its exact pinned source line and
+source hash, Bridge's raw declaration type AST, and the matching global
+constant signature. Four files had resource-error status. The only failed gate
+was completeness, since full coverage remains incomplete. Focused runs
 [53127919294](https://github.com/stockedge/lean4-isabelle/actions/runs/53127919294)
 and [53127918921](https://github.com/stockedge/lean4-isabelle/actions/runs/53127918921)
 passed.
