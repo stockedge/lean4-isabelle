@@ -154,6 +154,7 @@ fun strict_cert_nat_value :: "nat list \<Rightarrow> strict_cert_nat \<Rightarro
 fun strict_cert_holds :: "(nat \<Rightarrow> bool) \<Rightarrow> nat list \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
   "strict_cert_holds r xs (SCAtom n) = r n"
 | "strict_cert_holds r xs (SCNatEq a b) = (strict_cert_nat_value xs a = strict_cert_nat_value xs b)"
+| "strict_cert_holds r xs (SCPropEqTrue A) = (strict_cert_holds r xs A = True)"
 | "strict_cert_holds r xs (SCImp A B) = (strict_cert_holds r xs A \<longrightarrow> strict_cert_holds r xs B)"
 | "strict_cert_holds r xs (SCAnd A B) = (strict_cert_holds r xs A \<and> strict_cert_holds r xs B)"
 | "strict_cert_holds r xs SCTrue = True"
