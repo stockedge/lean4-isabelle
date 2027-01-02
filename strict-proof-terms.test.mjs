@@ -336,7 +336,7 @@ const expectedAccepted = [
   'strict_eq_mp_prop', 'strict_eq_mpr_prop', 'strict_eq_mp_propext', 'strict_eq_mpr_propext',
   'strict_of_eq_true',
   'strict_simp_all_eq_true',
-  'strict_eq_trans', 'strict_eq_congr_succ', 'strict_quoted_compound_binders',
+  'strict_eq_trans', 'strict_eq_congr_succ', 'strict_reject_beta_application', 'strict_quoted_compound_binders',
   'strict_let_true_intro', 'strict_gt_lt_swapped',
   'strict_cert_and_intro', 'strict_cert_and_left', 'strict_cert_and_right',
   'strict_cert_third_atom', 'strict_cert_true_intro', 'strict_cert_false_elim',
