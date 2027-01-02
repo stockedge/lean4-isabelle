@@ -65,6 +65,7 @@ function fixtureInputs() {
     fixtureSha256: sha(readSource('tests/elab_fail/negative.lean')),
     fixtureTestName: 'elab_fail/negative.lean', fixtureTestStatus: 'passed',
     ctestRunId: '52734356523', ctestReportSha256: 'b'.repeat(64),
+    ctestResultsXmlSha256: 'c'.repeat(64), fixtureTestOutputSha256: 'd'.repeat(64),
     status: 'passed', expectedOutcome: 'failed', oracle: 'official-ctest',
     failureSourceLine: 1, failureSourceFile: 'negative.lean',
     failureDiagnostic: 'negative.lean:1:25: error: type mismatch',

@@ -256,8 +256,9 @@ function fixtureEvidenceStatus(evidence, candidate, candidateSource, upstreamCom
       evidence.fixtureTestName !== evidence.fixturePath.slice('tests/'.length))
     return 'fixture lacks a passed official expected-failure oracle'
   if (typeof evidence.ctestRunId !== 'string' || !/^\d+$/.test(evidence.ctestRunId) ||
-      !shaIsValid(evidence.ctestReportSha256))
-    return 'fixture lacks CTest run and report provenance'
+      !shaIsValid(evidence.ctestReportSha256) || !shaIsValid(evidence.ctestResultsXmlSha256) ||
+      !shaIsValid(evidence.fixtureTestOutputSha256))
+    return 'fixture lacks CTest JSON/JUnit run and report provenance'
   if (!shaIsValid(evidence.candidateSourceSha256) || evidence.candidateSourceSha256.toLowerCase() !== sha256(candidateSource))
     return 'candidate source hash does not match pinned source'
   if (!shaIsValid(evidence.fixtureSha256)) return 'fixture source hash is missing or malformed'

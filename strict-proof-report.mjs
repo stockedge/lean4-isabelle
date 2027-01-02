@@ -13,6 +13,7 @@ import {exitPosition} from './parser-inventory.mjs'
 import {usesVerifLakeProject} from './verif-survey.mjs'
 import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
+import {verifyOfficialCtestJUnit} from './official-negative-fixture-evidence.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 import {assertInstalledLeanPreludeProvenance} from './strict-lean-source-provenance.mjs'
 import {splitStrictProofTheory,strictCertificatePreambleFromTheory,STRICT_CERTIFICATE_THEORY_NAME,
@@ -123,10 +124,13 @@ const upstreamRoot=resolve(process.env.STRICT_UPSTREAM_ROOT||'upstream')
 const pinnedSourceBytesByFile=readPinnedFixturesBytes(upstreamRoot,candidates.map(row=>row.file),pinned)
 const negativeFixtureEvidencePath=resolve('reports/official-negative-fixtures-52661682127.json')
 const negativeFixtureReportPath=resolve('reports/negative-suite-52661682127-results.json')
+const negativeFixtureXmlPath=resolve('reports/negative-suite-52661682127-ctest-results.xml')
 const negativeFixtures=readJson(negativeFixtureEvidencePath)
 const negativeFixtureReportBytes=readFileSync(negativeFixtureReportPath)
+const negativeFixtureXmlBytes=readFileSync(negativeFixtureXmlPath)
 const negativeFixtureReport=JSON.parse(negativeFixtureReportBytes.toString('utf8'))
 const negativeFixtureReportSha256=sha(negativeFixtureReportBytes)
+const negativeFixtureXmlSha256=sha(negativeFixtureXmlBytes)
 assert.equal(negativeFixtureReport.commit,pinned,'official negative-suite report must match pinned upstream')
 assert.equal(negativeFixtureReport.status,'passed','official negative-suite CTest did not pass')
 assert.ok(Array.isArray(negativeFixtures),'official negative-fixture evidence must be a JSON array')
@@ -134,7 +138,14 @@ for(const evidence of negativeFixtures){
   assert.equal(evidence.ctestRunId,'52661682127','fixture evidence came from another official CTest run')
   assert.equal(evidence.ctestReportSha256,negativeFixtureReportSha256,
     'fixture evidence is not bound to the checked-in official CTest report')
+  assert.equal(evidence.ctestResultsXmlSha256,negativeFixtureXmlSha256,
+    'fixture evidence is not bound to the checked-in official CTest JUnit result')
 }
+const negativeFixtureOutputs=verifyOfficialCtestJUnit(negativeFixtureXmlBytes.toString('utf8'),
+  inventory.rows.filter(row=>row.file.startsWith('tests/elab_fail/')).map(row=>row.file),negativeFixtures)
+for(const evidence of negativeFixtures)
+  assert.equal(evidence.fixtureTestOutputSha256,sha(negativeFixtureOutputs.get(evidence.fixtureTestName)),
+    `${evidence.file}:${evidence.line}: fixture output hash differs from official CTest JUnit`)
 const expectedOutputPaths=negativeFixtures.map(evidence=>evidence.expectedOutputPath)
 for(const [file,bytes] of readPinnedFixturesBytes(upstreamRoot,expectedOutputPaths,pinned))
   pinnedSourceBytesByFile.set(file,bytes)

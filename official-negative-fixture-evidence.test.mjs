@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { buildOfficialNegativeFixtureEvidence } from './official-negative-fixture-evidence.mjs'
+import { buildOfficialNegativeFixtureEvidence, verifyOfficialCtestJUnit } from './official-negative-fixture-evidence.mjs'
 import { buildPinnedNegativeNonproofAudit } from './pinned-negative-nonproof-audit.mjs'
 
 const commit = '6be762c4573d467cf3159beda61a8e74cc269a36'
@@ -16,11 +16,15 @@ function fixture(reportOverrides = {}, expected = 'a.lean:1:8: error: type misma
     `  Test #${index + 1}: elab_fail/${index === 0 ? 'a' : `case${index}`}.lean`).join('\n')
   const report = { commit, totalExpected: 317, totalRegistered: 317, missing: [], unexpected: [],
     ctestExitCode: 0, status: 'passed', ctestListing: listing, ...reportOverrides }
+  const ctestXml = `<testsuite tests="317" failures="0" disabled="0" skipped="0">\n` +
+    Array.from({ length: 317 }, (_, index) => `<testcase name="elab_fail/${index === 0 ? 'a' : `case${index}`}.lean"><system-out>${index === 0 ? expected.replaceAll('&', '&amp;').replaceAll('<', '&lt;') : ''}</system-out></testcase>`).join('\n') +
+    '\n</testsuite>\n'
   const inventory = { rows: [
     { file: 'tests/elab_fail/a.lean', sourceSha256: sha(source), candidates: [[1, 'example'], [2, 'theorem']] },
     ...Array.from({ length: 316 }, (_, index) => ({ file: `tests/elab_fail/case${index + 1}.lean`, candidates: [] }))
   ] }
-  return { inventory, report, reportBytes: Buffer.from(JSON.stringify(report)), readSource: path => {
+  return { inventory, report, reportBytes: Buffer.from(JSON.stringify(report)),
+    ctestXmlBytes: Buffer.from(ctestXml), readSource: path => {
     if (!files.has(path)) throw Error('missing')
     return files.get(path)
   } }
@@ -80,4 +84,18 @@ test('fails closed on source, commit, report and CTest provenance drift', () => 
     ctestRunId: '52661682127' }), [])
   assert.throws(() => buildOfficialNegativeFixtureEvidence({ ...input, upstreamCommit: commit,
     ctestRunId: 'bad' }), /CTest run provenance/)
+})
+
+test('binds candidate diagnostics to the exact successful CTest JUnit case output', () => {
+  const input = fixture()
+  const paths = input.inventory.rows.map(row => row.file)
+  const cases = verifyOfficialCtestJUnit(input.ctestXmlBytes.toString('utf8'), paths)
+  assert.equal(cases.get('elab_fail/a.lean'), 'a.lean:1:8: error: type mismatch\n')
+  assert.throws(() => verifyOfficialCtestJUnit(input.ctestXmlBytes.toString('utf8'),
+    paths, [{ fixtureTestName: 'elab_fail/a.lean', failureDiagnostic: 'a.lean:1:8: error: different\n' }]),
+  /absent from its official CTest fixture output/)
+  assert.throws(() => verifyOfficialCtestJUnit(input.ctestXmlBytes.toString('utf8'), paths.slice(1)),
+    /exact pinned fixture set/)
+  const failed = input.ctestXmlBytes.toString('utf8').replace('<system-out>', '<failure>failed</failure><system-out>')
+  assert.throws(() => verifyOfficialCtestJUnit(failed, paths), /unsuccessful fixture case/)
 })

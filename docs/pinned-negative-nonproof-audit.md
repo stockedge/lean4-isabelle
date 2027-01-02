@@ -27,13 +27,14 @@ For the pinned official CTest run, regenerate candidate-level fixture evidence
 from the original CTest `results.json` and pinned Lean Git tree with:
 
 ```sh
-node official-negative-fixture-evidence.mjs <upstream-root> <inventory.json> <ctest-results.json> <run-id> <fixture-evidence.json> <sanitized-results.json>
+node official-negative-fixture-evidence.mjs <upstream-root> <inventory.json> <ctest-results.json> <ctest-results.xml> <run-id> <fixture-evidence.json> <sanitized-results.json> <sanitized-ctest-results.xml>
 ```
 
 The generator checks the complete 317-fixture set, source hashes, exact
-expected-output diagnostics, and line ranges. It writes a sanitized CTest
-report with runner paths removed; the strict report verifies its hash against
-each evidence record.
+expected-output diagnostics, and line ranges. It also checks every passed case
+and diagnostic in CTest's JUnit XML output. It writes sanitized JSON and XML
+reports with runner paths removed; the strict report verifies both hashes and
+each candidate's diagnostic against that fixture's JUnit output.
 
 The lexical `sorry` scan is only corroborating source evidence. A matching
 token is recorded in the candidate evidence, but the candidate stays
