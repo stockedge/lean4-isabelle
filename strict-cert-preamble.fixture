@@ -90,7 +90,7 @@ next
   then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_nat_refl strict_cert_typing.strict_cert_nat_closed_refl)
 next
   case (SCNatSuccCongr p)
-  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_nat_succ_congr)
+  then show ?case by (cases A; auto split: strict_cert_nat.splits intro: strict_cert_typing.strict_cert_nat_succ_congr)
 next
   case (SCBoolRefl b)
   then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_bool_refl)
