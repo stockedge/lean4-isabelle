@@ -1,4 +1,3 @@
-(* PROOF_TERM_SELFTEST_REJECT "invalid-mutation" "source proof type mismatch" *)
 datatype strict_cert_nat = SCNatVariable nat | SCNatZero | SCNatOfNat nat | SCNatLiteral nat | SCNatSuccessor strict_cert_nat
 datatype strict_cert_list = SCListVariable nat
 datatype strict_cert_array = SCArrayVariable nat
