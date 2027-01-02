@@ -5,6 +5,7 @@ import {assertStrictSourceCertificate,assertStrictSourceCertificateBlock,reconst
 
 const equalityDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-source-dependency-fixture.json',import.meta.url),'utf8'))
 const eqMprDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-eq-mpr-declaration.fixture.json',import.meta.url),'utf8'))
+const eqMpDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-eq-mp-declaration.fixture.json',import.meta.url),'utf8'))
 const ofEqTrueDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-of-eq-true-dependency-fixture.json',import.meta.url),'utf8'))
 const ofEqTrueShardCertificate=JSON.parse(readFileSync(new URL('./strict-of-eq-true-shard-fixture.json',import.meta.url),'utf8'))
 const natAddDependencyEvidence=JSON.parse(readFileSync(new URL('./strict-nat-add-dependency-fixture.json',import.meta.url),'utf8'))
@@ -35,6 +36,8 @@ const eqAt=(carrier,left,right,levels=[{kind:'succ',of:{kind:'zero'}}])=>
   apps({kind:'const',name:'Eq',levels},carrier,left,right)
 const eqMpr=(left,right,equality,argument)=>apps(
   {kind:'const',name:'Eq.mpr',levels:[{kind:'zero'}]},left,right,equality,argument)
+const eqMp=(left,right,equality,argument)=>apps(
+  {kind:'const',name:'Eq.mp',levels:[{kind:'zero'}]},left,right,equality,argument)
 const eqReflAt=(carrier,value,levels=[{kind:'succ',of:{kind:'zero'}}])=>
   apps({kind:'const',name:'Eq.refl',levels},carrier,value)
 const boolTrue=constExpr('Bool.true')
@@ -155,6 +158,42 @@ test('reconstructs exact Eq.mpr over proposition equality with recursive premise
         bvar(3),bvar(2),bvar(1),bvar(0))))))
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:typeWithProps,valueRaw:wrongUniverseProof}),
     /unsupported exact universe/)
+})
+
+test('reconstructs exact Eq.mp over proposition equality with recursive premises',()=>{
+  const type=forall('P',sortProp,forall('Q',sortProp,
+    forall('h',eqAt(sortProp,bvar(1),bvar(0)),forall('hP',bvar(2),bvar(2)))))
+  const proof=lam('P',sortProp,lam('Q',sortProp,
+    lam('h',eqAt(sortProp,bvar(1),bvar(0)),
+      lam('hP',bvar(2),eqMp(bvar(3),bvar(2),bvar(1),bvar(0))))))
+  const mpEvidence=[eqMpDeclarationEvidence]
+  const certificate=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,dependencyEvidence:mpEvidence})
+  assert.equal(certificate.formula,
+    'SCImp (SCPropEq (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom 0) (SCAtom (Suc 0)))')
+  assert.equal(certificate.proof,
+    'SCLam (SCLam (SCPropMp (SCAtom 0) (SCAtom (Suc 0)) (SCHyp (Suc 0)) (SCHyp 0)))')
+  assert.equal(certificate.bodyGoalText,'((x0 = x1) \\<longrightarrow> (x0 \\<longrightarrow> x1))')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(type),valueRawJson:JSON.stringify(proof),
+    dependencyEnvRawJson:JSON.stringify(mpEvidence),formula:certificate.formula,proof:certificate.proof})
+
+  const withoutEvidence=mpEvidence.filter(item=>item.name!=='Eq.mp')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,
+    dependencyEvidence:withoutEvidence}),/Eq\.mp requires exact exported declaration type\/body evidence/)
+  const forged=structuredClone(mpEvidence)
+  forged.find(item=>item.name==='Eq.mp').value.body.body.body.body={kind:'const',name:'True.intro',levels:[]}
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:proof,dependencyEvidence:forged}),
+    /Eq\.mp requires exact exported declaration type\/body evidence/)
+  const badEndpoints=lam('P',sortProp,lam('Q',sortProp,
+    lam('h',eqAt(sortProp,bvar(1),bvar(0)),lam('hP',bvar(2),
+      eqMp(bvar(3),bvar(3),bvar(1),bvar(0))))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:badEndpoints,
+    dependencyEvidence:mpEvidence}),/equality premise differs|argument differs/)
+  const wrongUniverse=lam('P',sortProp,lam('Q',sortProp,
+    lam('h',eqAt(sortProp,bvar(1),bvar(0)),lam('hP',bvar(2),
+      apps({kind:'const',name:'Eq.mp',levels:[{kind:'succ',of:{kind:'zero'}}]},
+        bvar(3),bvar(2),bvar(1),bvar(0))))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:wrongUniverse,
+    dependencyEvidence:mpEvidence}),/unsupported exact universe/)
 })
 
 test('rejects changed raw expression payloads and coordinated checker-slot mutations',()=>{
