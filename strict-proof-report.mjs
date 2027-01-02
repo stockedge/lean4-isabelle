@@ -121,6 +121,23 @@ const denominator=candidates.reduce((n,row)=>n+row.candidates.length,0)
 assert.equal(denominator,inventory.summary.all.declarations,'pinned inventory denominator')
 const upstreamRoot=resolve(process.env.STRICT_UPSTREAM_ROOT||'upstream')
 const pinnedSourceBytesByFile=readPinnedFixturesBytes(upstreamRoot,candidates.map(row=>row.file),pinned)
+const negativeFixtureEvidencePath=resolve('reports/official-negative-fixtures-52661682127.json')
+const negativeFixtureReportPath=resolve('reports/negative-suite-52661682127-results.json')
+const negativeFixtures=readJson(negativeFixtureEvidencePath)
+const negativeFixtureReportBytes=readFileSync(negativeFixtureReportPath)
+const negativeFixtureReport=JSON.parse(negativeFixtureReportBytes.toString('utf8'))
+const negativeFixtureReportSha256=sha(negativeFixtureReportBytes)
+assert.equal(negativeFixtureReport.commit,pinned,'official negative-suite report must match pinned upstream')
+assert.equal(negativeFixtureReport.status,'passed','official negative-suite CTest did not pass')
+assert.ok(Array.isArray(negativeFixtures),'official negative-fixture evidence must be a JSON array')
+for(const evidence of negativeFixtures){
+  assert.equal(evidence.ctestRunId,'52661682127','fixture evidence came from another official CTest run')
+  assert.equal(evidence.ctestReportSha256,negativeFixtureReportSha256,
+    'fixture evidence is not bound to the checked-in official CTest report')
+}
+const expectedOutputPaths=negativeFixtures.map(evidence=>evidence.expectedOutputPath)
+for(const [file,bytes] of readPinnedFixturesBytes(upstreamRoot,expectedOutputPaths,pinned))
+  pinnedSourceBytesByFile.set(file,bytes)
 const readSource=file=>{
   const bytes=pinnedSourceBytesByFile.get(file)
   assert.ok(bytes,`missing pinned Git source bytes for ${file}`)
@@ -149,7 +166,7 @@ for(const row of rows){
   }
 }
 const classification=buildPinnedNegativeNonproofAudit({inventory,upstreamCommit:pinned,readSource,
-  proofHoleDependencies,typedNonPropositions})
+  proofHoleDependencies,typedNonPropositions,negativeFixtures})
 const selectedFiles=scope==='all'?candidates.map(row=>row.file):metadata[0].focusedFiles
 assert.ok(Array.isArray(selectedFiles)&&selectedFiles.length>0,'missing focused scope')
 assert.equal(new Set(selectedFiles).size,selectedFiles.length,'duplicate focused scope file')

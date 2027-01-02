@@ -11,7 +11,7 @@ The module emits only three independently evidenced classifications:
 | Classification | Required evidence |
 | --- | --- |
 | `kernel-proof-hole-dependency` | An exact, unique source mapping to a pinned survey rejection for `sorryAx`, with a survey run ID, artifact hash, candidate source hash, declaration name, and the original rejection text. A source `sorry` token by itself never classifies a candidate. |
-| `official-negative-fixture` | An exact candidate key and candidate source hash, plus a `tests/elab_fail/` fixture path, pinned fixture source hash and line, matching CTest test name, passed test and run status, expected failed outcome, run ID, report hash, and `official-ctest` oracle label. |
+| `official-negative-fixture` | An exact candidate key and candidate source hash, plus a `tests/elab_fail/` fixture path, pinned fixture source hash and line, matching CTest test name, passed test and run status, expected failed outcome, run ID, report hash, and `official-ctest` oracle label. Candidate-level classification also requires the pinned `.out.expected` snapshot to contain a compiler error at that exact candidate start line; a passing CTest case alone never classifies every declaration in its file. |
 | `typed-non-proposition` | An exact candidate key and candidate source hash, plus a pinned `Lean.Meta.inferType` probe record with `isProposition: false`, a rendered type, a non-`Prop` sort, probe run ID, and probe artifact hash. |
 
 Every other candidate is `unclassified`. In particular, unsupported
@@ -22,6 +22,18 @@ hash, test name, run ID, report hash, status fields, and fixture location but
 does not run CTest or parse its report itself. Typed
 non-proposition evidence is likewise supplied by a Lean probe; the module does
 not infer it from an Isabelle or translator rejection.
+
+For the pinned official CTest run, regenerate candidate-level fixture evidence
+from the original CTest `results.json` and pinned Lean Git tree with:
+
+```sh
+node official-negative-fixture-evidence.mjs <upstream-root> <inventory.json> <ctest-results.json> <run-id> <fixture-evidence.json> <sanitized-results.json>
+```
+
+The generator checks the complete 317-fixture set, source hashes, exact
+expected-output diagnostics, and line ranges. It writes a sanitized CTest
+report with runner paths removed; the strict report verifies its hash against
+each evidence record.
 
 The lexical `sorry` scan is only corroborating source evidence. A matching
 token is recorded in the candidate evidence, but the candidate stays
