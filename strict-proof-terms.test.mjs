@@ -130,14 +130,17 @@ const expectedCertificateNames=[
   'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three','namespaceTheorem',
   'strict_generated_proof_aux',
   'strict_generated_applied_aux','strict_generated_dependent_aux',
-  'strict_generated_aux_argument_dependency','strict_reject_nested_id_wrapper'
+  'strict_generated_aux_argument_dependency','strict_eq_congr_succ','strict_reject_beta_application',
+  'strict_reject_nested_id_wrapper'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
 for(const [name,proof,formula] of [
   ['strict_cert_or_left','SCLam (SCOrLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))','SCImp (SCAtom 0) (SCOr (SCAtom 0) (SCAtom (Suc 0)))'],
   ['strict_cert_or_right','SCLam (SCOrRight (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))','SCImp (SCAtom (Suc 0)) (SCOr (SCAtom 0) (SCAtom (Suc 0)))'],
-  ['strict_cert_iff_intro','SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))','SCImp (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCImp (SCAtom (Suc 0)) (SCAtom 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))']
+  ['strict_cert_iff_intro','SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))','SCImp (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCImp (SCAtom (Suc 0)) (SCAtom 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0)))'],
+  ['strict_eq_congr_succ','SCLam (SCNatSuccCongr (SCHyp 0))','SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCNatEq (SCNatSuccessor (SCNatVariable (0))) (SCNatSuccessor (SCNatVariable ((Suc 0)))))'],
+  ['strict_reject_beta_application','SCLam (SCApp (SCAtom 0) (SCLam (SCHyp 0)) (SCHyp 0))','SCImp (SCAtom 0) (SCAtom 0)']
 ]){
   const certificate=certificatePlan.certificates.find(item=>item.name.endsWith('.'+name))
   assert.ok(certificate,name+' must be mandatory strict source evidence')
