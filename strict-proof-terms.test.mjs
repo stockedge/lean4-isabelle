@@ -112,7 +112,7 @@ assert.equal(certificatePlan.certificatePreamble,readFileSync('strict-cert-pream
 const expectedCertificateNames=[
   'strict_id_wrapper','strict_imp_elim','strict_same_type_second_slot','strict_cert_and_intro',
   'strict_cert_or_left','strict_cert_or_right','strict_cert_iff_intro',
-  'strict_eq_mpr_prop',
+  'strict_eq_mp_prop','strict_eq_mpr_prop',
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
   'strict_eq_symm','strict_eq_trans','strict_eq_refl_local','strict_eq_refl_explicit','strict_cert_refl_nat_zero','strict_cert_refl_nat_succ',
