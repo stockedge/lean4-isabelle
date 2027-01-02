@@ -21,16 +21,16 @@ const cases=[
   {file:'tests/elab/qed_macro.lean',line:46,stem:'OfficialQedMacroNatSymm',requiresSymm:true},
   {file:'tests/elab/symm.lean',line:10,stem:'OfficialSymmNatSymm',requiresSymm:true},
   {file:'tests/elab/1549.lean',line:8,stem:'OriginalIffOfTrue1549',kind:'theorem',name:"iff_of_true'",
-    requiresId:false,
+    requiresId:false,expectedDependencies:[],
     formula:'SCImp (SCAtom 0) (SCImp (SCAtom (Suc 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))',
     proof:'SCLam (SCLam (SCAndIntro (SCLam (SCHyp (Suc 0))) (SCLam (SCHyp (Suc (Suc 0))))))'},
   {file:'tests/elab/skipAssignedInstances.lean',line:41,stem:'OriginalIffOfTrueSkipAssigned',kind:'theorem',name:"iff_of_true'",
-    requiresId:false,
+    requiresId:false,expectedDependencies:[],
     formula:'SCImp (SCAtom 0) (SCImp (SCAtom (Suc 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))',
     proof:'SCLam (SCLam (SCAndIntro (SCLam (SCHyp (Suc 0))) (SCLam (SCHyp (Suc (Suc 0))))))'},
   {file:'tests/elab/753.lean',line:8,stem:'OriginalTrueIffTrue753',kind:'theorem',name:'true_iff_true',
-    requiresId:false,requiresTrivial:true,
-    formula:'SCAnd (SCImp SCTrue SCTrue) (SCImp SCTrue SCTrue)',
+    requiresId:false,requiresTrivial:true,expectedDependencies:['trivial'],
+    formula:'SCAnd (SCImp (SCTrue) (SCTrue)) (SCImp (SCTrue) (SCTrue))',
     proof:'SCAndIntro (SCLam (SCTrueIntro)) (SCLam (SCTrueIntro))'}
 ]
 const outDir='build/strict-id-proof-certificate-replay'
@@ -73,6 +73,8 @@ for(const item of cases){
   const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson,
     formula:JSON.parse(field('formula')),proof:JSON.parse(field('proof'))})
   const dependencyNames=dependencyEvidence.map(entry=>entry.name)
+  if(item.expectedDependencies)assert.deepEqual(dependencyNames,item.expectedDependencies,
+    `${item.file}:${item.line} exact source certificate dependency names changed`)
   if(item.requiresId!==false)
     assert.ok(dependencyNames.includes('id'),`${item.file}:${item.line} must pin the exact id declaration`)
   if(item.requiresTrivial)
