@@ -897,3 +897,43 @@ and its separate ROOT snapshot; report validation checks those bytes, then
 reconstructs the certificate check from the pinned preamble and exact checked
 part. The per-lemma certificate checker and `Thm_Deps.all_oracles` guard stay
 inside the checked part.
+
+### Full-scope measurement 32
+
+Run [53243699913](https://github.com/stockedge/lean4-isabelle/actions/runs/53243699913)
+used translator commit `67b7db20e2d0a619bc58d6e1babf798ad4c54291` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 full-scope
+shards completed. Isabelle replayed 397 accepted proof terms and checked 379
+source-term certificates, leaving 18 accepted replays without source
+certificates. The run had four resource-error files and 20,555 unclassified
+inventory candidates. Only the completeness gate failed; full proof-term
+coverage remains incomplete.
+
+Compared with measurement 31, all 364 previously checked source-term
+certificates were preserved and 15 more were checked. Eight new replays were
+accepted, while one prior uncertified replay was lost, for a net increase of
+seven accepted replays. The lost replay was `tests/elab/openTermTactic.lean:19`:
+the strict translator rejects its `x + 1` versus `Nat.succ x` proof shape.
+The 18 remaining uncertified replays are explicitly recorded in the report.
+
+The full survey now builds the common strict certificate theory once in the
+`LeanCertSupport` parent session and has each certificate-bearing shard import
+it. This amortizes the shared preamble build across the shard's per-file replay
+sessions. The parent theory and its separate `ROOT` file are hash-bound in
+session evidence; each source theory and split replay part retain their exact
+per-file hashes, and each checked part retains its oracle guard. Identity
+certificate steps continue to be checked against the exact supported `id`
+term and its recorded dependency environment; the shared parent does not
+broaden the certificate grammar or dependency allowlist.
+
+Focused run
+[53242965286](https://github.com/stockedge/lean4-isabelle/actions/runs/53242965286)
+passed. Strict run
+[53242971380](https://github.com/stockedge/lean4-isabelle/actions/runs/53242971380)
+finished with failure in `Check strict source proof-term replay`; the separate
+term-certificate job passed. The archived full-scope report matches the
+supplied CI artifact byte-for-byte and has SHA-256
+`EEFB33B1619D5CC8B902E69F426CB9E99693FB1E97AFCB381F2B57BFE3081A27`.
+
+The durable report is
+[`proof-term-coverage-53243699913.json`](../reports/proof-term-coverage-53243699913.json).
