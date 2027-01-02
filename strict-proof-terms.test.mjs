@@ -138,7 +138,7 @@ assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(
 for(const [name,proof,formula] of [
   ['strict_cert_or_left','SCLam (SCOrLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))','SCImp (SCAtom 0) (SCOr (SCAtom 0) (SCAtom (Suc 0)))'],
   ['strict_cert_or_right','SCLam (SCOrRight (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))','SCImp (SCAtom (Suc 0)) (SCOr (SCAtom 0) (SCAtom (Suc 0)))'],
-  ['strict_cert_iff_intro','SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))','SCImp (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCImp (SCAtom (Suc 0)) (SCAtom 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0)))'],
+  ['strict_cert_iff_intro','SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))','SCImp (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCImp (SCAtom (Suc 0)) (SCAtom 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))'],
   ['strict_eq_congr_succ','SCLam (SCNatSuccCongr (SCHyp 0))','SCImp (SCNatEq (SCNatVariable (0)) (SCNatVariable ((Suc 0)))) (SCNatEq (SCNatSuccessor (SCNatVariable (0))) (SCNatSuccessor (SCNatVariable ((Suc 0)))))'],
   ['strict_reject_beta_application','SCLam (SCApp (SCAtom 0) (SCLam (SCHyp 0)) (SCHyp 0))','SCImp (SCAtom 0) (SCAtom 0)']
 ]){
@@ -146,6 +146,11 @@ for(const [name,proof,formula] of [
   assert.ok(certificate,name+' must be mandatory strict source evidence')
   assert.equal(certificate.proof,proof,name+' must preserve recursive proof slots')
   assert.equal(certificate.formula,formula,name+' must preserve exact proposition endpoints')
+  if(name==='strict_eq_congr_succ')
+    assert.deepEqual(certificate.dependencyEnvRawJson.map(item=>item.name),['congrArg','rfl'])
+  if(name==='strict_reject_beta_application')
+    assert.deepEqual(certificate.dependencyEnvRawJson,[],
+      'the typed beta application certificate has no source declaration dependencies')
 }
 const eqMprMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_eq_mpr_prop'))
 const eqMprCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_mpr_prop'))
@@ -344,7 +349,7 @@ const expectedAccepted = [
   'strict_cert_nat_eq_symm', 'strict_cert_nat_eq_trans'
 ]
 const expectedRejected = [
-  'strict_reject_beta_application', 'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
+  'strict_reject_beta_congr', 'strict_reject_refl_nested_data',
   'strict_reject_refl_definitional', 'strict_reject_axiom_symm',
   'strict_reject_defeq_premise',
   'strict_reject_propext_arbitrary', 'strict_reject_propext_dropped', 'strict_reject_eq_mp_data',

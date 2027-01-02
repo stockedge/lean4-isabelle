@@ -961,7 +961,12 @@ Focused run
 passed. Strict run
 [53256476080](https://github.com/stockedge/lean4-isabelle/actions/runs/53256476080)
 attempt 1 timed out at the configured 480-second
-`strict-proof-equality` build timeout; attempt 2 has launched and is pending.
+`strict-proof-equality` build timeout. Attempt 2 reached the source-certificate
+set assertion and failed because the fixture now produces exact certificates
+for `strict_eq_congr_succ` and the previously replayed but uncertified typed
+beta application `strict_reject_beta_application`. The updated test pins both
+formula/proof payloads and dependency sets; other rejection cases remain in
+the negative list.
 The archived coverage report matches the supplied artifact byte-for-byte and
 has SHA-256
 `A9C0C415A8E121E51AA73BD692FC578996F616D796221BE6DE0EA37DF3A4DFCD`.
