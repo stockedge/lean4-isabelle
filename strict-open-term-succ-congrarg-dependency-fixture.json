@@ -1,0 +1,1579 @@
+[
+  {
+    "kind": "definition",
+    "levelParams": [],
+    "name": "Nat.add",
+    "type": {
+      "binderInfo": "default",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "domain": {
+          "body": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "kind": "mdata",
+          "metadataRepr": "{ entries := [(`borrowed, Lean.DataValue.ofBool true)] }"
+        },
+        "kind": "forallE",
+        "name": "a._@._internal._hyg.0"
+      },
+      "domain": {
+        "body": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "kind": "mdata",
+        "metadataRepr": "{ entries := [(`borrowed, Lean.DataValue.ofBool true)] }"
+      },
+      "kind": "forallE",
+      "name": "a._@._internal._hyg.0"
+    },
+    "value": {
+      "binderInfo": "default",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "argument": {
+            "index": "1",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "kind": "const",
+              "levels": [],
+              "name": "Nat.add._f"
+            },
+            "function": {
+              "argument": {
+                "index": "0",
+                "kind": "bvar"
+              },
+              "function": {
+                "argument": {
+                  "binderInfo": "default",
+                  "body": {
+                    "binderInfo": "default",
+                    "body": {
+                      "kind": "const",
+                      "levels": [],
+                      "name": "Nat"
+                    },
+                    "domain": {
+                      "kind": "const",
+                      "levels": [],
+                      "name": "Nat"
+                    },
+                    "kind": "forallE",
+                    "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+                  },
+                  "domain": {
+                    "kind": "const",
+                    "levels": [],
+                    "name": "Nat"
+                  },
+                  "kind": "lam",
+                  "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+                },
+                "function": {
+                  "kind": "const",
+                  "levels": [
+                    {
+                      "kind": "succ",
+                      "of": {
+                        "kind": "zero"
+                      }
+                    }
+                  ],
+                  "name": "Nat.brecOn"
+                },
+                "kind": "app"
+              },
+              "kind": "app"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "domain": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "kind": "lam",
+        "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+      },
+      "domain": {
+        "kind": "const",
+        "levels": [],
+        "name": "Nat"
+      },
+      "kind": "lam",
+      "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+    }
+  },
+  {
+    "kind": "definition",
+    "levelParams": [],
+    "name": "Nat.add._f",
+    "type": {
+      "binderInfo": "default",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "binderInfo": "default",
+          "body": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "domain": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "kind": "forallE",
+          "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+        },
+        "domain": {
+          "argument": {
+            "index": "0",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "binderInfo": "default",
+              "body": {
+                "binderInfo": "default",
+                "body": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat"
+                },
+                "domain": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat"
+                },
+                "kind": "forallE",
+                "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+              },
+              "domain": {
+                "kind": "const",
+                "levels": [],
+                "name": "Nat"
+              },
+              "kind": "lam",
+              "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+            },
+            "function": {
+              "kind": "const",
+              "levels": [
+                {
+                  "kind": "succ",
+                  "of": {
+                    "kind": "zero"
+                  }
+                }
+              ],
+              "name": "Nat.below"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "kind": "forallE",
+        "name": "f"
+      },
+      "domain": {
+        "kind": "const",
+        "levels": [],
+        "name": "Nat"
+      },
+      "kind": "forallE",
+      "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+    },
+    "value": {
+      "binderInfo": "default",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "binderInfo": "default",
+          "body": {
+            "argument": {
+              "index": "1",
+              "kind": "bvar"
+            },
+            "function": {
+              "argument": {
+                "binderInfo": "default",
+                "body": {
+                  "binderInfo": "default",
+                  "body": {
+                    "binderInfo": "default",
+                    "body": {
+                      "argument": {
+                        "argument": {
+                          "index": "2",
+                          "kind": "bvar"
+                        },
+                        "function": {
+                          "index": "0",
+                          "kind": "proj",
+                          "structure": {
+                            "index": "0",
+                            "kind": "bvar"
+                          },
+                          "typeName": "PProd"
+                        },
+                        "kind": "app"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [],
+                        "name": "Nat.succ"
+                      },
+                      "kind": "app"
+                    },
+                    "domain": {
+                      "argument": {
+                        "argument": {
+                          "index": "0",
+                          "kind": "bvar"
+                        },
+                        "function": {
+                          "kind": "const",
+                          "levels": [],
+                          "name": "Nat.succ"
+                        },
+                        "kind": "app"
+                      },
+                      "function": {
+                        "argument": {
+                          "binderInfo": "default",
+                          "body": {
+                            "binderInfo": "default",
+                            "body": {
+                              "kind": "const",
+                              "levels": [],
+                              "name": "Nat"
+                            },
+                            "domain": {
+                              "kind": "const",
+                              "levels": [],
+                              "name": "Nat"
+                            },
+                            "kind": "forallE",
+                            "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+                          },
+                          "domain": {
+                            "kind": "const",
+                            "levels": [],
+                            "name": "Nat"
+                          },
+                          "kind": "lam",
+                          "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+                        },
+                        "function": {
+                          "kind": "const",
+                          "levels": [
+                            {
+                              "kind": "succ",
+                              "of": {
+                                "kind": "zero"
+                              }
+                            }
+                          ],
+                          "name": "Nat.below"
+                        },
+                        "kind": "app"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "lam",
+                    "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.61"
+                  },
+                  "domain": {
+                    "kind": "const",
+                    "levels": [],
+                    "name": "Nat"
+                  },
+                  "kind": "lam",
+                  "name": "b"
+                },
+                "domain": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat"
+                },
+                "kind": "lam",
+                "name": "a"
+              },
+              "function": {
+                "argument": {
+                  "binderInfo": "default",
+                  "body": {
+                    "binderInfo": "default",
+                    "body": {
+                      "index": "1",
+                      "kind": "bvar"
+                    },
+                    "domain": {
+                      "argument": {
+                        "kind": "const",
+                        "levels": [],
+                        "name": "Nat.zero"
+                      },
+                      "function": {
+                        "argument": {
+                          "binderInfo": "default",
+                          "body": {
+                            "binderInfo": "default",
+                            "body": {
+                              "kind": "const",
+                              "levels": [],
+                              "name": "Nat"
+                            },
+                            "domain": {
+                              "kind": "const",
+                              "levels": [],
+                              "name": "Nat"
+                            },
+                            "kind": "forallE",
+                            "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+                          },
+                          "domain": {
+                            "kind": "const",
+                            "levels": [],
+                            "name": "Nat"
+                          },
+                          "kind": "lam",
+                          "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+                        },
+                        "function": {
+                          "kind": "const",
+                          "levels": [
+                            {
+                              "kind": "succ",
+                              "of": {
+                                "kind": "zero"
+                              }
+                            }
+                          ],
+                          "name": "Nat.below"
+                        },
+                        "kind": "app"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "lam",
+                    "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.61"
+                  },
+                  "domain": {
+                    "kind": "const",
+                    "levels": [],
+                    "name": "Nat"
+                  },
+                  "kind": "lam",
+                  "name": "a"
+                },
+                "function": {
+                  "argument": {
+                    "index": "2",
+                    "kind": "bvar"
+                  },
+                  "function": {
+                    "argument": {
+                      "index": "0",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "argument": {
+                        "binderInfo": "default",
+                        "body": {
+                          "binderInfo": "default",
+                          "body": {
+                            "binderInfo": "default",
+                            "body": {
+                              "kind": "const",
+                              "levels": [],
+                              "name": "Nat"
+                            },
+                            "domain": {
+                              "argument": {
+                                "index": "0",
+                                "kind": "bvar"
+                              },
+                              "function": {
+                                "argument": {
+                                  "binderInfo": "default",
+                                  "body": {
+                                    "binderInfo": "default",
+                                    "body": {
+                                      "kind": "const",
+                                      "levels": [],
+                                      "name": "Nat"
+                                    },
+                                    "domain": {
+                                      "kind": "const",
+                                      "levels": [],
+                                      "name": "Nat"
+                                    },
+                                    "kind": "forallE",
+                                    "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+                                  },
+                                  "domain": {
+                                    "kind": "const",
+                                    "levels": [],
+                                    "name": "Nat"
+                                  },
+                                  "kind": "lam",
+                                  "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+                                },
+                                "function": {
+                                  "kind": "const",
+                                  "levels": [
+                                    {
+                                      "kind": "succ",
+                                      "of": {
+                                        "kind": "zero"
+                                      }
+                                    }
+                                  ],
+                                  "name": "Nat.below"
+                                },
+                                "kind": "app"
+                              },
+                              "kind": "app"
+                            },
+                            "kind": "forallE",
+                            "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.61"
+                          },
+                          "domain": {
+                            "kind": "const",
+                            "levels": [],
+                            "name": "Nat"
+                          },
+                          "kind": "lam",
+                          "name": "x._@.Init.Prelude.2314059840._hygCtx.14.Init.Prelude.2314059840._hygCtx._hyg.35"
+                        },
+                        "domain": {
+                          "kind": "const",
+                          "levels": [],
+                          "name": "Nat"
+                        },
+                        "kind": "lam",
+                        "name": "x._@.Init.Prelude.2314059840._hygCtx.13.Init.Prelude.2314059840._hygCtx._hyg.32"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [
+                          {
+                            "kind": "succ",
+                            "of": {
+                              "kind": "zero"
+                            }
+                          }
+                        ],
+                        "name": "Nat.add.match_1"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "kind": "app"
+                },
+                "kind": "app"
+              },
+              "kind": "app"
+            },
+            "kind": "app"
+          },
+          "domain": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "kind": "lam",
+          "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+        },
+        "domain": {
+          "argument": {
+            "index": "0",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "binderInfo": "default",
+              "body": {
+                "binderInfo": "default",
+                "body": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat"
+                },
+                "domain": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat"
+                },
+                "kind": "forallE",
+                "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.13"
+              },
+              "domain": {
+                "kind": "const",
+                "levels": [],
+                "name": "Nat"
+              },
+              "kind": "lam",
+              "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+            },
+            "function": {
+              "kind": "const",
+              "levels": [
+                {
+                  "kind": "succ",
+                  "of": {
+                    "kind": "zero"
+                  }
+                }
+              ],
+              "name": "Nat.below"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "kind": "lam",
+        "name": "f"
+      },
+      "domain": {
+        "kind": "const",
+        "levels": [],
+        "name": "Nat"
+      },
+      "kind": "lam",
+      "name": "x._@.Init.Prelude.2314059840._hygCtx._hyg.14"
+    }
+  },
+  {
+    "kind": "definition",
+    "levelParams": [
+      "u_1"
+    ],
+    "name": "Nat.add.match_1",
+    "type": {
+      "binderInfo": "default",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "binderInfo": "default",
+          "body": {
+            "binderInfo": "default",
+            "body": {
+              "binderInfo": "default",
+              "body": {
+                "argument": {
+                  "index": "2",
+                  "kind": "bvar"
+                },
+                "function": {
+                  "argument": {
+                    "index": "3",
+                    "kind": "bvar"
+                  },
+                  "function": {
+                    "index": "4",
+                    "kind": "bvar"
+                  },
+                  "kind": "app"
+                },
+                "kind": "app"
+              },
+              "domain": {
+                "binderInfo": "default",
+                "body": {
+                  "binderInfo": "default",
+                  "body": {
+                    "argument": {
+                      "argument": {
+                        "index": "0",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [],
+                        "name": "Nat.succ"
+                      },
+                      "kind": "app"
+                    },
+                    "function": {
+                      "argument": {
+                        "index": "1",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "index": "5",
+                        "kind": "bvar"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "domain": {
+                    "kind": "const",
+                    "levels": [],
+                    "name": "Nat"
+                  },
+                  "kind": "forallE",
+                  "name": "b"
+                },
+                "domain": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat"
+                },
+                "kind": "forallE",
+                "name": "a"
+              },
+              "kind": "forallE",
+              "name": "h_2"
+            },
+            "domain": {
+              "binderInfo": "default",
+              "body": {
+                "argument": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat.zero"
+                },
+                "function": {
+                  "argument": {
+                    "index": "0",
+                    "kind": "bvar"
+                  },
+                  "function": {
+                    "index": "3",
+                    "kind": "bvar"
+                  },
+                  "kind": "app"
+                },
+                "kind": "app"
+              },
+              "domain": {
+                "kind": "const",
+                "levels": [],
+                "name": "Nat"
+              },
+              "kind": "forallE",
+              "name": "a"
+            },
+            "kind": "forallE",
+            "name": "h_1"
+          },
+          "domain": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "kind": "forallE",
+          "name": "x._@.Init.Prelude.2314059840._hygCtx.14.Init.Prelude.2314059840._hygCtx._hyg.35"
+        },
+        "domain": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "kind": "forallE",
+        "name": "x._@.Init.Prelude.2314059840._hygCtx.13.Init.Prelude.2314059840._hygCtx._hyg.32"
+      },
+      "domain": {
+        "binderInfo": "default",
+        "body": {
+          "binderInfo": "default",
+          "body": {
+            "kind": "sort",
+            "level": {
+              "kind": "param",
+              "name": "u_1"
+            }
+          },
+          "domain": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "kind": "forallE",
+          "name": "x._@.Init.Prelude.2314059840._hygCtx.14.Init.Prelude.2314059840._hygCtx._hyg.35"
+        },
+        "domain": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "kind": "forallE",
+        "name": "x._@.Init.Prelude.2314059840._hygCtx.13.Init.Prelude.2314059840._hygCtx._hyg.32"
+      },
+      "kind": "forallE",
+      "name": "motive"
+    },
+    "value": {
+      "binderInfo": "default",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "binderInfo": "default",
+          "body": {
+            "binderInfo": "default",
+            "body": {
+              "binderInfo": "default",
+              "body": {
+                "argument": {
+                  "binderInfo": "default",
+                  "body": {
+                    "argument": {
+                      "index": "0",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "argument": {
+                        "index": "4",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "index": "1",
+                        "kind": "bvar"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "domain": {
+                    "kind": "const",
+                    "levels": [],
+                    "name": "Nat"
+                  },
+                  "kind": "lam",
+                  "name": "n._@.Init.Prelude.2314059840._hygCtx._hyg.58"
+                },
+                "function": {
+                  "argument": {
+                    "argument": {
+                      "index": "3",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "index": "1",
+                      "kind": "bvar"
+                    },
+                    "kind": "app"
+                  },
+                  "function": {
+                    "argument": {
+                      "index": "2",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "argument": {
+                        "binderInfo": "default",
+                        "body": {
+                          "argument": {
+                            "index": "0",
+                            "kind": "bvar"
+                          },
+                          "function": {
+                            "argument": {
+                              "index": "4",
+                              "kind": "bvar"
+                            },
+                            "function": {
+                              "index": "5",
+                              "kind": "bvar"
+                            },
+                            "kind": "app"
+                          },
+                          "kind": "app"
+                        },
+                        "domain": {
+                          "kind": "const",
+                          "levels": [],
+                          "name": "Nat"
+                        },
+                        "kind": "lam",
+                        "name": "x"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [
+                          {
+                            "kind": "param",
+                            "name": "u_1"
+                          }
+                        ],
+                        "name": "Nat.casesOn"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "kind": "app"
+                },
+                "kind": "app"
+              },
+              "domain": {
+                "binderInfo": "default",
+                "body": {
+                  "binderInfo": "default",
+                  "body": {
+                    "argument": {
+                      "argument": {
+                        "index": "0",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [],
+                        "name": "Nat.succ"
+                      },
+                      "kind": "app"
+                    },
+                    "function": {
+                      "argument": {
+                        "index": "1",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "index": "5",
+                        "kind": "bvar"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "domain": {
+                    "kind": "const",
+                    "levels": [],
+                    "name": "Nat"
+                  },
+                  "kind": "forallE",
+                  "name": "b"
+                },
+                "domain": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat"
+                },
+                "kind": "forallE",
+                "name": "a"
+              },
+              "kind": "lam",
+              "name": "h_2"
+            },
+            "domain": {
+              "binderInfo": "default",
+              "body": {
+                "argument": {
+                  "kind": "const",
+                  "levels": [],
+                  "name": "Nat.zero"
+                },
+                "function": {
+                  "argument": {
+                    "index": "0",
+                    "kind": "bvar"
+                  },
+                  "function": {
+                    "index": "3",
+                    "kind": "bvar"
+                  },
+                  "kind": "app"
+                },
+                "kind": "app"
+              },
+              "domain": {
+                "kind": "const",
+                "levels": [],
+                "name": "Nat"
+              },
+              "kind": "forallE",
+              "name": "a"
+            },
+            "kind": "lam",
+            "name": "h_1"
+          },
+          "domain": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "kind": "lam",
+          "name": "x._@.Init.Prelude.2314059840._hygCtx.14.Init.Prelude.2314059840._hygCtx._hyg.35"
+        },
+        "domain": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "kind": "lam",
+        "name": "x._@.Init.Prelude.2314059840._hygCtx.13.Init.Prelude.2314059840._hygCtx._hyg.32"
+      },
+      "domain": {
+        "binderInfo": "default",
+        "body": {
+          "binderInfo": "default",
+          "body": {
+            "kind": "sort",
+            "level": {
+              "kind": "param",
+              "name": "u_1"
+            }
+          },
+          "domain": {
+            "kind": "const",
+            "levels": [],
+            "name": "Nat"
+          },
+          "kind": "forallE",
+          "name": "x._@.Init.Prelude.2314059840._hygCtx.14.Init.Prelude.2314059840._hygCtx._hyg.35"
+        },
+        "domain": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "kind": "forallE",
+        "name": "x._@.Init.Prelude.2314059840._hygCtx.13.Init.Prelude.2314059840._hygCtx._hyg.32"
+      },
+      "kind": "lam",
+      "name": "motive"
+    }
+  },
+  {
+    "kind": "theorem",
+    "levelParams": [
+      "u",
+      "v"
+    ],
+    "name": "congrArg",
+    "type": {
+      "binderInfo": "implicit",
+      "body": {
+        "binderInfo": "implicit",
+        "body": {
+          "binderInfo": "implicit",
+          "body": {
+            "binderInfo": "implicit",
+            "body": {
+              "binderInfo": "default",
+              "body": {
+                "binderInfo": "default",
+                "body": {
+                  "argument": {
+                    "argument": {
+                      "index": "2",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "index": "1",
+                      "kind": "bvar"
+                    },
+                    "kind": "app"
+                  },
+                  "function": {
+                    "argument": {
+                      "argument": {
+                        "index": "3",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "index": "1",
+                        "kind": "bvar"
+                      },
+                      "kind": "app"
+                    },
+                    "function": {
+                      "argument": {
+                        "index": "4",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [
+                          {
+                            "kind": "param",
+                            "name": "v"
+                          }
+                        ],
+                        "name": "Eq"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "kind": "app"
+                },
+                "domain": {
+                  "argument": {
+                    "index": "1",
+                    "kind": "bvar"
+                  },
+                  "function": {
+                    "argument": {
+                      "index": "2",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "argument": {
+                        "index": "4",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [
+                          {
+                            "kind": "param",
+                            "name": "u"
+                          }
+                        ],
+                        "name": "Eq"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "kind": "app"
+                },
+                "kind": "forallE",
+                "name": "h"
+              },
+              "domain": {
+                "binderInfo": "default",
+                "body": {
+                  "index": "3",
+                  "kind": "bvar"
+                },
+                "domain": {
+                  "index": "3",
+                  "kind": "bvar"
+                },
+                "kind": "forallE",
+                "name": "a._@._internal._hyg.0"
+              },
+              "kind": "forallE",
+              "name": "f"
+            },
+            "domain": {
+              "index": "2",
+              "kind": "bvar"
+            },
+            "kind": "forallE",
+            "name": "a₂"
+          },
+          "domain": {
+            "index": "1",
+            "kind": "bvar"
+          },
+          "kind": "forallE",
+          "name": "a₁"
+        },
+        "domain": {
+          "kind": "sort",
+          "level": {
+            "kind": "param",
+            "name": "v"
+          }
+        },
+        "kind": "forallE",
+        "name": "β"
+      },
+      "domain": {
+        "kind": "sort",
+        "level": {
+          "kind": "param",
+          "name": "u"
+        }
+      },
+      "kind": "forallE",
+      "name": "α"
+    },
+    "value": {
+      "binderInfo": "implicit",
+      "body": {
+        "binderInfo": "implicit",
+        "body": {
+          "binderInfo": "implicit",
+          "body": {
+            "binderInfo": "implicit",
+            "body": {
+              "binderInfo": "default",
+              "body": {
+                "binderInfo": "default",
+                "body": {
+                  "argument": {
+                    "index": "0",
+                    "kind": "bvar"
+                  },
+                  "function": {
+                    "argument": {
+                      "index": "2",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "argument": {
+                        "argument": {
+                          "argument": {
+                            "index": "3",
+                            "kind": "bvar"
+                          },
+                          "function": {
+                            "index": "1",
+                            "kind": "bvar"
+                          },
+                          "kind": "app"
+                        },
+                        "function": {
+                          "argument": {
+                            "index": "4",
+                            "kind": "bvar"
+                          },
+                          "function": {
+                            "kind": "const",
+                            "levels": [
+                              {
+                                "kind": "param",
+                                "name": "v"
+                              }
+                            ],
+                            "name": "rfl"
+                          },
+                          "kind": "app"
+                        },
+                        "kind": "app"
+                      },
+                      "function": {
+                        "argument": {
+                          "binderInfo": "default",
+                          "body": {
+                            "binderInfo": "default",
+                            "body": {
+                              "argument": {
+                                "argument": {
+                                  "index": "1",
+                                  "kind": "bvar"
+                                },
+                                "function": {
+                                  "index": "3",
+                                  "kind": "bvar"
+                                },
+                                "kind": "app"
+                              },
+                              "function": {
+                                "argument": {
+                                  "argument": {
+                                    "index": "5",
+                                    "kind": "bvar"
+                                  },
+                                  "function": {
+                                    "index": "3",
+                                    "kind": "bvar"
+                                  },
+                                  "kind": "app"
+                                },
+                                "function": {
+                                  "argument": {
+                                    "index": "6",
+                                    "kind": "bvar"
+                                  },
+                                  "function": {
+                                    "kind": "const",
+                                    "levels": [
+                                      {
+                                        "kind": "param",
+                                        "name": "v"
+                                      }
+                                    ],
+                                    "name": "Eq"
+                                  },
+                                  "kind": "app"
+                                },
+                                "kind": "app"
+                              },
+                              "kind": "app"
+                            },
+                            "domain": {
+                              "argument": {
+                                "index": "0",
+                                "kind": "bvar"
+                              },
+                              "function": {
+                                "argument": {
+                                  "index": "4",
+                                  "kind": "bvar"
+                                },
+                                "function": {
+                                  "argument": {
+                                    "index": "6",
+                                    "kind": "bvar"
+                                  },
+                                  "function": {
+                                    "kind": "const",
+                                    "levels": [
+                                      {
+                                        "kind": "param",
+                                        "name": "u"
+                                      }
+                                    ],
+                                    "name": "Eq"
+                                  },
+                                  "kind": "app"
+                                },
+                                "kind": "app"
+                              },
+                              "kind": "app"
+                            },
+                            "kind": "lam",
+                            "name": "h._@.Init.Prelude.2375064143._hygCtx._hyg.25"
+                          },
+                          "domain": {
+                            "index": "5",
+                            "kind": "bvar"
+                          },
+                          "kind": "lam",
+                          "name": "x._@.Init.Prelude.2375064143._hygCtx._hyg.24"
+                        },
+                        "function": {
+                          "argument": {
+                            "index": "3",
+                            "kind": "bvar"
+                          },
+                          "function": {
+                            "argument": {
+                              "index": "5",
+                              "kind": "bvar"
+                            },
+                            "function": {
+                              "kind": "const",
+                              "levels": [
+                                {
+                                  "kind": "zero"
+                                },
+                                {
+                                  "kind": "param",
+                                  "name": "u"
+                                }
+                              ],
+                              "name": "Eq.rec"
+                            },
+                            "kind": "app"
+                          },
+                          "kind": "app"
+                        },
+                        "kind": "app"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "kind": "app"
+                },
+                "domain": {
+                  "argument": {
+                    "index": "1",
+                    "kind": "bvar"
+                  },
+                  "function": {
+                    "argument": {
+                      "index": "2",
+                      "kind": "bvar"
+                    },
+                    "function": {
+                      "argument": {
+                        "index": "4",
+                        "kind": "bvar"
+                      },
+                      "function": {
+                        "kind": "const",
+                        "levels": [
+                          {
+                            "kind": "param",
+                            "name": "u"
+                          }
+                        ],
+                        "name": "Eq"
+                      },
+                      "kind": "app"
+                    },
+                    "kind": "app"
+                  },
+                  "kind": "app"
+                },
+                "kind": "lam",
+                "name": "h"
+              },
+              "domain": {
+                "binderInfo": "default",
+                "body": {
+                  "index": "3",
+                  "kind": "bvar"
+                },
+                "domain": {
+                  "index": "3",
+                  "kind": "bvar"
+                },
+                "kind": "forallE",
+                "name": "a._@._internal._hyg.0"
+              },
+              "kind": "lam",
+              "name": "f"
+            },
+            "domain": {
+              "index": "2",
+              "kind": "bvar"
+            },
+            "kind": "lam",
+            "name": "a₂"
+          },
+          "domain": {
+            "index": "1",
+            "kind": "bvar"
+          },
+          "kind": "lam",
+          "name": "a₁"
+        },
+        "domain": {
+          "kind": "sort",
+          "level": {
+            "kind": "param",
+            "name": "v"
+          }
+        },
+        "kind": "lam",
+        "name": "β"
+      },
+      "domain": {
+        "kind": "sort",
+        "level": {
+          "kind": "param",
+          "name": "u"
+        }
+      },
+      "kind": "lam",
+      "name": "α"
+    }
+  },
+  {
+    "kind": "definition",
+    "levelParams": [
+      "u"
+    ],
+    "name": "id",
+    "type": {
+      "binderInfo": "implicit",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "index": "1",
+          "kind": "bvar"
+        },
+        "domain": {
+          "index": "0",
+          "kind": "bvar"
+        },
+        "kind": "forallE",
+        "name": "a"
+      },
+      "domain": {
+        "kind": "sort",
+        "level": {
+          "kind": "param",
+          "name": "u"
+        }
+      },
+      "kind": "forallE",
+      "name": "α"
+    },
+    "value": {
+      "binderInfo": "implicit",
+      "body": {
+        "binderInfo": "default",
+        "body": {
+          "index": "0",
+          "kind": "bvar"
+        },
+        "domain": {
+          "index": "0",
+          "kind": "bvar"
+        },
+        "kind": "lam",
+        "name": "a"
+      },
+      "domain": {
+        "kind": "sort",
+        "level": {
+          "kind": "param",
+          "name": "u"
+        }
+      },
+      "kind": "lam",
+      "name": "α"
+    }
+  },
+  {
+    "kind": "definition",
+    "levelParams": [],
+    "name": "instAddNat",
+    "type": {
+      "argument": {
+        "kind": "const",
+        "levels": [],
+        "name": "Nat"
+      },
+      "function": {
+        "kind": "const",
+        "levels": [
+          {
+            "kind": "zero"
+          }
+        ],
+        "name": "Add"
+      },
+      "kind": "app"
+    },
+    "value": {
+      "argument": {
+        "kind": "const",
+        "levels": [],
+        "name": "Nat.add"
+      },
+      "function": {
+        "argument": {
+          "kind": "const",
+          "levels": [],
+          "name": "Nat"
+        },
+        "function": {
+          "kind": "const",
+          "levels": [
+            {
+              "kind": "zero"
+            }
+          ],
+          "name": "Add.mk"
+        },
+        "kind": "app"
+      },
+      "kind": "app"
+    }
+  },
+  {
+    "kind": "definition",
+    "levelParams": [
+      "u"
+    ],
+    "name": "rfl",
+    "type": {
+      "binderInfo": "implicit",
+      "body": {
+        "binderInfo": "implicit",
+        "body": {
+          "argument": {
+            "index": "0",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "index": "0",
+              "kind": "bvar"
+            },
+            "function": {
+              "argument": {
+                "index": "1",
+                "kind": "bvar"
+              },
+              "function": {
+                "kind": "const",
+                "levels": [
+                  {
+                    "kind": "param",
+                    "name": "u"
+                  }
+                ],
+                "name": "Eq"
+              },
+              "kind": "app"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "domain": {
+          "index": "0",
+          "kind": "bvar"
+        },
+        "kind": "forallE",
+        "name": "a"
+      },
+      "domain": {
+        "kind": "sort",
+        "level": {
+          "kind": "param",
+          "name": "u"
+        }
+      },
+      "kind": "forallE",
+      "name": "α"
+    },
+    "value": {
+      "binderInfo": "implicit",
+      "body": {
+        "binderInfo": "implicit",
+        "body": {
+          "argument": {
+            "index": "0",
+            "kind": "bvar"
+          },
+          "function": {
+            "argument": {
+              "index": "1",
+              "kind": "bvar"
+            },
+            "function": {
+              "kind": "const",
+              "levels": [
+                {
+                  "kind": "param",
+                  "name": "u"
+                }
+              ],
+              "name": "Eq.refl"
+            },
+            "kind": "app"
+          },
+          "kind": "app"
+        },
+        "domain": {
+          "index": "0",
+          "kind": "bvar"
+        },
+        "kind": "lam",
+        "name": "a"
+      },
+      "domain": {
+        "kind": "sort",
+        "level": {
+          "kind": "param",
+          "name": "u"
+        }
+      },
+      "kind": "lam",
+      "name": "α"
+    }
+  }
+]

@@ -5,7 +5,7 @@ import {parseStrictProofMarkers,parseStrictProofRejectLine,parseStrictSourceType
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
 export const STRICT_CERTIFICATE_THEORY_NAME='StrictProofCertificate'
 export const STRICT_CERTIFICATE_IMPORT='LeanCertSupport.StrictProofCertificate'
-export const STRICT_CERTIFICATE_PREAMBLE_SHA256='3db080d222277e5f80d1a4bdecd5d9d3563a87a2334fd12da1cf568a82b58931'
+export const STRICT_CERTIFICATE_PREAMBLE_SHA256='72a7f915f4bbd5bb3ce2a96ab7ecd3477252b07594652701d5f38b90febc201b'
 const certificateTheoryPrefix=`theory ${STRICT_CERTIFICATE_THEORY_NAME} imports Main begin\nunbundle bit_operations_syntax\n`
 function assertReviewedCertificatePreamble(preamble){
   if(typeof preamble!=='string'||createHash('sha256').update(preamble.replace(/\r\n/g,'\n')).digest('hex')!==

@@ -14,7 +14,8 @@ assert.ok(upstream,'UPSTREAM_ROOT must point at the pinned Lean checkout')
 const cases=[
   {file:'tests/elab/1037.lean',line:19,stem:'Official1037'},
   {file:'tests/elab/impLambdaTac.lean',line:1,stem:'OfficialImpLambdaTac'},
-  {file:'tests/elab/solve_by_elim.lean',line:124,stem:'OfficialSolveByElim'}
+  {file:'tests/elab/solve_by_elim.lean',line:124,stem:'OfficialSolveByElim'},
+  {file:'tests/elab/openTermTactic.lean',line:19,stem:'OfficialOpenTermTacticSuccCongrArg'}
 ]
 const outDir='build/strict-official-certificate-replay'
 mkdirSync(outDir,{recursive:true})
@@ -47,6 +48,15 @@ for(const item of cases){
   assert.equal(certMarkers.length,1,`${item.file}:${item.line} must include one checked source certificate`)
   assert.match(theory,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${accepted.lemma} strict_cert_checked_${accepted.lemma}\\}`),
     `${item.file}:${item.line} must guard source lemma and checker together`)
+  if(item.stem==='OfficialOpenTermTacticSuccCongrArg'){
+    assert.match(theory,/SCNatSuccCongr \(SCHyp 0\)/,
+      'openTermTactic must replay the source congrArg proof through the exact Nat.succ constructor')
+    assert.match(theory,/One_nat_def add_Suc_right add_0_right/,
+      'x+1 source endpoints must use the pinned typed conversion witnesses')
+    const dependencyMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT'))
+    assert.ok(dependencyMarker?.includes('"congrArg"'),
+      'openTermTactic certificate must pin the exact congrArg declaration evidence')
+  }
   const renamed=theory.replace(/^theory Replay /m,`theory ${item.stem} `)
   assert.notEqual(renamed,theory,'generated theory header should be renamed for the combined session')
   const renamedPath=resolve(outDir,`${item.stem}.thy`)
@@ -69,7 +79,7 @@ assert.match(replayLog,/Finished StrictOfficialSourceCertificateReplay\b/,
   'Isabelle did not finish the focused official source certificate session')
 const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:execFileSync('git',['-C',upstream,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
   sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),workflowRunId:process.env.GITHUB_RUN_ID??null,
-  workflowAttempt:process.env.GITHUB_RUN_ATTEMPT??null,scope:'three pinned official examples',candidateCount:selected.length,
+  workflowAttempt:process.env.GITHUB_RUN_ATTEMPT??null,scope:'four pinned official examples',candidateCount:selected.length,
   exactProofTermsAccepted:selected.length,exactProofTermsIsabelleChecked:selected.length,
   sourceTermCertificatesAccepted:selected.length,sourceTermCertificatesIsabelleChecked:selected.length,
   certificateSubsetOfStrictAcceptances:true,fullInventoryCoverageClaim:false,selected}

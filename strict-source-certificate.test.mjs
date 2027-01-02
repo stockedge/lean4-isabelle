@@ -8,6 +8,7 @@ const eqMprDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-eq-mpr-
 const ofEqTrueDeclarationEvidence=JSON.parse(readFileSync(new URL('./strict-of-eq-true-dependency-fixture.json',import.meta.url),'utf8'))
 const ofEqTrueShardCertificate=JSON.parse(readFileSync(new URL('./strict-of-eq-true-shard-fixture.json',import.meta.url),'utf8'))
 const natAddDependencyEvidence=JSON.parse(readFileSync(new URL('./strict-nat-add-dependency-fixture.json',import.meta.url),'utf8'))
+const openTermSuccCongrArgEvidence=JSON.parse(readFileSync(new URL('./strict-open-term-succ-congrarg-dependency-fixture.json',import.meta.url),'utf8'))
 
 const sortProp={kind:'sort',level:{kind:'zero'}}
 const bvar=index=>({kind:'bvar',index:String(index)})
@@ -1110,6 +1111,56 @@ test('normalizes only closed Nat addition through the exact exported standard de
   const openType=forall('x',natType,openTarget)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:openType,valueRaw:openValue,
     dependencyEvidence:dependencies}),/closed canonical numerals/)
+})
+
+test('certifies only exact Nat.succ congrArg with typed x+1 source conversions',()=>{
+  const zero={kind:'zero'},succZero={kind:'succ',of:zero}
+  const addNat=(left,right,instance=apps({kind:'const',name:'instHAdd',levels:[zero]},natType,constExpr('instAddNat')))=>
+    apps({kind:'const',name:'HAdd.hAdd',levels:[zero,zero,zero]},natType,natType,natType,instance,left,right)
+  const premise=natEq(bvar(1),bvar(0))
+  const target=natEq(addNat(bvar(2),canonicalOfNat(1)),addNat(bvar(1),canonicalOfNat(1)))
+  const type=forall('x',natType,forall('y',natType,forall('h',premise,target)))
+  const congrArg=apps({kind:'const',name:'congrArg',levels:[succZero,succZero]},
+    natType,natType,bvar(2),bvar(1),constExpr('Nat.succ'),bvar(0))
+  const value=lam('x',natType,lam('y',natType,lam('h',premise,
+    apps({kind:'const',name:'id',levels:[zero]},target,congrArg))))
+  const result=reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,
+    dependencyEvidence:openTermSuccCongrArgEvidence})
+  assert.equal(result.formula,
+    'SCImp (SCNatEq (SCNatVariable \(0\)) (SCNatVariable ((Suc 0)))) (SCNatEq (SCNatSuccessor (SCNatVariable \(0\))) (SCNatSuccessor (SCNatVariable ((Suc 0)))))')
+  assert.equal(result.proof,'SCLam (SCId (SCNatSuccCongr (SCHyp 0)))')
+  assert.equal(result.normalization,true)
+  assert.equal(result.normalizationFacts.length,2)
+  assert.ok(result.normalizationFacts.every(fact=>fact.rules==='One_nat_def add_Suc_right add_0_right'))
+  assert.match(result.normalizationProof,/strict_cert_normalization_add_0/)
+  assert.match(result.normalizationProof,/strict_cert_normalization_add_1/)
+  assert.match(result.sourceBodyGoalText,/\(1::nat\)/)
+  assert.match(result.sourceBodyGoalText,/\+/)
+  assert.match(result.bodyGoalText,/\(Suc x0\)/)
+  assert.doesNotMatch(result.bodyGoalText,/\(1::nat\).*\+/)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,
+    dependencyEvidence:openTermSuccCongrArgEvidence.filter(entry=>entry.name!=='congrArg')}),
+  /congrArg requires exact exported declaration type\/body evidence/)
+  const changedEvidence=structuredClone(openTermSuccCongrArgEvidence)
+  changedEvidence.find(entry=>entry.name==='congrArg').type=constExpr('True')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:value,dependencyEvidence:changedEvidence}),
+    /congrArg requires exact exported declaration type\/body evidence/)
+  const wrongFunction=structuredClone(value)
+  const fake=apps({kind:'const',name:'congrArg',levels:[succZero,succZero]},
+    natType,natType,bvar(2),bvar(1),constExpr('Nat.zero'),bvar(0))
+  wrongFunction.body.body.body=apps({kind:'const',name:'id',levels:[zero]},target,fake)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:type,valueRaw:wrongFunction,
+    dependencyEvidence:openTermSuccCongrArgEvidence}),/exact Nat.succ/)
+  const wrongOne=structuredClone(type)
+  wrongOne.body.body.body=natEq(addNat(bvar(2),canonicalOfNat(2)),addNat(bvar(1),canonicalOfNat(1)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongOne,valueRaw:value,
+    dependencyEvidence:openTermSuccCongrArgEvidence}),/Nat addition operands must be closed canonical numerals/)
+  const wrongInstance=structuredClone(type)
+  wrongInstance.body.body.body=natEq(
+    addNat(bvar(2),canonicalOfNat(1),apps({kind:'const',name:'instHAdd',levels:[zero]},natType,constExpr('forgedAdd'))),
+    addNat(bvar(1),canonicalOfNat(1)))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:wrongInstance,valueRaw:value,
+    dependencyEvidence:openTermSuccCongrArgEvidence}),/exact standard instAddNat instance/)
 })
 
 test('preserves closed Nat addition in proof-binder premises with an exact whole-goal witness',()=>{
