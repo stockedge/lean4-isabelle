@@ -10353,8 +10353,8 @@ private def strictCertIsabellePreamble : String :=
   "  then show ?case\n" ++
   "  proof (cases A)\n" ++
   "    case (SCNatEq left right)\n" ++
-  "    then show ?thesis using SCNatSuccCongr.IH by (cases left; cases right) (auto intro: strict_cert_typing.strict_cert_nat_succ_congr)\n" ++
-  "  qed auto\n" ++
+  "    then show ?thesis using SCNatSuccCongr by (cases left; cases right) (auto intro: strict_cert_typing.strict_cert_nat_succ_congr)\n" ++
+  "  qed (use SCNatSuccCongr in auto)\n" ++
   "next\n" ++
   "  case (SCBoolRefl b)\n" ++
   "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_bool_refl)\n" ++

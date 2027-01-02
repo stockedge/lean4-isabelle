@@ -93,8 +93,8 @@ next
   then show ?case
   proof (cases A)
     case (SCNatEq left right)
-    then show ?thesis using SCNatSuccCongr.IH by (cases left; cases right) (auto intro: strict_cert_typing.strict_cert_nat_succ_congr)
-  qed auto
+    then show ?thesis using SCNatSuccCongr by (cases left; cases right) (auto intro: strict_cert_typing.strict_cert_nat_succ_congr)
+  qed (use SCNatSuccCongr in auto)
 next
   case (SCBoolRefl b)
   then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_bool_refl)
