@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PINNED_COMMIT } from './parser-inventory.mjs'
 import { rewriteSurveyExamples } from './survey-provenance.mjs'
+import { isUnambiguousFixtureCandidateLine } from './official-negative-fixture-evidence.mjs'
 
 export { PINNED_COMMIT }
 
@@ -216,13 +217,48 @@ function fixtureEvidenceStatus(evidence, candidate, candidateSource, upstreamCom
     return 'fixture path is not an official elab_fail source path'
   if (!Number.isSafeInteger(evidence.fixtureLine) || evidence.fixtureLine < 1)
     return 'fixture source line is missing'
+  // A whole-file expected failure cannot be attributed to each declaration in
+  // that file. Require the pinned expected-output snapshot to point at this
+  // exact candidate line, and bind the diagnostic bytes to that snapshot.
+  if (evidence.fixturePath !== candidate.file || evidence.fixtureLine !== candidate.line ||
+      evidence.failureSourceLine !== candidate.line)
+    return 'expected-failure evidence is not mapped to this exact candidate source line'
+  const fixtureBasename = candidate.file.slice(candidate.file.lastIndexOf('/') + 1)
+  const candidateSourceLine = candidateSource.split(/\r?\n/)[candidate.line - 1]
+  if (!isUnambiguousFixtureCandidateLine(candidateSource, candidate.line, candidate.kind))
+    return 'candidate source line is not an unambiguous declaration start'
+  if (evidence.failureSourceFile !== fixtureBasename || typeof evidence.failureDiagnostic !== 'string' ||
+      !evidence.failureDiagnostic.startsWith(`${fixtureBasename}:${candidate.line}:`) ||
+      !/:[0-9]+(?:-[0-9]+:[0-9]+)?: error(?:\([^)]+\))?:/.test(evidence.failureDiagnostic))
+    return 'expected-failure evidence lacks a compiler diagnostic for this candidate source line'
+  if (!Number.isSafeInteger(evidence.failureDiagnosticStartColumn) || evidence.failureDiagnosticStartColumn < 1 ||
+      !Number.isSafeInteger(evidence.failureDiagnosticEndColumn) ||
+      evidence.failureDiagnosticEndColumn < evidence.failureDiagnosticStartColumn ||
+      typeof candidateSourceLine !== 'string' || evidence.failureDiagnosticEndColumn > candidateSourceLine.length + 1 ||
+      !shaIsValid(evidence.candidateSourceLineSha256) ||
+      evidence.candidateSourceLineSha256.toLowerCase() !== sha256(candidateSourceLine))
+    return 'expected-failure diagnostic does not map within the exact pinned candidate source line'
+  if (!evidence.failureDiagnostic.startsWith(`${fixtureBasename}:${candidate.line}:${evidence.failureDiagnosticStartColumn}`))
+    return 'expected-failure diagnostic column does not match its parsed source location'
+  if (!shaIsValid(evidence.failureDiagnosticSha256) ||
+      evidence.failureDiagnosticSha256.toLowerCase() !== sha256(evidence.failureDiagnostic))
+    return 'expected-failure diagnostic hash does not match its output'
+  const expectedOutputPath = `${candidate.file}.out.expected`
+  if (evidence.expectedOutputPath !== expectedOutputPath || !shaIsValid(evidence.expectedOutputSha256))
+    return 'expected-failure evidence is not bound to the official expected-output snapshot'
+  let expectedOutput
+  try { expectedOutput = readSource(expectedOutputPath) } catch { return 'official expected-output snapshot is unavailable' }
+  if (typeof expectedOutput !== 'string' || sha256(expectedOutput) !== evidence.expectedOutputSha256.toLowerCase() ||
+      !expectedOutput.includes(evidence.failureDiagnostic))
+    return 'expected-failure diagnostic does not match the pinned expected-output snapshot'
   if (evidence.status !== 'passed' || evidence.fixtureTestStatus !== 'passed' ||
       evidence.expectedOutcome !== 'failed' || evidence.oracle !== 'official-ctest' ||
       evidence.fixtureTestName !== evidence.fixturePath.slice('tests/'.length))
     return 'fixture lacks a passed official expected-failure oracle'
   if (typeof evidence.ctestRunId !== 'string' || !/^\d+$/.test(evidence.ctestRunId) ||
-      !shaIsValid(evidence.ctestReportSha256))
-    return 'fixture lacks CTest run and report provenance'
+      !shaIsValid(evidence.ctestReportSha256) || !shaIsValid(evidence.ctestResultsXmlSha256) ||
+      !shaIsValid(evidence.fixtureTestOutputSha256))
+    return 'fixture lacks CTest JSON/JUnit run and report provenance'
   if (!shaIsValid(evidence.candidateSourceSha256) || evidence.candidateSourceSha256.toLowerCase() !== sha256(candidateSource))
     return 'candidate source hash does not match pinned source'
   if (!shaIsValid(evidence.fixtureSha256)) return 'fixture source hash is missing or malformed'

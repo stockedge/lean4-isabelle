@@ -8588,6 +8588,7 @@ private inductive StrictCertProof where
   | natSymm (left right : StrictCertNatTerm) (proof : StrictCertProof)
   | natTrans (left middle right : StrictCertNatTerm) (leftProof rightProof : StrictCertProof)
   | propMpr (left right : StrictCertFormula) (equalityProof argumentProof : StrictCertProof)
+  | propMp (left right : StrictCertFormula) (equalityProof argumentProof : StrictCertProof)
   | eqSelf (proof : StrictCertProof)
   | ofEqTrue (proof : StrictCertProof)
   | lam (body : StrictCertProof)
@@ -8639,6 +8640,8 @@ private partial def strictCertDependencies : StrictCertProof → Array Name
   | .natSymm _ _ proof => #[``Eq.symm, ``rfl] ++ strictCertDependencies proof
   | .natTrans _ _ _ leftProof rightProof => #[``Eq.trans] ++
       strictCertDependencies leftProof ++ strictCertDependencies rightProof
+  | .propMp _ _ equalityProof argumentProof =>
+      #[``Eq.mp] ++ strictCertDependencies equalityProof ++ strictCertDependencies argumentProof
   | .propMpr _ _ equalityProof argumentProof =>
       #[``Eq.mpr] ++ strictCertDependencies equalityProof ++ strictCertDependencies argumentProof
   | .hyp _ | .trueIntro | .natRefl _ => #[]
@@ -8782,13 +8785,13 @@ private def strictPreludeBodyAvailable (env sourceEnv : Environment) (name : Nam
   let some sourceModuleIdx := sourceEnv.getModuleIdxFor? name | return false
   let some visibleOrigin := env.header.moduleNames[visibleModuleIdx]? | return false
   let some sourceOrigin := sourceEnv.header.moduleNames[sourceModuleIdx]? | return false
-  let expectedOrigin := if name == ``Eq.mpr then `Init.Core else `Init.Prelude
+  let expectedOrigin := if name == ``Eq.mpr || name == ``Eq.mp then `Init.Core else `Init.Prelude
   return visibleOrigin == expectedOrigin && sourceOrigin == visibleOrigin
 
 private def strictProofHasVisibleEqBodies (env : Environment) (sourceEnv? : Option Environment)
     (proof : Expr) : Bool := Id.run do
   let constants := proof.getUsedConstants
-  for name in #[``Eq.symm, ``Eq.trans, ``Eq.mpr, ``rfl] do
+  for name in #[``Eq.symm, ``Eq.trans, ``Eq.mp, ``Eq.mpr, ``rfl] do
     if constants.contains name then
       let some sourceEnv := sourceEnv? | return false
       unless strictPreludeBodyAvailable env sourceEnv name do return false
@@ -8796,7 +8799,7 @@ private def strictProofHasVisibleEqBodies (env : Environment) (sourceEnv? : Opti
 
 private def strictDependencyNamesHaveVisibleEqBodies (env : Environment)
     (sourceEnv? : Option Environment) (names : Array Name) : Bool := Id.run do
-  for name in #[``Eq.symm, ``Eq.trans, ``Eq.mpr, ``rfl] do
+  for name in #[``Eq.symm, ``Eq.trans, ``Eq.mp, ``Eq.mpr, ``rfl] do
     if names.contains name then
       let some sourceEnv := sourceEnv? | return false
       unless strictPreludeBodyAvailable env sourceEnv name do return false
@@ -9815,6 +9818,41 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
             return .ok (.propMpr leftFormula rightFormula equalityTerm argumentTerm)
         | .error error, _ => return .error error
         | _, .error error => return .error error
+      if head.isConstOf ``Eq.mp then
+        unless strictConstExact head ``Eq.mp [Level.zero] && args.size == 4 do
+          return .error "Eq.mp has an unsupported exact universe or application shape"
+        let leftSort ← Meta.inferType args[0]!
+        let rightSort ← Meta.inferType args[1]!
+        unless leftSort.consumeMData == mkSort .zero && rightSort.consumeMData == mkSort .zero do
+          return .error "Eq.mp certificate is restricted to proposition endpoints"
+        let equalityType ← Meta.inferType args[2]!
+        let some (carrier, equalityLeft, equalityRight) := strictEqArgs? equalityType
+          | return .error "Eq.mp premise is not a fully applied exact equality"
+        let exactEqualityType := mkAppN (mkConst ``Eq [Level.succ .zero])
+          #[mkSort .zero, args[0]!, args[1]!]
+        unless equalityType.consumeMData == exactEqualityType.consumeMData &&
+            carrier.consumeMData == mkSort .zero &&
+            equalityLeft.consumeMData == args[0]!.consumeMData &&
+            equalityRight.consumeMData == args[1]!.consumeMData do
+          return .error "Eq.mp premise differs from the exact proposition equality endpoints"
+        let argumentType ← Meta.inferType args[3]!
+        unless argumentType.consumeMData == args[0]!.consumeMData &&
+            actualType.consumeMData == args[1]!.consumeMData &&
+            goal.consumeMData == args[1]!.consumeMData do
+          return .error "Eq.mp argument or result differs from its exact proposition endpoint"
+        let leftFormula ← match ← strictCertFormula? context args[0]! with
+          | .ok formula => pure formula
+          | .error error => return .error s!"Eq.mp left proposition: {error}"
+        let rightFormula ← match ← strictCertFormula? context args[1]! with
+          | .ok formula => pure formula
+          | .error error => return .error s!"Eq.mp right proposition: {error}"
+        let equalityProof ← strictCertProof? env context exactEqualityType args[2]! dependencyStack
+        let argumentProof ← strictCertProof? env context args[0]! args[3]! dependencyStack
+        match equalityProof, argumentProof with
+        | .ok equalityTerm, .ok argumentTerm =>
+            return .ok (.propMp leftFormula rightFormula equalityTerm argumentTerm)
+        | .error error, _ => return .error error
+        | _, .error error => return .error error
       if strictConstExact head ``False.elim [Level.zero] && args.size == 2 then
         unless ← Meta.isDefEq args[0]! goal do
           return .error "False.elim target differs from its exact goal"
@@ -10157,6 +10195,8 @@ private partial def strictCertProofText : StrictCertProof → String
       s!"SCNatTrans ({strictCertNatTermText left}) ({strictCertNatTermText middle}) ({strictCertNatTermText right}) ({strictCertProofText leftProof}) ({strictCertProofText rightProof})"
   | .propMpr left right equalityProof argumentProof =>
       s!"SCPropMpr ({strictCertFormulaText left}) ({strictCertFormulaText right}) ({strictCertProofText equalityProof}) ({strictCertProofText argumentProof})"
+  | .propMp left right equalityProof argumentProof =>
+      s!"SCPropMp ({strictCertFormulaText left}) ({strictCertFormulaText right}) ({strictCertProofText equalityProof}) ({strictCertProofText argumentProof})"
   | .eqSelf proof => s!"SCEqSelf ({strictCertProofText proof})"
   | .ofEqTrue proof => s!"SCOfEqTrue ({strictCertProofText proof})"
   | .lam body => s!"SCLam ({strictCertProofText body})"
@@ -10263,7 +10303,7 @@ private def strictCertIsabellePreamble : String :=
   "datatype strict_cert_bool = SCBoolVariable nat | SCBoolLiteral bool\n" ++
   "datatype strict_cert_string = SCStringLiteral \"nat list\"\n" ++
   "datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCNatEq strict_cert_nat strict_cert_nat | SCBoolEq strict_cert_bool strict_cert_bool | SCListEq strict_cert_list strict_cert_list | SCArrayEq strict_cert_array strict_cert_array | SCStringEq strict_cert_string strict_cert_string | SCPropEq strict_cert_formula strict_cert_formula | SCPropEqTrue strict_cert_formula | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula | SCOr strict_cert_formula strict_cert_formula\n" ++
-  "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCNatRefl strict_cert_nat | SCNatSuccCongr strict_cert_proof | SCBoolRefl strict_cert_bool | SCListRefl strict_cert_list | SCArrayRefl strict_cert_array | SCStringRefl strict_cert_string | SCNatSymm strict_cert_nat strict_cert_nat strict_cert_proof | SCNatTrans strict_cert_nat strict_cert_nat strict_cert_nat strict_cert_proof strict_cert_proof | SCPropMpr strict_cert_formula strict_cert_formula strict_cert_proof strict_cert_proof | SCEqSelf strict_cert_proof | SCOfEqTrue strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof | SCOrLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCOrRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
+  "datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCNatRefl strict_cert_nat | SCNatSuccCongr strict_cert_proof | SCBoolRefl strict_cert_bool | SCListRefl strict_cert_list | SCArrayRefl strict_cert_array | SCStringRefl strict_cert_string | SCNatSymm strict_cert_nat strict_cert_nat strict_cert_proof | SCNatTrans strict_cert_nat strict_cert_nat strict_cert_nat strict_cert_proof strict_cert_proof | SCPropMpr strict_cert_formula strict_cert_formula strict_cert_proof strict_cert_proof | SCPropMp strict_cert_formula strict_cert_formula strict_cert_proof strict_cert_proof | SCEqSelf strict_cert_proof | SCOfEqTrue strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof | SCOrLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCOrRight strict_cert_formula strict_cert_formula strict_cert_proof\n" ++
 
   "fun strict_cert_nat_closed_value :: \"strict_cert_nat \\<Rightarrow> nat option\" where\n" ++
   "  \"strict_cert_nat_closed_value SCNatZero = Some 0\"\n" ++
@@ -10293,6 +10333,7 @@ private def strictCertIsabellePreamble : String :=
   "| \"strict_cert_check G (SCNatTrans left middle right p q) (SCNatEq outLeft outRight) = (outLeft = left \\<and> outRight = right \\<and> strict_cert_check G p (SCNatEq left middle) \\<and> strict_cert_check G q (SCNatEq middle right))\"\n" ++
   "| \"strict_cert_check G (SCNatTrans left middle right p q) A = False\"\n" ++
   "| \"strict_cert_check G (SCPropMpr P Q h q) A = (A = P \\<and> strict_cert_check G h (SCPropEq P Q) \\<and> strict_cert_check G q Q)\"\n" ++
+  "| \"strict_cert_check G (SCPropMp P Q h p) A = (A = Q \\<and> strict_cert_check G h (SCPropEq P Q) \\<and> strict_cert_check G p P)\"\n" ++
   "| \"strict_cert_check G (SCEqSelf p) (SCPropEqTrue A) = strict_cert_check G p A\"\n" ++
   "| \"strict_cert_check G (SCEqSelf p) A = False\"\n" ++
   "| \"strict_cert_check G (SCOfEqTrue p) A = strict_cert_check G p (SCPropEqTrue A)\"\n" ++
@@ -10323,6 +10364,7 @@ private def strictCertIsabellePreamble : String :=
   "| strict_cert_nat_symm: \"strict_cert_typing G p (SCNatEq left right) \\<Longrightarrow> strict_cert_typing G (SCNatSymm left right p) (SCNatEq right left)\"\n" ++
   "| strict_cert_nat_trans: \"strict_cert_typing G p (SCNatEq left middle) \\<Longrightarrow> strict_cert_typing G q (SCNatEq middle right) \\<Longrightarrow> strict_cert_typing G (SCNatTrans left middle right p q) (SCNatEq left right)\"\n" ++
   "| strict_cert_prop_mpr: \"strict_cert_typing G h (SCPropEq P Q) \\<Longrightarrow> strict_cert_typing G q Q \\<Longrightarrow> strict_cert_typing G (SCPropMpr P Q h q) P\"\n" ++
+  "| strict_cert_prop_mp: \"strict_cert_typing G h (SCPropEq P Q) \\<Longrightarrow> strict_cert_typing G p P \\<Longrightarrow> strict_cert_typing G (SCPropMp P Q h p) Q\"\n" ++
   "| strict_cert_eq_self: \"strict_cert_typing G p A \\<Longrightarrow> strict_cert_typing G (SCEqSelf p) (SCPropEqTrue A)\"\n" ++
   "| strict_cert_of_eq_true: \"strict_cert_typing G p (SCPropEqTrue A) \\<Longrightarrow> strict_cert_typing G (SCOfEqTrue p) A\"\n" ++
   "| strict_cert_lam: \"strict_cert_typing (A # G) p B \\<Longrightarrow> strict_cert_typing G (SCLam p) (SCImp A B)\"\n" ++
@@ -10376,6 +10418,9 @@ private def strictCertIsabellePreamble : String :=
   "next\n" ++
   "  case (SCPropMpr P Q h q)\n" ++
   "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_prop_mpr)\n" ++
+  "next\n" ++
+  "  case (SCPropMp P Q h p)\n" ++
+  "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_prop_mp)\n" ++
   "next\n" ++
   "  case (SCEqSelf p)\n" ++
   "  then show ?case by (cases A) (auto intro: strict_cert_typing.strict_cert_eq_self)\n" ++
@@ -10499,6 +10544,7 @@ private def strictCertIsabellePreamble : String :=
   "lemma strict_cert_bad_nat_symm_rejected: \"\\<not> strict_cert_check [SCNatEq (SCNatLiteral 0) (SCNatLiteral 1)] (SCNatSymm (SCNatLiteral 0) (SCNatLiteral 1) (SCHyp 0)) (SCNatEq (SCNatLiteral 1) (SCNatLiteral 2))\" by simp\n" ++
   "lemma strict_cert_bad_nat_trans_middle_rejected: \"\\<not> strict_cert_check [SCNatEq (SCNatLiteral 0) (SCNatLiteral 1), SCNatEq (SCNatLiteral 2) (SCNatLiteral 3)] (SCNatTrans (SCNatLiteral 0) (SCNatLiteral 1) (SCNatLiteral 3) (SCHyp 0) (SCHyp 1)) (SCNatEq (SCNatLiteral 0) (SCNatLiteral 3))\" by simp\n" ++
   "lemma strict_cert_bad_prop_mpr_rejected: \"\\<not> strict_cert_check [SCPropEq (SCAtom 0) (SCAtom 1), SCAtom 1] (SCPropMpr (SCAtom 0) (SCAtom 1) (SCHyp 0) (SCHyp 1)) (SCAtom 1)\" by simp\n" ++
+  "lemma strict_cert_bad_prop_mp_rejected: \"\\<not> strict_cert_check [SCPropEq (SCAtom 0) (SCAtom 1), SCAtom 0] (SCPropMp (SCAtom 0) (SCAtom 1) (SCHyp 0) (SCHyp 1)) (SCAtom 0)\" by simp\n" ++
   "fun strict_cert_nat_value :: \"nat list \\<Rightarrow> strict_cert_nat \\<Rightarrow> nat\" where\n" ++
   "  \"strict_cert_nat_value xs (SCNatVariable n) = nth xs n\"\n" ++
   "| \"strict_cert_nat_value xs SCNatZero = 0\"\n| \"strict_cert_nat_value xs (SCNatOfNat n) = n\"\n| \"strict_cert_nat_value xs (SCNatLiteral n) = n\"\n| \"strict_cert_nat_value xs (SCNatSuccessor n) = Suc (strict_cert_nat_value xs n)\"\n" ++
@@ -10531,6 +10577,8 @@ private def strictCertIsabellePreamble : String :=
   "  unfolding strict_cert_holds.simps by (rule HOL.trans)\n" ++
   "lemma strict_cert_nat_succ_congr_holds: \"strict_cert_holds r xs ys zs ws (SCNatEq left right) \\<Longrightarrow> strict_cert_holds r xs ys zs ws (SCNatEq (SCNatSuccessor left) (SCNatSuccessor right))\"\n" ++
   "  unfolding strict_cert_holds.simps by simp\n" ++
+  "lemma strict_cert_prop_mp_holds: \"strict_cert_holds r xs ys zs ws (SCPropEq P Q) \\<Longrightarrow> strict_cert_holds r xs ys zs ws P \\<Longrightarrow> strict_cert_holds r xs ys zs ws Q\"\n" ++
+  "  unfolding strict_cert_holds.simps by blast\n" ++
   "lemma strict_cert_prop_mpr_holds: \"strict_cert_holds r xs ys zs ws (SCPropEq P Q) \\<Longrightarrow> strict_cert_holds r xs ys zs ws Q \\<Longrightarrow> strict_cert_holds r xs ys zs ws P\"\n" ++
   "  unfolding strict_cert_holds.simps by blast\n" ++
   "lemma strict_cert_list_refl_holds: \"strict_cert_holds r xs ys zs ws (SCListEq value value)\" by simp\n" ++
@@ -10538,7 +10586,7 @@ private def strictCertIsabellePreamble : String :=
   "lemma strict_cert_bool_refl_holds: \"strict_cert_holds r xs ys zs ws (SCBoolEq b b)\" by simp\n" ++
   "lemma strict_cert_string_refl_holds: \"strict_cert_holds r xs ys zs ws (SCStringEq value value)\" by simp\n" ++
   "lemma strict_cert_typing_sound: \"strict_cert_typing G p A \\<Longrightarrow> (\\<forall>B \\<in> set G. strict_cert_holds r xs ys zs ws B) \\<Longrightarrow> strict_cert_holds r xs ys zs ws A\"\n" ++
-  "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem strict_cert_nat_closed_value_correct intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds strict_cert_nat_succ_congr_holds strict_cert_prop_mpr_holds strict_cert_list_refl_holds strict_cert_array_refl_holds strict_cert_bool_refl_holds strict_cert_string_refl_holds)\n" ++
+  "  by (induction rule: strict_cert_typing.induct) (auto simp: nth_mem strict_cert_nat_closed_value_correct intro: strict_cert_nat_symm_holds strict_cert_nat_trans_holds strict_cert_nat_succ_congr_holds strict_cert_prop_mpr_holds strict_cert_prop_mp_holds strict_cert_list_refl_holds strict_cert_array_refl_holds strict_cert_bool_refl_holds strict_cert_string_refl_holds)\n" ++
   "lemma strict_cert_sound: \"strict_cert_check [] p A \\<Longrightarrow> strict_cert_holds r xs ys zs ws A\"\n" ++
   "  using strict_cert_typing_sound[OF strict_cert_check_sound] by simp\n"
 
@@ -10850,7 +10898,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         continue
       let constants := value.getUsedConstants
       let usesPreludeBody := constants.contains ``Eq.symm || constants.contains ``Eq.trans ||
-        constants.contains ``Eq.mpr || constants.contains ``rfl
+        constants.contains ``Eq.mp || constants.contains ``Eq.mpr || constants.contains ``rfl
       if usesPreludeBody && !strictSourceEnvAttempted then
         strictSourceEnvAttempted := true
         try
@@ -10881,7 +10929,7 @@ def render (env : Environment) (survey : Bool) (wanted : Option (Array Nat))
         let certificateDependencies := strictCertDependencyClosure env strictSourceEnv?
           (strictCertDependencies certificate.proof)
         let certificateUsesPreludeBody := certificateDependencies.contains ``Eq.symm ||
-          certificateDependencies.contains ``Eq.trans || certificateDependencies.contains ``Eq.mpr ||
+          certificateDependencies.contains ``Eq.trans || certificateDependencies.contains ``Eq.mp || certificateDependencies.contains ``Eq.mpr ||
           certificateDependencies.contains ``rfl
         if certificateUsesPreludeBody && !strictSourceEnvAttempted then
           strictSourceEnvAttempted := true

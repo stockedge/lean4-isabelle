@@ -513,6 +513,13 @@ function exactEqMprDeclarationShape(entry){
       'b32fa1464a030093d046f96deeda2b1e98f95cd4b090a5c807c93c7c4b739e48'
 }
 
+function exactEqMpDeclarationShape(entry){
+  return entry?.name==='Eq.mp'&&entry.kind==='definition'&&
+    Array.isArray(entry.levelParams)&&entry.levelParams.length===1&&entry.levelParams[0]==='u'&&
+    createHash('sha256').update(stableJson(entry)).digest('hex')===
+      '45985967e03f35127c9e8f8af10f2943deb980aef507f6d7ecf54a00af759602'
+}
+
 const recoveredDeclarationKeys='kind,levelParams,name,publicKind,publicLevelParams,publicType,sourceDeclarationGroup,sourceImportMode,sourceKind,sourceModuleIndex,sourceOrigin,sourceVersion,type,value,visibleModuleIndex,visibleOrigin'
 function normalizeRecoveredDeclaration(entry,name){
   if(entry.kind!=='recovered')return entry
@@ -576,6 +583,8 @@ function certifiedSourceDependency(evidence,name){
   }
   if(name==='Eq.mpr')return sourceEntry.kind==='definition'&&Array.isArray(sourceEntry.levelParams)&&
     sourceEntry.levelParams.length===1&&sourceEntry.levelParams[0]==='u'&&exactEqMprDeclarationShape(sourceEntry)
+  if(name==='Eq.mp')return sourceEntry.kind==='definition'&&Array.isArray(sourceEntry.levelParams)&&
+    sourceEntry.levelParams.length===1&&sourceEntry.levelParams[0]==='u'&&exactEqMpDeclarationShape(sourceEntry)
   if(name==='eq_true'){
     const p=bvar(1),truth=constant('True')
     const iff=appExpr(constant('Iff.intro'),p,truth,
@@ -760,6 +769,7 @@ function proofText(proof){
   if(proof.kind==='natSymm')return `SCNatSymm (${natTermText(proof.left)}) (${natTermText(proof.right)}) (${proofText(proof.proof)})`
   if(proof.kind==='natTrans')return `SCNatTrans (${natTermText(proof.left)}) (${natTermText(proof.middle)}) (${natTermText(proof.right)}) (${proofText(proof.leftProof)}) (${proofText(proof.rightProof)})`
   if(proof.kind==='propMpr')return `SCPropMpr (${formulaText(proof.left)}) (${formulaText(proof.right)}) (${proofText(proof.equalityProof)}) (${proofText(proof.argumentProof)})`
+  if(proof.kind==='propMp')return `SCPropMp (${formulaText(proof.left)}) (${formulaText(proof.right)}) (${proofText(proof.equalityProof)}) (${proofText(proof.argumentProof)})`
   if(proof.kind==='eqSelf')return `SCEqSelf (${proofText(proof.proof)})`
   if(proof.kind==='ofEqTrue')return `SCOfEqTrue (${proofText(proof.proof)})`
   if(proof.kind==='lam')return `SCLam (${proofText(proof.body)})`
@@ -925,6 +935,25 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
   }
   if(expressionHead?.kind==='const'&&expressionHead.name==='Eq.mpr')
     fail('Eq.mpr has an unsupported exact universe or application shape')
+  const eqMp=namedApp(expr,'Eq.mp',4,[{kind:'zero'}])
+  if(eqMp){
+    if(!certifiedSourceDependency(dependencyEvidence,'Eq.mp'))
+      fail('Eq.mp requires exact exported declaration type/body evidence')
+    const [left,right,equality,argument]=eqMp
+    const leftFormula=formulaOf(context,left)
+    const rightFormula=formulaOf(context,right)
+    const equalityProof=proofOf(context,equality,dependencyEvidence,dependencyStack)
+    if(stableJson(equalityProof.formula)!==stableJson({kind:'propEq',left:leftFormula,right:rightFormula}))
+      fail('Eq.mp equality premise differs from its exact proposition endpoints')
+    const argumentProof=proofOf(context,argument,dependencyEvidence,dependencyStack)
+    if(stableJson(argumentProof.formula)!==stableJson(leftFormula))
+      fail('Eq.mp argument differs from its exact left proposition endpoint')
+    return {proof:{kind:'propMp',left:leftFormula,right:rightFormula,
+      equalityProof:equalityProof.proof,argumentProof:argumentProof.proof},formula:rightFormula,
+      dependencies:['Eq.mp',...equalityProof.dependencies,...argumentProof.dependencies]}
+  }
+  if(expressionHead?.kind==='const'&&expressionHead.name==='Eq.mp')
+    fail('Eq.mp has an unsupported exact universe or application shape')
   const rfl=namedApp(expr,'rfl',2,natReflLevels)
   if(rfl){
     if(!certifiedSourceDependency(dependencyEvidence,'rfl'))

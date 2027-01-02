@@ -170,6 +170,20 @@ assert.throws(()=>splitStrictProofTheory(theory.replace(eqMprCertificateLine,
   eqMprCertificateLine.replace('SCPropMpr (SCAtom 0) (SCAtom (Suc 0))',
     'SCPropMpr (SCAtom (Suc 0)) (SCAtom 0)'))),/does not match|differs|certificate/,
   'changing the Eq.mpr source endpoints must fail independent AST reconstruction')
+const eqMpMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_eq_mp_prop'))
+const eqMpCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_mp_prop'))
+assert.ok(eqMpMarker&&eqMpCertificate,'exact proposition Eq.mp must receive a source certificate')
+assert.equal(eqMpCertificate.formula,
+  'SCImp (SCPropEq (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom 0) (SCAtom (Suc 0)))')
+assert.equal(eqMpCertificate.proof,
+  'SCLam (SCLam (SCPropMp (SCAtom 0) (SCAtom (Suc 0)) (SCHyp (Suc 0)) (SCHyp 0)))')
+const eqMpCertificateLine=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&
+  line.includes('strict_eq_mp_prop'))
+assert.ok(eqMpCertificateLine,'Eq.mp source certificate must include its frozen raw AST evidence')
+assert.throws(()=>splitStrictProofTheory(theory.replace(eqMpCertificateLine,
+  eqMpCertificateLine.replace('SCPropMp (SCAtom 0) (SCAtom (Suc 0))',
+    'SCPropMp (SCAtom (Suc 0)) (SCAtom 0)'))),/does not match|differs|certificate/,
+  'changing the Eq.mp source endpoints must fail independent AST reconstruction')
 for(const name of ['strict_id_wrapper','strict_cert_and_intro','strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom']){
   assert.ok(certificatePlan.certificates.some(item=>item.name.endsWith(`.${name}`)),
     `${name} must pass independent raw-expression reconstruction`)

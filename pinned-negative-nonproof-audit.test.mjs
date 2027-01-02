@@ -37,10 +37,11 @@ function fixtureInputs() {
     ['tests/elab/e.lean', 'theorem noEvidence : True := by trivial\n'],
     ['tests/elab/f.lean', 'theorem holeEvidence : True := by sorry\n'],
     ['tests/elab/g.lean', 'example : Int := 4\n'],
-    ['tests/elab_fail/negative.lean', 'example : False := by\n  exact True.intro\n']
+    ['tests/elab_fail/negative.lean', 'example : False := by exact True.intro\n'],
+    ['tests/elab_fail/negative.lean.out.expected', 'negative.lean:1:25: error: type mismatch\n']
   ])
   const inventory = {
-    summary: { commit: PINNED_COMMIT, all: { files: 7, withCandidates: 7, declarations: 7 } },
+    summary: { commit: PINNED_COMMIT, all: { files: 8, withCandidates: 8, declarations: 8 } },
     rows: [
       { file: 'tests/elab/a.lean', candidates: [[1, 'theorem']] },
       { file: 'tests/elab/b.lean', sourceSha256: sha(sources.get('tests/elab/b.lean')), candidates: [[1, 'example']] },
@@ -48,7 +49,8 @@ function fixtureInputs() {
       { file: 'tests/elab/d.lean', candidates: [[1, 'theorem']] },
       { file: 'tests/elab/e.lean', candidates: [[1, 'theorem']], status: 'unsupported' },
       { file: 'tests/elab/f.lean', candidates: [[1, 'theorem']] },
-      { file: 'tests/elab/g.lean', sourceSha256: sha(sources.get('tests/elab/g.lean')), candidates: [[1, 'example']] }
+      { file: 'tests/elab/g.lean', sourceSha256: sha(sources.get('tests/elab/g.lean')), candidates: [[1, 'example']] },
+      { file: 'tests/elab_fail/negative.lean', sourceSha256: sha(sources.get('tests/elab_fail/negative.lean')), candidates: [[1, 'example']] }
     ]
   }
   const readSource = file => {
@@ -56,14 +58,22 @@ function fixtureInputs() {
     return sources.get(file)
   }
   const negativeFixtures = [{
-    file: 'tests/elab/c.lean', line: 1, kind: 'example',
+    file: 'tests/elab_fail/negative.lean', line: 1, kind: 'example',
     upstreamCommit: PINNED_COMMIT,
-    candidateSourceSha256: sha(readSource('tests/elab/c.lean')),
+    candidateSourceSha256: sha(readSource('tests/elab_fail/negative.lean')),
     fixturePath: 'tests/elab_fail/negative.lean', fixtureLine: 1,
     fixtureSha256: sha(readSource('tests/elab_fail/negative.lean')),
     fixtureTestName: 'elab_fail/negative.lean', fixtureTestStatus: 'passed',
     ctestRunId: '52734356523', ctestReportSha256: 'b'.repeat(64),
-    status: 'passed', expectedOutcome: 'failed', oracle: 'official-ctest'
+    ctestResultsXmlSha256: 'c'.repeat(64), fixtureTestOutputSha256: 'd'.repeat(64),
+    status: 'passed', expectedOutcome: 'failed', oracle: 'official-ctest',
+    failureSourceLine: 1, failureSourceFile: 'negative.lean',
+    failureDiagnostic: 'negative.lean:1:25: error: type mismatch',
+    failureDiagnosticSha256: sha('negative.lean:1:25: error: type mismatch'),
+    failureDiagnosticStartColumn: 25, failureDiagnosticEndColumn: 25,
+    candidateSourceLineSha256: sha('example : False := by exact True.intro'),
+    expectedOutputPath: 'tests/elab_fail/negative.lean.out.expected',
+    expectedOutputSha256: sha(readSource('tests/elab_fail/negative.lean.out.expected'))
   }]
   const typedNonPropositions = [
     sourceTypeEvidence('tests/elab/b.lean', 'Nat', sources.get('tests/elab/b.lean')),
@@ -80,13 +90,13 @@ function fixtureInputs() {
 
 test('classifies only proof-hole dependencies, pinned expected-failure fixtures, and typed non-propositions', () => {
   const report = buildPinnedNegativeNonproofAudit({ upstreamCommit: PINNED_COMMIT, ...fixtureInputs() })
-  assert.equal(report.candidateCount, 7)
-  assert.equal(report.outputRecordCount, 7)
+  assert.equal(report.candidateCount, 8)
+  assert.equal(report.outputRecordCount, 8)
   assert.deepEqual(report.counts, {
     'kernel-proof-hole-dependency': 1,
     'official-negative-fixture': 1,
     'typed-non-proposition': 2,
-    unclassified: 3
+    unclassified: 4
   })
   assert.equal(report.proofCredit, 0)
   assert.equal(report.coverageAdjustment, 0)
@@ -95,7 +105,9 @@ test('classifies only proof-hole dependencies, pinned expected-failure fixtures,
     'a lexical source sorry without actual sorryAx evidence is not an expected negative')
   assert.equal(report.records.find(row => row.file.endsWith('/b.lean')).classification, 'typed-non-proposition')
   assert.equal(report.records.find(row => row.file.endsWith('/g.lean')).classification, 'typed-non-proposition')
-  assert.equal(report.records.find(row => row.file.endsWith('/c.lean')).classification, 'official-negative-fixture')
+  assert.equal(report.records.find(row => row.file.endsWith('/negative.lean')).classification, 'official-negative-fixture')
+  assert.equal(report.records.find(row => row.file.endsWith('/c.lean')).classification, 'unclassified',
+    'a different file that happens to fail is not source-mapped fixture evidence')
   assert.equal(report.records.find(row => row.file.endsWith('/d.lean')).classification, 'unclassified',
     'a later-line sorry is not attributed to the candidate start line')
   assert.equal(report.records.find(row => row.file.endsWith('/e.lean')).classification, 'unclassified',
@@ -143,7 +155,7 @@ test('rejects inventory count drift, duplicate keys, and unpinned inputs', () =>
   assert.throws(() => buildPinnedNegativeNonproofAudit({ ...inputs, upstreamCommit: '0'.repeat(40) }), /upstream commit/)
   assert.throws(() => buildPinnedNegativeNonproofAudit({ ...inputs,
     inventory: { ...inputs.inventory, summary: { ...inputs.inventory.summary,
-      all: { files: 7, withCandidates: 7, declarations: 8 } } }, upstreamCommit: PINNED_COMMIT }), /candidate count/)
+      all: { files: 8, withCandidates: 8, declarations: 9 } } }, upstreamCommit: PINNED_COMMIT }), /candidate count/)
   const duplicate = fixtureInputs()
   duplicate.inventory.rows[1].candidates.push([1, 'example'])
   duplicate.inventory.summary.all.declarations++
@@ -156,8 +168,8 @@ test('invalid or ambiguous evidence remains unclassified', () => {
   inputs.typedNonPropositions[0].declarationTypeRawJson = '{"kind":"const","name":"False","levels":[]}'
   const report = buildPinnedNegativeNonproofAudit({ upstreamCommit: PINNED_COMMIT, ...inputs })
   assert.equal(report.records.find(row => row.file.endsWith('/b.lean')).classification, 'unclassified')
-  assert.match(report.records.find(row => row.file.endsWith('/c.lean')).independentReason, /hash does not match/)
-  assert.equal(report.counts.unclassified, 5)
+  assert.match(report.records.find(row => row.file.endsWith('/negative.lean')).independentReason, /hash does not match/)
+  assert.equal(report.counts.unclassified, 6)
 })
 
 test('typed classification fails closed when Bridge raw AST or source binding is tampered', () => {
@@ -184,12 +196,42 @@ test('stale candidate hashes and unsuccessful fixture status cannot classify a c
   inputs.negativeFixtures[0].status = 'failed'
   inputs.typedNonPropositions[0].candidateSourceSha256 = '0'.repeat(64)
   const report = buildPinnedNegativeNonproofAudit({ upstreamCommit: PINNED_COMMIT, ...inputs })
-  const fixtureRecord = report.records.find(row => row.file.endsWith('/c.lean'))
+  const fixtureRecord = report.records.find(row => row.file.endsWith('/negative.lean'))
   const typedRecord = report.records.find(row => row.file.endsWith('/b.lean'))
   assert.equal(fixtureRecord.classification, 'unclassified')
   assert.match(fixtureRecord.independentReason, /passed official expected-failure oracle/)
   assert.equal(typedRecord.classification, 'unclassified')
   assert.match(typedRecord.independentReason, /candidate source hash does not match/)
+})
+
+test('expected-failure fixture must identify the exact candidate line in the pinned output snapshot', () => {
+  const mutations = [
+    evidence => { evidence.failureSourceLine = 2 },
+    evidence => { evidence.failureSourceFile = 'other.lean' },
+    evidence => { evidence.failureDiagnostic = 'negative.lean:2:25: error: unrelated declaration' },
+    evidence => { evidence.failureDiagnosticStartColumn = 999 },
+    evidence => { evidence.expectedOutputSha256 = '0'.repeat(64) }
+  ]
+  for (const mutate of mutations) {
+    const inputs = fixtureInputs()
+    mutate(inputs.negativeFixtures[0])
+    const report = buildPinnedNegativeNonproofAudit({ upstreamCommit: PINNED_COMMIT, ...inputs })
+    const record = report.records.find(row => row.file.endsWith('/negative.lean'))
+    assert.equal(record.classification, 'unclassified')
+    assert.match(record.independentReason, /expected-failure evidence|expected-failure diagnostic/)
+  }
+  const ambiguous = fixtureInputs()
+  const ambiguousSource = 'example : False := by exact True.intro; #check True\n'
+  const originalReadSource = ambiguous.readSource
+  ambiguous.readSource = file => file === 'tests/elab_fail/negative.lean'
+    ? ambiguousSource : originalReadSource(file)
+  ambiguous.negativeFixtures[0].candidateSourceSha256 = sha(ambiguousSource)
+  ambiguous.negativeFixtures[0].fixtureSha256 = sha(ambiguousSource)
+  ambiguous.negativeFixtures[0].candidateSourceLineSha256 = sha(ambiguousSource.trimEnd())
+  const ambiguousReport = buildPinnedNegativeNonproofAudit({ upstreamCommit: PINNED_COMMIT, ...ambiguous })
+  const ambiguousRecord = ambiguousReport.records.find(row => row.file.endsWith('/negative.lean'))
+  assert.equal(ambiguousRecord.classification, 'unclassified')
+  assert.match(ambiguousRecord.independentReason, /not an unambiguous declaration start/)
 })
 
 test('proof-hole dependency needs a pinned rejection record and artifact provenance', () => {
