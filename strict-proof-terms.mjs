@@ -244,19 +244,23 @@ assert.match(unsupportedDataTransport.reason, /^unsupported proof-term node: let
 // block and redirects only the theory import to the checked parent.
 const equalitySharedTheory=renderStrictCertificateTheory(equalitySplitPlan.certificatePreamble)
 assert.ok(equalitySplitPlan.certificatePreamble)
+assert.ok(equalitySplitPlan.certificates.length,
+  'equality replay must contain source certificates before sharing the checker preamble')
 const equalitySupportDir=`${equalityDir}certificate-support/`
 mkdirSync(equalitySupportDir,{recursive:true})
 writeFileSync(`${equalitySupportDir}${STRICT_CERTIFICATE_THEORY_NAME}.thy`,equalitySharedTheory)
 writeFileSync(`${equalitySupportDir}ROOT`, `session LeanCertSupport = HOL + theories ${STRICT_CERTIFICATE_THEORY_NAME}\n`)
-const equalityReplay=renderStrictProofPart({plan:equalitySplitPlan,theoryName:'Replay',blocks:equalitySplitPlan.blocks})
-writeFileSync(equalityTheoryPath,equalityReplay)
+const equalityReplayName='EqTransportReplay'
+const equalityReplayPath=`${equalityDir}${equalityReplayName}.thy`
+const equalityReplay=renderStrictProofPart({plan:equalitySplitPlan,theoryName:equalityReplayName,blocks:equalitySplitPlan.blocks})
+writeFileSync(equalityReplayPath,equalityReplay)
 const equalityReplayPlan=splitStrictProofTheory(equalityReplay,{sharedCertificatePreamble:equalitySplitPlan.certificatePreamble})
 assert.equal(equalityReplayPlan.certificatePreamble,equalitySplitPlan.certificatePreamble,
   'emitted equality replay must import the exact authenticated certificate preamble')
 assert.deepEqual(equalityReplayPlan.blocks,equalitySplitPlan.blocks,
   'emitted equality replay must preserve every generated source block byte-for-byte')
 writeFileSync(`${equalityDir}ROOT`,
-  'session StrictProofTermPropextReplay_EqTransport_d97234d = LeanCertSupport + theories Replay\n')
+  `session StrictProofTermPropextReplay_EqTransport_d97234d = LeanCertSupport + theories ${equalityReplayName}\n`)
 execFileSync('isabelle', [
   'build', '-d', equalitySupportDir, '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', equalityDir
 ], { stdio: 'inherit', timeout:540_000, shell: process.platform === 'win32', env: {
