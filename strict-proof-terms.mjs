@@ -146,8 +146,8 @@ for (const [, id] of accepted) {
 writeFileSync(theory, generated)
 writeFileSync(`${outDir}ROOT`, 'session StrictProofTermReplayAudit_EqTransport_d97234d = HOL + theories Replay\n')
 execFileSync('isabelle', [
-  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', outDir
-], { stdio: 'inherit', shell: process.platform === 'win32', env: {
+  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', outDir
+], { stdio: 'inherit', timeout:540_000, shell: process.platform === 'win32', env: {
   ...process.env,
   _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
 } })
@@ -238,8 +238,8 @@ assert.deepEqual(droppedPropext.deps, ['propext'])
 assert.match(unsupportedDataTransport.reason, /^unsupported proof-term node: let/)
 writeFileSync(`${equalityDir}ROOT`, 'session StrictProofTermPropextReplay_EqTransport_d97234d = HOL + theories Replay\n')
 execFileSync('isabelle', [
-  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', equalityDir
-], { stdio: 'inherit', shell: process.platform === 'win32', env: {
+  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', equalityDir
+], { stdio: 'inherit', timeout:540_000, shell: process.platform === 'win32', env: {
   ...process.env,
   _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
 } })

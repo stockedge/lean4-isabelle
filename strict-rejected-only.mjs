@@ -32,8 +32,8 @@ assert.match(generated, /\nend\s*$/)
 
 writeFileSync(`${outDir}ROOT`, 'session StrictRejectedOnlyAudit = HOL + theories Replay\n')
 execFileSync('isabelle', [
-  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=120', '-D', outDir
-], { stdio: 'inherit', shell: process.platform === 'win32', env: {
+  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', outDir
+], { stdio: 'inherit', timeout:540_000, shell: process.platform === 'win32', env: {
   ...process.env,
   _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
 } })

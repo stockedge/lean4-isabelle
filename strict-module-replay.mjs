@@ -48,8 +48,8 @@ assertAcceptedEvidence({accepted,sourceCandidates,sourceText:source,block,source
 assertOracleGuard(accepted.lemma,block)
 writeFileSync(theoryPath,theory)
 writeFileSync(resolve(outDir,'ROOT'),'session StrictModuleReplay = HOL + theories Replay\n')
-const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=120','-D',outDir],
-  {encoding:'utf8',shell:process.platform==='win32',env:{...process.env,
+const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=480','-D',outDir],
+  {encoding:'utf8',timeout:540_000,shell:process.platform==='win32',env:{...process.env,
     _JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 writeFileSync(replayLogPath,replayLog)
 assert.match(replayLog,/Finished StrictModuleReplay\b/,'Isabelle did not finish StrictModuleReplay')

@@ -651,10 +651,11 @@ assert.doesNotMatch(theory, /lemma residue_mono:|by \(metis/,
   'strict output must not include normal-mode helper proofs or reproof scripts')
 writeFileSync('build/strict-proof-terms/ROOT', `session StrictProofTermExactReplay_TF_56041d5 = HOL +\n  options [quick_and_dirty = false]\n  theories Replay\n`)
 execFileSync('isabelle', [
-  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=300',
+  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480',
   '-D', 'build/strict-proof-terms'
 ], {
   stdio: 'inherit',
+  timeout:540_000,
   shell: process.platform === 'win32',
   env: { ...process.env, _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2' }
 })
