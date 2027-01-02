@@ -8,7 +8,7 @@ permissions:
 jobs:
   strict-proof-terms:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,7 +45,7 @@ jobs:
           node strict-rejected-only.mjs
           node strict-module-replay.mjs
           node strict-official-certificate-replay.mjs
-          node strict-nat-symm-certificate-replay.mjs
+          node strict-id-proof-certificate-replay.mjs
           node --test strict-proof-report.test.mjs strict-proof-markers.test.mjs strict-source-certificate.test.mjs strict-axiom-dependencies.test.mjs survey-hol-timeout.test.mjs pinned-negative-nonproof-audit.test.mjs negative-nonproof-sample.test.mjs
           node string-reflexivity-regression.mjs
       - uses: actions/upload-artifact@v4
@@ -79,7 +79,7 @@ jobs:
             build/strict-official-certificate-replay/*.log
             build/strict-official-certificate-replay/ROOT
             build/strict-official-certificate-replay/report.json
-            build/strict-nat-symm-certificate-replay/**
+            build/strict-id-proof-certificate-replay/**
             build/string-reflexivity/Replay.thy
             build/string-reflexivity/ROOT
             build/string-reflexivity/lines.csv

@@ -541,6 +541,29 @@ test('reconstructs exact direct id and True.intro, and validates trivial body ev
       lam('a',bvar(0),bvar(1),'default'),'implicit')}] }),
     /exact exported identity declaration/)
 
+  const definitionalMismatchType=forall('n',natType,
+    forall('h',natEq(constExpr('Nat.zero'),bvar(0)),natEq(natLit(0),bvar(1))))
+  const definitionalMismatchValue=lam('n',natType,lam('h',natEq(constExpr('Nat.zero'),bvar(0)),
+    apps({kind:'const',name:'id',levels:[{kind:'zero'}]},natEq(constExpr('Nat.zero'),bvar(1)),bvar(0))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:definitionalMismatchType,
+    valueRaw:definitionalMismatchValue,dependencyEvidence:[idDeclaration]}),
+    /exact declaration conclusion type/,
+    'id must not bridge even simple definitional equality unless the exact certificate conversion recognizes it')
+
+  const malformedNatAdd=apps({kind:'const',name:'HAdd.hAdd',levels:[
+    {kind:'succ',of:{kind:'zero'}},{kind:'zero'},{kind:'zero'}]},natType,natType,natType,
+    apps({kind:'const',name:'instHAdd',levels:[{kind:'zero'}]},natType,constExpr('instAddNat')),
+    canonicalOfNat(2),canonicalOfNat(3))
+  const malformedIdType=forall('n',natType,
+    forall('h',natEq(canonicalOfNat(5),bvar(0)),natEq(malformedNatAdd,bvar(1))))
+  const malformedIdValue=lam('n',natType,lam('h',natEq(canonicalOfNat(5),bvar(0)),
+    apps({kind:'const',name:'id',levels:[{kind:'zero'}]},natEq(malformedNatAdd,bvar(1)),bvar(0))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:malformedIdType,
+    valueRaw:malformedIdValue,dependencyEvidence:[idDeclaration,...natAddDependencyEvidence]
+      .sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)}),
+    /unsupported strict raw certificate expression|unsupported universe|exact standard Nat addition/,
+    'id cannot use an ill-typed HAdd application to smuggle a mismatched certificate type')
+
   const wrongTypeArgument=structuredClone(identityValue)
   wrongTypeArgument.body.body.function.argument=bvar(0)
   assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongTypeArgument,
