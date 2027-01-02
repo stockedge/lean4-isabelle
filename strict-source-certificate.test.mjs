@@ -202,6 +202,41 @@ test('Or and Iff introduction certificates reject side, direction, and universe 
     /unsupported|proof node|application/)
 })
 
+test('reconstructs Iff.intro with exact nested implication lambdas and captured hypotheses',()=>{
+  const iffType=forall('a',sortProp,forall('b',sortProp,
+    forall('ha',bvar(1),forall('hb',bvar(1),apps(constExpr('Iff'),bvar(3),bvar(2))))))
+  const iffValue=lam('a',sortProp,lam('b',sortProp,
+    lam('ha',bvar(1),lam('hb',bvar(1),apps(constExpr('Iff.intro'),bvar(3),bvar(2),
+      lam('forward',bvar(3),bvar(1)),lam('backward',bvar(2),bvar(2)))))))
+  const certificate=reconstructStrictSourceCertificate({typeRaw:iffType,valueRaw:iffValue})
+  assert.equal(certificate.formula,
+    'SCImp (SCAtom 0) (SCImp (SCAtom (Suc 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))')
+  assert.equal(certificate.proof,
+    'SCLam (SCLam (SCAndIntro (SCLam (SCHyp (Suc 0))) (SCLam (SCHyp (Suc (Suc 0))))))')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(iffType),valueRawJson:JSON.stringify(iffValue),
+    formula:certificate.formula,proof:certificate.proof})
+
+  const wrongBinderInfo=structuredClone(iffValue)
+  wrongBinderInfo.body.body.body.body.function.argument.binderInfo='implicit'
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:iffType,valueRaw:wrongBinderInfo}),
+    /unsupported binder info/)
+  const wrongDirection=structuredClone(iffValue)
+  wrongDirection.body.body.body.body.function.argument.body=bvar(2)
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:iffType,valueRaw:wrongDirection}),
+    /Iff\.intro directions/)
+
+  const trivialEnvironment={name:'trivial',kind:'theorem',levelParams:[],type:constExpr('True'),value:constExpr('True.intro')}
+  const trueIffType=apps(constExpr('Iff'),constExpr('True'),constExpr('True'))
+  const trueIffValue=apps(constExpr('Iff.intro'),constExpr('True'),constExpr('True'),
+    lam('forward',constExpr('True'),constExpr('trivial')),
+    lam('backward',constExpr('True'),constExpr('trivial')))
+  const trueIff=reconstructStrictSourceCertificate({typeRaw:trueIffType,valueRaw:trueIffValue,
+    dependencyEvidence:[trivialEnvironment]})
+  assert.equal(trueIff.proof,'SCAndIntro (SCLam (SCTrueIntro)) (SCLam (SCTrueIntro))')
+  assertStrictSourceCertificate({typeRawJson:JSON.stringify(trueIffType),valueRawJson:JSON.stringify(trueIffValue),
+    dependencyEnvRawJson:JSON.stringify([trivialEnvironment]),formula:trueIff.formula,proof:trueIff.proof})
+})
+
 test('rejects nonzero universes, out-of-range variables, and non-reference proof bodies',()=>{
   const valid=sameTypeCase(1)
   const changedType=JSON.parse(valid.typeRawJson)

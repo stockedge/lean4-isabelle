@@ -19,7 +19,19 @@ const cases=[
   {file:'tests/elab/simproc_builtin_erase.lean',line:1,stem:'OfficialSimprocBuiltinErase1'},
   {file:'tests/elab/simproc_builtin_erase.lean',line:8,stem:'OfficialSimprocBuiltinErase8'},
   {file:'tests/elab/qed_macro.lean',line:46,stem:'OfficialQedMacroNatSymm',requiresSymm:true},
-  {file:'tests/elab/symm.lean',line:10,stem:'OfficialSymmNatSymm',requiresSymm:true}
+  {file:'tests/elab/symm.lean',line:10,stem:'OfficialSymmNatSymm',requiresSymm:true},
+  {file:'tests/elab/1549.lean',line:8,stem:'OriginalIffOfTrue1549',kind:'theorem',name:"iff_of_true'",
+    requiresId:false,
+    formula:'SCImp (SCAtom 0) (SCImp (SCAtom (Suc 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))',
+    proof:'SCLam (SCLam (SCAndIntro (SCLam (SCHyp (Suc 0))) (SCLam (SCHyp (Suc (Suc 0))))))'},
+  {file:'tests/elab/skipAssignedInstances.lean',line:41,stem:'OriginalIffOfTrueSkipAssigned',kind:'theorem',name:"iff_of_true'",
+    requiresId:false,
+    formula:'SCImp (SCAtom 0) (SCImp (SCAtom (Suc 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))',
+    proof:'SCLam (SCLam (SCAndIntro (SCLam (SCHyp (Suc 0))) (SCLam (SCHyp (Suc (Suc 0))))))'},
+  {file:'tests/elab/753.lean',line:8,stem:'OriginalTrueIffTrue753',kind:'theorem',name:'true_iff_true',
+    requiresId:false,requiresTrivial:true,
+    formula:'SCAnd (SCImp SCTrue SCTrue) (SCImp SCTrue SCTrue)',
+    proof:'SCAndIntro (SCLam (SCTrueIntro)) (SCLam (SCTrueIntro))'}
 ]
 const outDir='build/strict-id-proof-certificate-replay'
 mkdirSync(outDir,{recursive:true})
@@ -29,8 +41,8 @@ for(const item of cases){
   const sourcePath=resolve(upstream,item.file)
   const source=readFileSync(sourcePath,'utf8')
   const candidates=regexCandidates(source).map(({line,kind})=>[line,kind])
-  assert.ok(candidates.some(([line,kind])=>line===item.line&&kind==='example'),
-    `${item.file}:${item.line} is no longer the selected example`)
+  assert.ok(candidates.some(([line,kind])=>line===item.line&&kind===(item.kind??'example')),
+    `${item.file}:${item.line} is no longer the selected ${item.kind??'example'}`)
   const inputPath=resolve(outDir,`${item.stem}.lean`)
   const theoryPath=resolve(outDir,`${item.stem}.thy`)
   const linesPath=resolve(outDir,`${item.stem}.csv`)
@@ -43,6 +55,7 @@ for(const item of cases){
   assert.equal(markers.accepted.length,1,`${item.file}:${item.line} must be accepted exactly once`)
   const accepted=markers.accepted[0]
   assert.equal(accepted.line,item.line)
+  if(item.name)assert.equal(accepted.name,item.name,`${item.file}:${item.line} source name changed`)
   assert.equal(sourceMarkerMatches({marker:accepted,candidates,sourceText:source}),true,
     `${item.file}:${item.line} acceptance must match its pinned source declaration`)
   const certificateLines=theory.split(/\r?\n/).filter(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT'))
@@ -60,7 +73,12 @@ for(const item of cases){
   const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson,
     formula:JSON.parse(field('formula')),proof:JSON.parse(field('proof'))})
   const dependencyNames=dependencyEvidence.map(entry=>entry.name)
-  assert.ok(dependencyNames.includes('id'),`${item.file}:${item.line} must pin the exact id declaration`)
+  if(item.requiresId!==false)
+    assert.ok(dependencyNames.includes('id'),`${item.file}:${item.line} must pin the exact id declaration`)
+  if(item.requiresTrivial)
+    assert.ok(dependencyNames.includes('trivial'),`${item.file}:${item.line} must pin the exact trivial declaration`)
+  if(item.formula)assert.equal(reconstructed.formula,item.formula,`${item.file}:${item.line} exact Iff endpoints changed`)
+  if(item.proof)assert.equal(reconstructed.proof,item.proof,`${item.file}:${item.line} exact recursive proof slots changed`)
   if(item.requiresSymm)
     assert.ok(dependencyNames.includes('Eq.symm'),`${item.file}:${item.line} must pin Eq.symm evidence`)
   assert.match(theory,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${accepted.lemma} strict_cert_checked_${accepted.lemma}\\}`))
@@ -92,4 +110,4 @@ const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','qui
     _JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 writeFileSync(resolve(outDir,'isabelle.log'),replayLog)
 assert.match(replayLog,/Finished StrictIdProofCertificateReplay\b/)
-console.log(`PASS clean Isabelle replay for all ${cases.length} original exact-id certificates`)
+console.log(`PASS clean Isabelle replay for all ${cases.length} original source certificates`)

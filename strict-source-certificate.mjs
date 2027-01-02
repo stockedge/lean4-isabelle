@@ -773,6 +773,13 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
     const binder=letBindingOf(context,expr.domain,expr.value)
     return proofOf([...context,binder],expr.body,dependencyEvidence,dependencyStack)
   }
+  if(expr?.kind==='lam'){
+    if(expr.binderInfo!=='default')fail('source proof lambda has unsupported binder info')
+    const domain=formulaOf(context,expr.domain)
+    const body=proofOf([...context,{kind:'proof',formula:domain}],expr.body,dependencyEvidence,dependencyStack)
+    return {proof:{kind:'lam',body:body.proof},formula:{kind:'imp',left:domain,right:body.formula},
+      dependencies:body.dependencies}
+  }
   const index=bvarIndex(expr)
   if(index!==undefined){
     const position=context.length-1-index

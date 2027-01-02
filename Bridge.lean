@@ -9327,6 +9327,28 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
           return .ok (.hyp slot)
       | none => return .error "proof reference is outside its exact binder context"
   | .mdata _ body => strictCertProof? env context goal body dependencyStack
+  | .lam name domain body binderInfo => do
+      let .forallE _ expectedDomain expectedBody expectedBinderInfo := goal.consumeMData
+        | return .error "source proof lambda has a non-implication exact goal"
+      unless binderInfo == expectedBinderInfo do
+        return .error "source proof lambda binder info differs from its exact implication type"
+      unless domain.consumeMData == expectedDomain.consumeMData do
+        return .error "source proof lambda domain differs from its exact implication type"
+      let domainSort ← Meta.inferType domain
+      unless ← Meta.isDefEq domainSort (mkSort .zero) do
+        return .error "source proof lambda domain is not an exact proposition premise"
+      let premise ← strictCertFormula? context domain
+      match premise with
+      | .error error => return .error s!"source proof lambda premise: {error}"
+      | .ok _ =>
+          Meta.withLocalDecl name binderInfo domain fun fvar => do
+            let binder : StrictProofBinder := {
+              fvarId := fvar.fvarId!, valueName := "()", proofName := some "H" }
+            let child ← strictCertProof? env (context.push binder) (expectedBody.instantiate1 fvar)
+              (body.instantiate1 fvar) dependencyStack
+            match child with
+            | .ok proof => return .ok (.lam proof)
+            | .error error => return .error error
   | _ =>
       let head := proof.getAppFn
       let args := proof.getAppArgs
