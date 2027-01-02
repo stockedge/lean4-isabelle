@@ -938,3 +938,33 @@ supplied CI artifact byte-for-byte and has SHA-256
 
 The durable report is
 [`proof-term-coverage-53243699913.json`](../reports/proof-term-coverage-53243699913.json).
+
+### Full-scope measurement 33
+
+Run [53256479494](https://github.com/stockedge/lean4-isabelle/actions/runs/53256479494)
+used translator commit `4f4f6e8d31ee9aa772619e423022f2240a907451` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shards
+passed; only the completeness gate failed. Isabelle replayed 401 accepted
+proof terms and checked 386 source-term certificates, leaving 15 accepted
+replays uncertified. There are 20,551 unclassified inventory candidates, so
+this remains incomplete proof-term coverage.
+
+Compared with measurement 32, replay and certificate coverage both gained
+four and seven respectively, with no losses by file, declaration name, or
+source line. The gains include three Iff proofs, the restored checked replay
+at `tests/elab/openTermTactic.lean:19`, `tests/elab/1113.lean:6`, and two
+replays in `tests/elab/grind_eval_suggest.lean:37` and `:49`. Fifteen accepted
+replays remain uncertified.
+
+Focused run
+[53255741398](https://github.com/stockedge/lean4-isabelle/actions/runs/53255741398)
+passed. Strict run
+[53256476080](https://github.com/stockedge/lean4-isabelle/actions/runs/53256476080)
+attempt 1 timed out at the configured 480-second
+`strict-proof-equality` build timeout; attempt 2 has launched and is pending.
+The archived coverage report matches the supplied artifact byte-for-byte and
+has SHA-256
+`A9C0C415A8E121E51AA73BD692FC578996F616D796221BE6DE0EA37DF3A4DFCD`.
+
+The durable report is
+[`proof-term-coverage-53256479494.json`](../reports/proof-term-coverage-53256479494.json).
