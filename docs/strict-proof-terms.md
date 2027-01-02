@@ -930,9 +930,11 @@ Focused run
 [53242965286](https://github.com/stockedge/lean4-isabelle/actions/runs/53242965286)
 passed. Strict run
 [53242971380](https://github.com/stockedge/lean4-isabelle/actions/runs/53242971380)
-finished with failure in `Check strict source proof-term replay`; the separate
-term-certificate job passed. The archived full-scope report matches the
-supplied CI artifact byte-for-byte and has SHA-256
+attempt 1 timed out in `isabelle build -o timeout=480 -D
+build/strict-official-certificate-replay`; the separate term-certificate job
+passed. Attempt 2 is running, so this is not the final run status. The archived
+full-scope report matches the supplied CI artifact byte-for-byte and has
+SHA-256
 `EEFB33B1619D5CC8B902E69F426CB9E99693FB1E97AFCB381F2B57BFE3081A27`.
 
 The durable report is
