@@ -2,7 +2,8 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
-import {splitStrictProofTheory} from './strict-proof-split.mjs'
+import {splitStrictProofTheory,renderStrictCertificateTheory,renderStrictProofPart,
+  STRICT_CERTIFICATE_THEORY_NAME} from './strict-proof-split.mjs'
 import {assertEmittedProofGrammar} from './strict-proof-evidence.mjs'
 
 const outDir = 'build/strict-proof-terms/'
@@ -236,9 +237,28 @@ assert.ok(arbitraryAxiom.deps.includes('StrictProofTermEquality.strict_forbidden
 assert.equal(droppedPropext.reason, 'axiom-use-mismatch')
 assert.deepEqual(droppedPropext.deps, ['propext'])
 assert.match(unsupportedDataTransport.reason, /^unsupported proof-term node: let/)
-writeFileSync(`${equalityDir}ROOT`, 'session StrictProofTermPropextReplay_EqTransport_d97234d = HOL + theories Replay\n')
+// Keep the reviewed checker definitions in their own parent session. The
+// source theory contains the same authenticated preamble, but replaying it in
+// this leaf session makes the equality fixture repeat the expensive checker
+// proof along with its source certificates. The split preserves every source
+// block and redirects only the theory import to the checked parent.
+const equalitySharedTheory=renderStrictCertificateTheory(equalitySplitPlan.certificatePreamble)
+assert.ok(equalitySplitPlan.certificatePreamble)
+const equalitySupportDir=`${equalityDir}certificate-support/`
+mkdirSync(equalitySupportDir,{recursive:true})
+writeFileSync(`${equalitySupportDir}${STRICT_CERTIFICATE_THEORY_NAME}.thy`,equalitySharedTheory)
+writeFileSync(`${equalitySupportDir}ROOT`, `session LeanCertSupport = HOL + theories ${STRICT_CERTIFICATE_THEORY_NAME}\n`)
+const equalityReplay=renderStrictProofPart({plan:equalitySplitPlan,theoryName:'Replay',blocks:equalitySplitPlan.blocks})
+writeFileSync(equalityTheoryPath,equalityReplay)
+const equalityReplayPlan=splitStrictProofTheory(equalityReplay,{sharedCertificatePreamble:equalitySplitPlan.certificatePreamble})
+assert.equal(equalityReplayPlan.certificatePreamble,equalitySplitPlan.certificatePreamble,
+  'emitted equality replay must import the exact authenticated certificate preamble')
+assert.deepEqual(equalityReplayPlan.blocks,equalitySplitPlan.blocks,
+  'emitted equality replay must preserve every generated source block byte-for-byte')
+writeFileSync(`${equalityDir}ROOT`,
+  'session StrictProofTermPropextReplay_EqTransport_d97234d = LeanCertSupport + theories Replay\n')
 execFileSync('isabelle', [
-  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', equalityDir
+  'build', '-d', equalitySupportDir, '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', equalityDir
 ], { stdio: 'inherit', timeout:540_000, shell: process.platform === 'win32', env: {
   ...process.env,
   _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
