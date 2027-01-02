@@ -499,8 +499,11 @@ assert.match(compoundBlock ?? '', /fix x0 :: "\(nat list\)"/,
   'list binder types must be quoted in Isar fix commands')
 assert.match(compoundBlock ?? '', /fix x1 :: "\(nat \\<Rightarrow> bool\)"/,
   'function binder types must be quoted in Isar fix commands')
-assert.ok(theory.includes('rule arg_cong'),
-  'congruence proof must preserve its exact Isabelle proof rule')
+const natSuccCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_congr_succ'))
+assert.ok(natSuccCertificate,'Nat.succ congrArg must have one independently checked source certificate')
+const natSuccBlock=theory.split(`lemma ${natSuccCertificate.lemma}:`)[1]?.split(/\nlemma |\nML /)[0]
+assert.match(natSuccBlock??'',new RegExp(`by \\(rule strict_cert_sound\\[OF strict_cert_checked_${natSuccCertificate.lemma}\\]\\)`),
+  'Nat.succ congrArg must use its exact checked source certificate in Isabelle')
 assert.equal(certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_symm'))?.proof,
   natSymmCertificate.proof,
   'Eq.symm source alias must bind the exact premise and swapped equality endpoints')
