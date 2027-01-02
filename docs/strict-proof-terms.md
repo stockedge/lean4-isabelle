@@ -973,3 +973,35 @@ has SHA-256
 
 The durable report is
 [`proof-term-coverage-53256479494.json`](../reports/proof-term-coverage-53256479494.json).
+
+### Full-scope measurement 34
+
+Run [53290476678](https://github.com/stockedge/lean4-isabelle/actions/runs/53290476678)
+used translator commit `554f7a20a9d5cc52bbf9fafa9170ac15b7cad4fe` and pinned
+upstream commit `6be762c4573d467cf3159beda61a8e74cc269a36`. All 20 shards
+passed; only the completeness gate failed. Isabelle replayed 401 accepted
+proof terms and checked 386 source-term certificates, leaving 15 accepted
+replays uncertified. These counts and the identities of the 15 uncertified
+replays are unchanged from measurement 33. There are 20,551 unclassified
+inventory candidates.
+
+The report records 50 official negative diagnostic mappings. None matched a
+strict negative marker, so these mappings contribute zero proof credit and
+zero coverage adjustment. The report has 401 accepted proof terms and 386
+checked source-term certificates; the 15 accepted replays without a checked
+source-term certificate remain explicit.
+
+Focused run
+[53290470752](https://github.com/stockedge/lean4-isabelle/actions/runs/53290470752)
+passed. Strict run
+[53290465162](https://github.com/stockedge/lean4-isabelle/actions/runs/53290465162)
+failed its stale expected-set assertion for `strict_eq_mp_prop`. Follow-up
+run [53292182013](https://github.com/stockedge/lean4-isabelle/actions/runs/53292182013)
+started with the exact-set test update.
+
+The archived report matches the supplied artifact byte-for-byte and has
+SHA-256
+`A4F494EE928B161AB8EA6E7F2656F42A95D681252307F5ECFE60C8AD9C214EA5`.
+
+The durable report is
+[`proof-term-coverage-53290476678.json`](../reports/proof-term-coverage-53290476678.json).
