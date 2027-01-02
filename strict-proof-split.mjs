@@ -3,7 +3,7 @@ import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mj
 import {parseStrictProofMarkers,parseStrictProofRejectLine,parseStrictSourceTypeLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
-const CERTIFICATE_PREAMBLE_SHA256='cc0328a69629c3b624d603601d352f677a64bfa773868328a21c7a900af39f39'
+const CERTIFICATE_PREAMBLE_SHA256='3db080d222277e5f80d1a4bdecd5d9d3563a87a2334fd12da1cf568a82b58931'
 function jsonStringAt(line,offset){
   while(line[offset]===' ')offset++
   if(line[offset]!=='"')return null

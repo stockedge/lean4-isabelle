@@ -2,7 +2,8 @@
 
 Strict source-term certificates cover a small fragment of the opt-in strict
 survey: proposition parameters, implication premises, fully applied local
-implication hypotheses, conjunction introduction and projection, `True.intro`,
+implication hypotheses, conjunction introduction and projection, disjunction
+introduction, `Iff.intro`, `True.intro`,
 `False.elim`, and a single direct `id` wrapper around a local proof. Lean exports the declaration's original
 `type` and `value` representations alongside a structural formula and proof
 term. An application records its exact premise formula and requires the source
@@ -32,6 +33,12 @@ shape: `rfl` must be the pinned polymorphic definition with body exactly
 certificate marker must contain exactly the dependency entries used by its
 proof, with no duplicate, missing, or unused entries. This does not allow
 arbitrary aliases to be normalized into certificate constructors.
+
+`Or.inl` and `Or.inr` certificates record both exact proposition endpoints
+and recursively certify the selected side. `Iff.intro` certificates preserve
+both directions in source order; the HOL certificate encodes them as a
+conjunction of implications. The checked source theorem retains its original
+iff proposition.
 
 For a supported declaration, the generated Isabelle theory contains a closed
 checker theorem for the exported certificate. The source lemma then follows

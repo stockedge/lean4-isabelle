@@ -402,6 +402,10 @@ function formulaOf(context,rawExpr){
   }
   const conjunction=namedApp(expr,'And',2)
   if(conjunction)return {kind:'and',left:formulaOf(context,conjunction[0]),right:formulaOf(context,conjunction[1])}
+  const disjunction=namedApp(expr,'Or',2)
+  if(disjunction)return {kind:'or',left:formulaOf(context,disjunction[0]),right:formulaOf(context,disjunction[1])}
+  const iff=namedApp(expr,'Iff',2)
+  if(iff)return {kind:'iff',left:formulaOf(context,iff[0]),right:formulaOf(context,iff[1])}
   fail(`formula node ${expr?.kind??'missing'} is outside the atom/implication/Nat/Bool/List-equality fragment`)
 }
 
@@ -416,6 +420,8 @@ function formulaText(formula){
   if(formula.kind==='stringEq')return `SCStringEq (${stringTermText(formula.left)}) (${stringTermText(formula.right)})`
   if(formula.kind==='propEq')return `SCPropEq (${formulaText(formula.left)}) (${formulaText(formula.right)})`
   if(formula.kind==='propEqTrue')return `SCPropEqTrue (${formulaText(formula.proposition)})`
+  if(formula.kind==='or')return 'SCOr ('+formulaText(formula.left)+') ('+formulaText(formula.right)+')'
+  if(formula.kind==='iff')return 'SCAnd (SCImp ('+formulaText(formula.left)+') ('+formulaText(formula.right)+')) (SCImp ('+formulaText(formula.right)+') ('+formulaText(formula.left)+'))'
   return formula.kind==='imp'?`SCImp (${formulaText(formula.left)}) (${formulaText(formula.right)})`:
     `SCAnd (${formulaText(formula.left)}) (${formulaText(formula.right)})`
 }
@@ -744,6 +750,9 @@ function proofText(proof){
   if(proof.kind==='andIntro')return `SCAndIntro (${proofText(proof.left)}) (${proofText(proof.right)})`
   if(proof.kind==='andLeft')return `SCAndLeft (${formulaText(proof.left)}) (${formulaText(proof.right)}) (${proofText(proof.proof)})`
   if(proof.kind==='andRight')return `SCAndRight (${formulaText(proof.left)}) (${formulaText(proof.right)}) (${proofText(proof.proof)})`
+  if(proof.kind==='orLeft')return 'SCOrLeft ('+formulaText(proof.left)+') ('+formulaText(proof.right)+') ('+proofText(proof.proof)+')'
+  if(proof.kind==='orRight')return 'SCOrRight ('+formulaText(proof.left)+') ('+formulaText(proof.right)+') ('+proofText(proof.proof)+')'
+  if(proof.kind==='iffIntro')return 'SCAndIntro ('+proofText(proof.forward)+') ('+proofText(proof.backward)+')'
   if(proof.kind==='dependency')return proofText(proof.proof)
   fail(`proof constructor ${proof.kind} is unsupported`)
 }
@@ -982,6 +991,28 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
     return {proof:{kind:'andIntro',left:leftProof.proof,right:rightProof.proof},formula:{kind:'and',left,right},
       dependencies:[...new Set([...leftProof.dependencies,...rightProof.dependencies])]}
   }
+  const orLeft=namedApp(expr,'Or.inl',3)
+  const orRight=namedApp(expr,'Or.inr',3)
+  if(orLeft||orRight){
+    const args=orLeft||orRight,left=formulaOf(context,args[0]),right=formulaOf(context,args[1])
+    const isLeft=Boolean(orLeft),selected=isLeft?left:right
+    const child=proofOf(context,args[2],dependencyEvidence,dependencyStack)
+    if(stableJson(child.formula)!==stableJson(selected))
+      fail('disjunction introduction proof differs from its exact selected side')
+    return {proof:{kind:isLeft?'orLeft':'orRight',left,right,proof:child.proof},
+      formula:{kind:'or',left,right},dependencies:child.dependencies}
+  }
+  const iffIntro=namedApp(expr,'Iff.intro',4)
+  if(iffIntro){
+    const left=formulaOf(context,iffIntro[0]),right=formulaOf(context,iffIntro[1])
+    const forward=proofOf(context,iffIntro[2],dependencyEvidence,dependencyStack)
+    const backward=proofOf(context,iffIntro[3],dependencyEvidence,dependencyStack)
+    if(stableJson(forward.formula)!==stableJson({kind:'imp',left,right})||
+       stableJson(backward.formula)!==stableJson({kind:'imp',left:right,right:left}))
+      fail('Iff.intro directions differ from its exact proposition endpoints')
+    return {proof:{kind:'iffIntro',left,right,forward:forward.proof,backward:backward.proof},
+      formula:{kind:'iff',left,right},dependencies:[...new Set([...forward.dependencies,...backward.dependencies])]}
+  }
   const leftProjection=namedApp(expr,'And.left',3)
   const rightProjection=namedApp(expr,'And.right',3)
   if(leftProjection||rightProjection){
@@ -1005,6 +1036,8 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
 }
 
 function formulaAsGoal(formula,propNames,natNames,listNames,arrayNames,boolNames,typedNat=false){
+  if(formula.kind==='iff')return '('+formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,boolNames,typedNat)+' \\<longleftrightarrow> '+formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,boolNames,typedNat)+')'
+  if(formula.kind==='or')return '('+formulaAsGoal(formula.left,propNames,natNames,listNames,arrayNames,boolNames,typedNat)+' '+String.fromCharCode(92)+'<or> '+formulaAsGoal(formula.right,propNames,natNames,listNames,arrayNames,boolNames,typedNat)+')'
   if(formula.kind==='atom')return propNames[formula.index]
   if(formula.kind==='true')return 'True'
   if(formula.kind==='false')return 'False'
@@ -1349,6 +1382,7 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
   const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson,formula,proof})
   const rawType=JSON.parse(typeRawJson)
   const hasRawLetNatAdd=containsRawLet(rawType)&&collectRawConstants(rawType).has('HAdd.hAdd')
+  const sourceHasIff=collectRawConstants(rawType).has('Iff')
   const leadingDataNames=reconstructed.dataNames.slice(0,hasRawLetNatAdd?
     leadingDataBinderCount(rawType):reconstructed.dataNames.length)
   const validName=`strict_cert_valid_${lemma}`
@@ -1371,7 +1405,9 @@ export function assertStrictSourceCertificateBlock({block,name,line,lemma,checke
     (hasRawLetNatAdd?
       `  show "${reconstructed.sourceBodyGoalText}" by (rule iffD2[OF ${normalizationName} ${validName}])\nqed`:
       `  show "${reconstructed.sourceBodyGoalText}" using ${validName} unfolding ${normalizationName} .\nqed`):
-    `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`
+    (sourceHasIff?
+      `  show "${reconstructed.bodyGoalText}" using ${validName} unfolding iff_conv_conj_imp .\nqed`:
+      `  show "${reconstructed.bodyGoalText}" using ${validName} .\nqed`)
   const proofBody=proofStart+`${fixed}\n`+
     normalization+
     `  have ${validName}: "strict_cert_holds ${valuation} ${natValuation} ${listValuation} ${arrayValuation} ${boolValuation} (${formula})"\n`+

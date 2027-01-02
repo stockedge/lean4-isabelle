@@ -3,8 +3,8 @@ datatype strict_cert_list = SCListVariable nat
 datatype strict_cert_array = SCArrayVariable nat
 datatype strict_cert_bool = SCBoolVariable nat | SCBoolLiteral bool
 datatype strict_cert_string = SCStringLiteral "nat list"
-datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCNatEq strict_cert_nat strict_cert_nat | SCBoolEq strict_cert_bool strict_cert_bool | SCListEq strict_cert_list strict_cert_list | SCArrayEq strict_cert_array strict_cert_array | SCStringEq strict_cert_string strict_cert_string | SCPropEq strict_cert_formula strict_cert_formula | SCPropEqTrue strict_cert_formula | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula
-datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCNatRefl strict_cert_nat | SCBoolRefl strict_cert_bool | SCListRefl strict_cert_list | SCArrayRefl strict_cert_array | SCStringRefl strict_cert_string | SCNatSymm strict_cert_nat strict_cert_nat strict_cert_proof | SCNatTrans strict_cert_nat strict_cert_nat strict_cert_nat strict_cert_proof strict_cert_proof | SCPropMpr strict_cert_formula strict_cert_formula strict_cert_proof strict_cert_proof | SCEqSelf strict_cert_proof | SCOfEqTrue strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof
+datatype strict_cert_formula = SCAtom nat | SCTrue | SCFalse | SCNatEq strict_cert_nat strict_cert_nat | SCBoolEq strict_cert_bool strict_cert_bool | SCListEq strict_cert_list strict_cert_list | SCArrayEq strict_cert_array strict_cert_array | SCStringEq strict_cert_string strict_cert_string | SCPropEq strict_cert_formula strict_cert_formula | SCPropEqTrue strict_cert_formula | SCImp strict_cert_formula strict_cert_formula | SCAnd strict_cert_formula strict_cert_formula | SCOr strict_cert_formula strict_cert_formula
+datatype strict_cert_proof = SCHyp nat | SCTrueIntro | SCFalseElim strict_cert_formula strict_cert_proof | SCId strict_cert_proof | SCNatRefl strict_cert_nat | SCBoolRefl strict_cert_bool | SCListRefl strict_cert_list | SCArrayRefl strict_cert_array | SCStringRefl strict_cert_string | SCNatSymm strict_cert_nat strict_cert_nat strict_cert_proof | SCNatTrans strict_cert_nat strict_cert_nat strict_cert_nat strict_cert_proof strict_cert_proof | SCPropMpr strict_cert_formula strict_cert_formula strict_cert_proof strict_cert_proof | SCEqSelf strict_cert_proof | SCOfEqTrue strict_cert_proof | SCLam strict_cert_proof | SCApp strict_cert_formula strict_cert_proof strict_cert_proof | SCAndIntro strict_cert_proof strict_cert_proof | SCAndLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCAndRight strict_cert_formula strict_cert_formula strict_cert_proof | SCOrLeft strict_cert_formula strict_cert_formula strict_cert_proof | SCOrRight strict_cert_formula strict_cert_formula strict_cert_proof
 fun strict_cert_nat_closed_value :: "strict_cert_nat \<Rightarrow> nat option" where
   "strict_cert_nat_closed_value SCNatZero = Some 0"
 | "strict_cert_nat_closed_value (SCNatOfNat n) = Some n"
@@ -41,6 +41,10 @@ fun strict_cert_check :: "strict_cert_formula list \<Rightarrow> strict_cert_pro
 | "strict_cert_check G (SCAndIntro p q) A = False"
 | "strict_cert_check G (SCAndLeft A B p) C = (C = A \<and> strict_cert_check G p (SCAnd A B))"
 | "strict_cert_check G (SCAndRight A B p) C = (C = B \<and> strict_cert_check G p (SCAnd A B))"
+| "strict_cert_check G (SCOrLeft A B p) (SCOr X Y) = (A = X \<and> B = Y \<and> strict_cert_check G p A)"
+| "strict_cert_check G (SCOrLeft A B p) C = False"
+| "strict_cert_check G (SCOrRight A B p) (SCOr X Y) = (A = X \<and> B = Y \<and> strict_cert_check G p B)"
+| "strict_cert_check G (SCOrRight A B p) C = False"
 | "strict_cert_check G (SCLam p) A = False"
 inductive strict_cert_typing :: "strict_cert_formula list \<Rightarrow> strict_cert_proof \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
   strict_cert_hyp: "n < length G \<Longrightarrow> nth G n = A \<Longrightarrow> strict_cert_typing G (SCHyp n) A"
@@ -62,6 +66,8 @@ inductive strict_cert_typing :: "strict_cert_formula list \<Rightarrow> strict_c
 | strict_cert_app: "strict_cert_typing G f (SCImp A B) \<Longrightarrow> strict_cert_typing G x A \<Longrightarrow> strict_cert_typing G (SCApp A f x) B"
 | strict_cert_and: "strict_cert_typing G p A \<Longrightarrow> strict_cert_typing G q B \<Longrightarrow> strict_cert_typing G (SCAndIntro p q) (SCAnd A B)"
 | strict_cert_and_left: "strict_cert_typing G p (SCAnd A B) \<Longrightarrow> strict_cert_typing G (SCAndLeft A B p) A"
+| strict_cert_or_left: "strict_cert_typing G p A \<Longrightarrow> strict_cert_typing G (SCOrLeft A B p) (SCOr A B)"
+| strict_cert_or_right: "strict_cert_typing G p B \<Longrightarrow> strict_cert_typing G (SCOrRight A B p) (SCOr A B)"
 | strict_cert_and_right: "strict_cert_typing G p (SCAnd A B) \<Longrightarrow> strict_cert_typing G (SCAndRight A B p) B"
 lemma strict_cert_check_sound: "strict_cert_check G p A \<Longrightarrow> strict_cert_typing G p A"
 proof (induction p arbitrary: G A)
@@ -143,6 +149,9 @@ next
     case (SCAnd B C)
     then show ?thesis using SCLam.prems by simp
   next
+    case (SCOr B C)
+    then show ?thesis using SCLam.prems by simp
+  next
     case (SCImp B C)
     have body: "strict_cert_typing (B # G) p C"
       using SCLam.IH[of "B # G" C] SCLam.prems SCImp by simp
@@ -188,6 +197,9 @@ next
     case (SCImp B C)
     then show ?thesis using SCAndIntro.prems by simp
   next
+    case (SCOr B C)
+    then show ?thesis using SCAndIntro.prems by simp
+  next
     case (SCAnd B C)
     have left: "strict_cert_typing G p B"
       using SCAndIntro.IH(1)[of G B] SCAndIntro.prems SCAnd by simp
@@ -201,6 +213,12 @@ next
 next
   case (SCAndRight A B p)
   then show ?case by (auto intro: strict_cert_typing.strict_cert_and_right)
+next
+  case (SCOrLeft A B p)
+  then show ?case by (cases A) (auto simp: strict_cert_check.simps intro: strict_cert_typing.strict_cert_or_left)
+next
+  case (SCOrRight A B p)
+  then show ?case by (cases A) (auto simp: strict_cert_check.simps intro: strict_cert_typing.strict_cert_or_right)
 qed
 lemma strict_cert_bad_slot_rejected: "\<not> strict_cert_check [] (SCHyp 2) (SCAtom 0)" by simp
 lemma strict_cert_bad_app_argument_rejected: "\<not> strict_cert_check [SCAtom 0, SCImp (SCAtom 1) (SCAtom 0)] (SCApp (SCAtom 1) (SCHyp 1) (SCHyp 0)) (SCAtom 0)" by simp
@@ -252,6 +270,7 @@ fun strict_cert_bool_value :: "bool list \<Rightarrow> strict_cert_bool \<Righta
 | "strict_cert_bool_value ws (SCBoolLiteral b) = b"
 fun strict_cert_holds :: "(nat \<Rightarrow> bool) \<Rightarrow> nat list \<Rightarrow> nat list list \<Rightarrow> strict_cert_array list \<Rightarrow> bool list \<Rightarrow> strict_cert_formula \<Rightarrow> bool" where
   "strict_cert_holds r xs ys zs ws (SCAtom n) = r n"
+| "strict_cert_holds r xs ys zs ws (SCOr A B) = (strict_cert_holds r xs ys zs ws A \<or> strict_cert_holds r xs ys zs ws B)"
 | "strict_cert_holds r xs ys zs ws (SCNatEq a b) = (strict_cert_nat_value xs a = strict_cert_nat_value xs b)"
 | "strict_cert_holds r xs ys zs ws (SCBoolEq a b) = (strict_cert_bool_value ws a = strict_cert_bool_value ws b)"
 | "strict_cert_holds r xs ys zs ws (SCListEq a b) = (strict_cert_list_value ys a = strict_cert_list_value ys b)"

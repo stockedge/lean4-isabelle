@@ -68,6 +68,9 @@ const selected = [
   'strict_eq_trans',
   'strict_eq_congr_succ',
   'strict_cert_and_intro',
+  'strict_cert_or_left',
+  'strict_cert_or_right',
+  'strict_cert_iff_intro',
   'strict_cert_and_left',
   'strict_cert_and_right',
   'strict_cert_third_atom',
@@ -104,8 +107,11 @@ const log = execFileSync('lean', [
 const theory = readFileSync(outputPath, 'utf8')
 const markerEvidence=parseStrictProofMarkers(theory)
 const certificatePlan=splitStrictProofTheory(theory)
+assert.equal(certificatePlan.certificatePreamble,readFileSync('strict-cert-preamble.fixture','utf8'),
+  'the reviewed certificate fixture must exactly match the emitted checker preamble')
 const expectedCertificateNames=[
   'strict_id_wrapper','strict_imp_elim','strict_same_type_second_slot','strict_cert_and_intro',
+  'strict_cert_or_left','strict_cert_or_right','strict_cert_iff_intro',
   'strict_eq_mpr_prop',
   'strict_cert_and_left','strict_cert_and_right','strict_cert_third_atom','strict_cert_true_intro',
   'strict_cert_false_elim','strict_trivial_wrapper','strict_trivial_nested_certificate',
@@ -128,6 +134,16 @@ const expectedCertificateNames=[
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
+for(const [name,proof,formula] of [
+  ['strict_cert_or_left','SCLam (SCOrLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))','SCImp (SCAtom 0) (SCOr (SCAtom 0) (SCAtom (Suc 0)))'],
+  ['strict_cert_or_right','SCLam (SCOrRight (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))','SCImp (SCAtom (Suc 0)) (SCOr (SCAtom 0) (SCAtom (Suc 0)))'],
+  ['strict_cert_iff_intro','SCLam (SCLam (SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)))','SCImp (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCImp (SCAtom (Suc 0)) (SCAtom 0)) (SCAnd (SCImp (SCAtom 0) (SCAtom (Suc 0))) (SCImp (SCAtom (Suc 0)) (SCAtom 0))))']
+]){
+  const certificate=certificatePlan.certificates.find(item=>item.name.endsWith('.'+name))
+  assert.ok(certificate,name+' must be mandatory strict source evidence')
+  assert.equal(certificate.proof,proof,name+' must preserve recursive proof slots')
+  assert.equal(certificate.formula,formula,name+' must preserve exact proposition endpoints')
+}
 const eqMprMarker=markerEvidence.accepted.find(item=>item.name.endsWith('.strict_eq_mpr_prop'))
 const eqMprCertificate=certificatePlan.certificates.find(item=>item.name.endsWith('.strict_eq_mpr_prop'))
 assert.ok(eqMprMarker&&eqMprCertificate,'exact proposition Eq.mpr must receive a source certificate')
@@ -277,6 +293,16 @@ assert.notEqual(alteredAndIntroMarker,andIntroMarker,
 assert.throws(()=>splitStrictProofTheory(theory.replace(andIntroMarker,alteredAndIntroMarker)),
   /does not match|differs|certificate/,
   'the independent parser must reject a coordinated same-typed conjunction slot swap')
+for(const name of ['strict_cert_or_left','strict_cert_iff_intro']){
+  const marker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes(name))
+  assert.ok(marker,name+' certificate marker must exist')
+  const mutated=name==='strict_cert_or_left'
+    ?marker.replace('SCOrLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0)','SCOrLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp (Suc 0))')
+    :marker.replace('SCAndIntro (SCHyp (Suc 0)) (SCHyp 0)','SCAndIntro (SCHyp 0) (SCHyp (Suc 0))')
+  assert.notEqual(mutated,marker,name+' proof mutation must alter an exact premise slot')
+  assert.throws(()=>splitStrictProofTheory(theory.replace(marker,mutated)),/does not match|differs|certificate/,
+    name+' tampering must fail independent certificate validation')
+}
 const trueMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_true_intro'))
 assert.ok(trueMarker,'generated True.intro certificate marker must exist')
 assert.match(trueMarker,/formula "SCTrue" proof "SCTrueIntro"/)

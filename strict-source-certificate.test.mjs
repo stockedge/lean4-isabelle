@@ -18,6 +18,7 @@ const forall=(name,domain,body,binderInfo='default')=>({kind:'forallE',name,bind
 const lam=(name,domain,body,binderInfo='default')=>({kind:'lam',name,binderInfo,domain,body})
 const letE=(name,domain,value,body,nondep=false)=>({kind:'letE',name,domain,value,body,nondep})
 const and=(left,right)=>apps(constExpr('And'),left,right)
+const or=(left,right)=>apps(constExpr('Or'),left,right)
 const natType=constExpr('Nat')
 const boolType=constExpr('Bool')
 const stringType=constExpr('String')
@@ -163,6 +164,42 @@ test('rejects changed raw expression payloads and coordinated checker-slot mutat
   assert.throws(()=>assertStrictSourceCertificate({...valid,proof:'SCLam (SCLam (SCHyp 0))'}),
     /does not match/)
   assert.throws(()=>assertStrictSourceCertificate({...valid,formula:'SCAtom 0'}),/does not match/)
+})
+
+test('Or and Iff introduction certificates reject side, direction, and universe mutations',()=>{
+  const orType=forall('P',sortProp,forall('Q',sortProp,forall('h',bvar(1),or(bvar(2),bvar(1)))))
+  const orValue=lam('P',sortProp,lam('Q',sortProp,lam('h',bvar(1),
+    apps(constExpr('Or.inl'),bvar(2),bvar(1),bvar(0)))))
+  const acceptedOr=reconstructStrictSourceCertificate({typeRaw:orType,valueRaw:orValue})
+  assert.equal(acceptedOr.proof,'SCLam (SCOrLeft (SCAtom 0) (SCAtom (Suc 0)) (SCHyp 0))')
+  const wrongOrSide=structuredClone(orValue)
+  wrongOrSide.body.body.body=apps(constExpr('Or.inr'),bvar(2),bvar(1),bvar(0))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:orType,valueRaw:wrongOrSide}),
+    /disjunction introduction proof differs/)
+  const wrongOrUniverse=structuredClone(orValue)
+  wrongOrUniverse.body.body.body=apps({kind:'const',name:'Or.inl',levels:[{kind:'zero'}]},
+    bvar(2),bvar(1),bvar(0))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:orType,valueRaw:wrongOrUniverse}),
+    /unsupported|proof node|application/)
+
+  const pair=and(constExpr('True'),constExpr('True'))
+  const forwardType=forall('h',constExpr('True'),pair)
+  const backwardType=forall('h',pair,constExpr('True'))
+  const iffType=forall('forward',forwardType,forall('backward',backwardType,
+    apps(constExpr('Iff'),constExpr('True'),pair)))
+  const iffValue=lam('forward',forwardType,lam('backward',backwardType,
+    apps(constExpr('Iff.intro'),constExpr('True'),pair,bvar(1),bvar(0))))
+  const acceptedIff=reconstructStrictSourceCertificate({typeRaw:iffType,valueRaw:iffValue})
+  assert.match(acceptedIff.proof,/SCHyp/)
+  const wrongIffDirection=lam('forward',forwardType,lam('backward',backwardType,
+    apps(constExpr('Iff.intro'),constExpr('True'),pair,bvar(0),bvar(1))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:iffType,valueRaw:wrongIffDirection}),
+    /directions differ/)
+  const wrongIffUniverse=lam('forward',forwardType,lam('backward',backwardType,
+    apps({kind:'const',name:'Iff.intro',levels:[{kind:'zero'}]},
+      constExpr('True'),pair,bvar(1),bvar(0))))
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:iffType,valueRaw:wrongIffUniverse}),
+    /unsupported|proof node|application/)
 })
 
 test('rejects nonzero universes, out-of-range variables, and non-reference proof bodies',()=>{

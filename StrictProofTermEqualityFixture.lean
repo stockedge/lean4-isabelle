@@ -199,3 +199,8 @@ theorem strict_reject_proof_hole_eq_trans (a b c : Nat) (hbc : b = c) : a = c :=
   exact Eq.trans hab hbc
 
 end StrictProofTermEquality
+namespace StrictProofTermEquality
+theorem strict_cert_or_left (P Q : Prop) (h : P) : P ∨ Q := Or.inl h
+theorem strict_cert_or_right (P Q : Prop) (h : Q) : P ∨ Q := Or.inr h
+theorem strict_cert_iff_intro (P Q : Prop) (forward : P → Q) (backward : Q → P) : P ↔ Q := Iff.intro forward backward
+end StrictProofTermEquality
