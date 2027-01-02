@@ -68,9 +68,16 @@ export function validateSurveyShardIdentity(metadataRows, { expectedRunId = null
   return { ...first, shardAttempts: metadataRows.map(row => ({ shard: row.shard, attempt: row.workflowAttempt })) }
 }
 
-export function verifySessionEvidenceRecords(records, { readArtifact, checkedParts = [] } = {}) {
-  if (!Array.isArray(records) || typeof readArtifact !== 'function' || !Array.isArray(checkedParts))
+export function verifySessionEvidenceRecords(records, { readArtifact, checkedParts = [], sharedTheoryNames = [],
+  sharedRootSha256 } = {}) {
+  if (!Array.isArray(records) || typeof readArtifact !== 'function' || !Array.isArray(checkedParts)||
+      !Array.isArray(sharedTheoryNames))
     throw Error('ordinary survey has no immutable Isabelle session evidence')
+  const sharedNames=new Set(sharedTheoryNames)
+  if(sharedNames.size!==sharedTheoryNames.length||sharedTheoryNames.some(name=>
+    typeof name!=='string'||!/^StrictProofCertificate$/.test(name)))
+    throw Error('invalid shared Isabelle theory allowlist')
+  if(sharedNames.size)requiredSha(sharedRootSha256,'shared certificate ROOT')
   if (records.length === 0) {
     if (checkedParts.length) throw Error('checked ordinary theories have no session evidence')
     return { sessions: 0, successfulSessions: 0, checkedTheoryParts: 0 }
@@ -90,13 +97,22 @@ export function verifySessionEvidenceRecords(records, { readArtifact, checkedPar
     if (snapshot.sessionId !== record.sessionId || snapshot.rootSha256 !== record.rootSha256 ||
         typeof snapshot.rootText !== 'string' || sha256(Buffer.from(snapshot.rootText)) !== record.rootSha256)
       throw Error('ordinary session ROOT snapshot hash mismatch')
-    const rootNames = [...snapshot.rootText.matchAll(/^    ([A-Za-z0-9_]+)$/gm)].map(match => match[1])
-    if (JSON.stringify(rootNames) !== JSON.stringify(record.theories.map(row => row?.name)))
+    const sharedTheories=record.sharedTheories??[]
+    if(!Array.isArray(sharedTheories)||JSON.stringify(sharedTheories.map(row=>row?.name))!==
+      JSON.stringify(sharedNames.size?[...sharedNames]:[]))
+      throw Error('ordinary session shared theory rows differ from run provenance')
+    const childNames=record.theories.map(row=>row?.name)
+    const expectedRootText=sharedNames.size
+      ?`session LeanSurvey = LeanCertSupport +\n  theories\n${childNames.map(name=>'    '+name).join('\n')}\n`
+      :`session LeanSurvey = HOL +\n  theories\n${childNames.map(name=>'    '+name).join('\n')}\n`
+    if(snapshot.rootText!==expectedRootText)
       throw Error('ordinary session ROOT does not name its recorded theories in order')
     const logBytes = readArtifact(record.logPath)
     if (sha256(logBytes) !== record.logSha256) throw Error('ordinary session log hash mismatch')
     const log = logBytes.toString('utf8')
-    const finished = record.exitCode === 0 && record.runnerError == null && /Finished LeanSurvey\s*\(/.test(log)
+    const finishedLog=/Finished LeanSurvey\s*\(/.test(log)||
+      (/^Session .+\/LeanSurvey(?:\s|$)/m.test(log)&&/^Finished at .+$/m.test(log))
+    const finished = record.exitCode === 0 && record.runnerError == null && finishedLog
     if (record.finished !== finished) throw Error('ordinary session completion marker differs from its build log')
     for (const theory of record.theories) {
       if (!theory || typeof theory.name !== 'string' || !/^Survey[0-9]+[A-Za-z0-9]*$/.test(theory.name))
@@ -107,6 +123,32 @@ export function verifySessionEvidenceRecords(records, { readArtifact, checkedPar
         hashes.add(theory.sha256)
         successfulTheoryHashes.set(theory.name, hashes)
       }
+    }
+    if(sharedNames.size){
+      if(record.sharedRootSnapshot!==`session${record.sessionId}.support-root.json`||
+         record.sharedRootSha256!==sharedRootSha256)
+        throw Error('ordinary session shared ROOT binding differs from run provenance')
+      const sharedSnapshot=JSON.parse(readArtifact(record.sharedRootSnapshot).toString('utf8'))
+      const expectedSharedRoot=`session LeanCertSupport = HOL +\n  theories\n    ${[...sharedNames][0]}\n`
+      if(sharedSnapshot.sessionId!==record.sessionId||sharedSnapshot.rootText!==expectedSharedRoot||
+         sharedSnapshot.rootSha256!==record.sharedRootSha256||sha256(Buffer.from(sharedSnapshot.rootText))!==record.sharedRootSha256)
+        throw Error('ordinary session shared ROOT snapshot hash mismatch')
+    }else if(record.sharedRootSnapshot!==undefined||record.sharedRootSha256!==undefined)
+      throw Error('ordinary session has an unbound shared ROOT snapshot')
+    for(const theory of sharedTheories){
+      if(!theory||!sharedNames.has(theory.name))throw Error('invalid shared theory identity in session evidence')
+      if(theory.artifact!==`certificate-support/${theory.name}.thy`)
+        throw Error('unsafe shared theory artifact path')
+      requiredSha(theory.sha256,'shared Isabelle theory')
+      const sharedBytes=readArtifact(theory.artifact)
+      if(sha256(sharedBytes)!==theory.sha256)throw Error('shared Isabelle theory hash mismatch')
+    }
+    for(const theory of record.theories){
+      const source=readArtifact(`${theory.name}.thy`).toString('utf8')
+      const importsShared=/^theory \S+ imports LeanCertSupport\.StrictProofCertificate begin$/m.test(source)
+      const hasCertificateChecker=/^lemma strict_cert_checked_l\d+:/m.test(source)
+      if(importsShared&&!sharedNames.size||hasCertificateChecker&&sharedNames.size&&!importsShared)
+        throw Error('shared Isabelle theory session binding differs from checked imports')
     }
   }
   const checkedNames = new Set()

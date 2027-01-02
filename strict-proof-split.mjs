@@ -3,7 +3,28 @@ import {assertStrictSourceCertificateBlock} from './strict-source-certificate.mj
 import {parseStrictProofMarkers,parseStrictProofRejectLine,parseStrictSourceTypeLine} from './strict-proof-markers.mjs'
 
 const checkerPattern=/^lemma (strict_cert_checked_(l\d+)): "[^\r\n]*"\r?\n[ \t]+by \(simp add: strict_cert_check\.simps\)[ \t]*(?:\r?\n|$)/gm
-const CERTIFICATE_PREAMBLE_SHA256='3db080d222277e5f80d1a4bdecd5d9d3563a87a2334fd12da1cf568a82b58931'
+export const STRICT_CERTIFICATE_THEORY_NAME='StrictProofCertificate'
+export const STRICT_CERTIFICATE_IMPORT='LeanCertSupport.StrictProofCertificate'
+export const STRICT_CERTIFICATE_PREAMBLE_SHA256='3db080d222277e5f80d1a4bdecd5d9d3563a87a2334fd12da1cf568a82b58931'
+const certificateTheoryPrefix=`theory ${STRICT_CERTIFICATE_THEORY_NAME} imports Main begin\nunbundle bit_operations_syntax\n`
+function assertReviewedCertificatePreamble(preamble){
+  if(typeof preamble!=='string'||createHash('sha256').update(preamble.replace(/\r\n/g,'\n')).digest('hex')!==
+    STRICT_CERTIFICATE_PREAMBLE_SHA256)
+    throw Error('source certificate preamble differs from the reviewed Isabelle checker definitions')
+  return preamble
+}
+
+export function renderStrictCertificateTheory(preamble){
+  return certificateTheoryPrefix+assertReviewedCertificatePreamble(preamble)+'end\n'
+}
+
+export function strictCertificatePreambleFromTheory(sourceTheory){
+  const normalized=sourceTheory.replace(/\r\n/g,'\n')
+  if(!normalized.startsWith(certificateTheoryPrefix)||!normalized.endsWith('end\n'))
+    throw Error('invalid shared strict certificate theory wrapper')
+  const preamble=normalized.slice(certificateTheoryPrefix.length,-'end\n'.length)
+  return assertReviewedCertificatePreamble(preamble)
+}
 function jsonStringAt(line,offset){
   while(line[offset]===' ')offset++
   if(line[offset]!=='"')return null
@@ -49,24 +70,33 @@ function stripTrailingRejectMarkers(block){
   return lines.join('\n')
 }
 
-export function splitStrictProofTheory(sourceTheory){
+export function splitStrictProofTheory(sourceTheory,{sharedCertificatePreamble}={}){
   const theory=sourceTheory.replace(/\nend\s*$/,'\n')
   parseStrictProofMarkers(theory)
   const hasCertificateMarker=theory.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')
   const preambleStart=theory.search(/^datatype strict_cert_(?:nat|formula)\b/m)
   const firstChecker=theory.search(/^lemma strict_cert_checked_l\d+:/m)
-  if(hasCertificateMarker&&(preambleStart<0||firstChecker<preambleStart))
+  const importedCertificateTheory=new RegExp(`^theory \\S+ imports ${STRICT_CERTIFICATE_IMPORT.replaceAll('.','\\.')} begin$`,'u')
+    .test(theory.split(/\r?\n/,1)[0])
+  if(sharedCertificatePreamble!==undefined&&hasCertificateMarker&&!importedCertificateTheory)
+    throw Error('shared certificate replay theory does not import the verified preamble')
+  if(importedCertificateTheory&&(!hasCertificateMarker||preambleStart>=0||firstChecker<0))
+    throw Error('imported source certificate theory has an incomplete or duplicated checker block')
+  if(hasCertificateMarker&&((preambleStart<0&&!importedCertificateTheory)||
+    (preambleStart>=0&&firstChecker<preambleStart)))
     throw Error('source certificate marker has no shared Isabelle checker preamble')
-  if((preambleStart>=0)!==(firstChecker>=0))
+  if((preambleStart>=0)!==(firstChecker>=0)&&!importedCertificateTheory)
     throw Error('incomplete source certificate preamble/checker output')
 
   let certificatePreamble=''
   let withoutPreamble=theory
-  if(preambleStart>=0){
+  if(importedCertificateTheory){
+    if(!hasCertificateMarker||firstChecker<0||typeof sharedCertificatePreamble!=='string')
+      throw Error('imported source certificate checker is missing its verified shared preamble')
+    certificatePreamble=assertReviewedCertificatePreamble(sharedCertificatePreamble)
+  }else if(preambleStart>=0){
     certificatePreamble=theory.slice(preambleStart,firstChecker)
-    const preambleHash=createHash('sha256').update(certificatePreamble.replace(/\r\n/g,'\n')).digest('hex')
-    if(preambleHash!==CERTIFICATE_PREAMBLE_SHA256)
-      throw Error(`source certificate preamble differs from the reviewed Isabelle checker definitions (${preambleHash}, ${certificatePreamble.length} characters)`)
+    assertReviewedCertificatePreamble(certificatePreamble)
     withoutPreamble=theory.slice(0,preambleStart)+theory.slice(firstChecker)
   }
 
@@ -184,12 +214,20 @@ export function splitStrictProofTheory(sourceTheory){
 export function renderStrictProofPart({plan,theoryName,blocks}){
   if(!plan||typeof theoryName!=='string'||!Array.isArray(blocks)||!blocks.length)
     throw Error('invalid strict theory part request')
-  const header=plan.header.replace(/^theory \S+ /,`theory ${theoryName} `)
+  let header=plan.header.replace(new RegExp(`^theory (\\S+) imports ${STRICT_CERTIFICATE_IMPORT.replaceAll('.','\\.')} begin$`,'m'),
+    'theory $1 imports Main begin')
+    .replace(/^theory \S+ /,`theory ${theoryName} `)
   if(header===plan.header)throw Error('unable to rename strict split theory header')
   const carriesCertificate=blocks.some(block=>/^lemma strict_cert_checked_l\d+:/m.test(block))
   if(carriesCertificate&&!plan.certificatePreamble)
     throw Error('certificate source block has no checker preamble')
-  return header+(carriesCertificate?plan.certificatePreamble:'')+blocks.join('')+'end\n'
+  if(carriesCertificate){
+    const imported=header.replace(/^theory (\S+) imports Main begin$/m,
+      `theory $1 imports ${STRICT_CERTIFICATE_IMPORT} begin`)
+    if(imported===header)throw Error('certificate source block has an unsupported strict theory header')
+    header=imported
+  }
+  return header+blocks.join('')+'end\n'
 }
 
 export function strictProofLemmaBlocks(sourceTheory){

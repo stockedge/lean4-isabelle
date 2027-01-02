@@ -337,11 +337,11 @@ export function assertOracleGuard(id,block){
     `non-marker content follows oracle guard for ${id}`)
 }
 
-export function findCheckedReplay({accepted,parts,readTheory,sessions}){
+export function findCheckedReplay({accepted,parts,readTheory,sessions,sharedCertificatePreamble}){
   const part=parts.find(part=>part.status==='batch-checked'&&readTheory(part.name).includes(`lemma ${accepted.lemma}:`))
   if(!part)return null
   const theory=readTheory(part.name)
-  const block=splitStrictProofTheory(theory).lemmaBlocks.get(accepted.lemma)
+  const block=splitStrictProofTheory(theory,{sharedCertificatePreamble}).lemmaBlocks.get(accepted.lemma)
   assert.ok(block,'checked part lost accepted theorem')
   assert.equal(sha(block),accepted.bodySha256,'checked theorem body differs from accepted body')
   assert.ok(block.split(/\r?\n/)[1]?.trim()===markerText(accepted),'checked part lost line-bound acceptance marker')

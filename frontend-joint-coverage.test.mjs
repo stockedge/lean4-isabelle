@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -255,6 +255,53 @@ test('each checked batch is bound to its immutable ROOT snapshot, theory bytes a
     assert.throws(() => verifySessionEvidenceRecords(records, { readArtifact,
       checkedParts: [{ name: 'Survey0', status: 'batch-checked' }] }), /undeclared: BridgeC0_0/)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('shared certificate imports are bound to the exact ROOT theory and support bytes',()=>{
+  const root=mkdtempSync(join(tmpdir(),'shared-session-evidence-'))
+  try{
+    const hash=text=>createHash('sha256').update(text).digest('hex')
+    const shared='theory StrictProofCertificate imports Main begin\nend\n'
+    const survey='theory Survey0 imports LeanCertSupport.StrictProofCertificate begin\n'+
+      'lemma strict_cert_checked_l0: True by simp\nlemma l0: True by simp\nend\n'
+    const surveyRoot='session LeanSurvey = LeanCertSupport +\n  theories\n    Survey0\n'
+    const supportRoot='session LeanCertSupport = HOL +\n  theories\n    StrictProofCertificate\n'
+    const log='Session Unsorted/LeanSurvey\nFinished at Sat Jan 2 12:04:44 GMT+9 2027\n'
+    const sessionId=0,rootSnapshot='session0.root.json',sharedRootSnapshot='session0.support-root.json',logPath='session0.log'
+    mkdirSync(join(root,'certificate-support'),{recursive:true})
+    writeFileSync(join(root,'certificate-support','StrictProofCertificate.thy'),shared)
+    writeFileSync(join(root,sharedRootSnapshot),JSON.stringify({sessionId,rootText:supportRoot,
+      rootSha256:hash(supportRoot)})+'\n')
+    writeFileSync(join(root,'Survey0.thy'),survey)
+    writeFileSync(join(root,rootSnapshot),JSON.stringify({sessionId,rootText:surveyRoot,rootSha256:hash(surveyRoot)})+'\n')
+    writeFileSync(join(root,logPath),log)
+    const record={sessionId,rootSnapshot,rootSha256:hash(surveyRoot),logPath,logSha256:hash(log),
+      exitCode:0,runnerError:null,finished:true,
+      sharedRootSnapshot,sharedRootSha256:hash(supportRoot),
+      sharedTheories:[{name:'StrictProofCertificate',artifact:'certificate-support/StrictProofCertificate.thy',sha256:hash(shared)}],
+      theories:[{name:'Survey0',sha256:hash(survey)}]}
+    const readArtifact=name=>readFileSync(join(root,name))
+    const checkedParts=[{name:'Survey0',status:'batch-checked'}]
+    assert.equal(verifySessionEvidenceRecords([record],{readArtifact,checkedParts,
+      sharedTheoryNames:['StrictProofCertificate'],sharedRootSha256:hash(supportRoot)}).checkedTheoryParts,1)
+    writeFileSync(join(root,sharedRootSnapshot),JSON.stringify({sessionId,rootText:supportRoot+'\n',
+      rootSha256:hash(supportRoot)})+'\n')
+    assert.throws(()=>verifySessionEvidenceRecords([record],{readArtifact,checkedParts,
+      sharedTheoryNames:['StrictProofCertificate'],sharedRootSha256:hash(supportRoot)}),
+      /shared ROOT snapshot hash mismatch/)
+    writeFileSync(join(root,sharedRootSnapshot),JSON.stringify({sessionId,rootText:supportRoot,
+      rootSha256:hash(supportRoot)})+'\n')
+    writeFileSync(join(root,'certificate-support','StrictProofCertificate.thy'),shared.replace('end','lemma altered: True by simp\nend'))
+    assert.throws(()=>verifySessionEvidenceRecords([record],{readArtifact,checkedParts,
+      sharedTheoryNames:['StrictProofCertificate'],sharedRootSha256:hash(supportRoot)}),/shared Isabelle theory hash mismatch/)
+    writeFileSync(join(root,'certificate-support','StrictProofCertificate.thy'),shared)
+    const unimported=survey.replace('imports LeanCertSupport.StrictProofCertificate','imports Main')
+    writeFileSync(join(root,'Survey0.thy'),unimported)
+    record.theories[0].sha256=hash(unimported)
+    assert.throws(()=>verifySessionEvidenceRecords([record],{readArtifact,checkedParts,
+      sharedTheoryNames:['StrictProofCertificate'],sharedRootSha256:hash(supportRoot)}),
+      /shared Isabelle theory session binding differs/)
+  }finally{rmSync(root,{recursive:true,force:true})}
 })
 
 test('a batch without session records cannot receive ordinary proof credit', () => {

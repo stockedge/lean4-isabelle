@@ -1,5 +1,6 @@
 // Exploratory file-level coverage. Run only in an isolated disposable checkout.
 // Lean tests may execute arbitrary code. Do not run against pull requests.
+import assert from 'node:assert/strict'
 import {readFileSync,writeFileSync,mkdirSync,appendFileSync,rmSync,existsSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
@@ -18,7 +19,9 @@ import {isLargeArithmeticSingleton} from './survey-large-arithmetic.mjs'
 import {sourceMarkerMatches} from './strict-proof-evidence.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 import {inspectInstalledLeanPrelude} from './strict-lean-source-provenance.mjs'
-import {splitStrictProofTheory,renderStrictProofPart} from './strict-proof-split.mjs'
+import {splitStrictProofTheory,renderStrictProofPart,renderStrictCertificateTheory,
+  strictCertificatePreambleFromTheory,STRICT_CERTIFICATE_THEORY_NAME,
+  STRICT_CERTIFICATE_PREAMBLE_SHA256} from './strict-proof-split.mjs'
 import {inspectOfficialElabCheckout,isTrustedOfficialElabFile} from './official-elab.mjs'
 import {removeGeneratedSurveyLemmas, rewriteSurveyExamples, separateGeneratedExtIff,
   guardedDiagnosticCases, surveyMapDeclarationName} from './survey-provenance.mjs'
@@ -34,6 +37,17 @@ const strictFiles=(process.env.STRICT_PROOF_FILES||'').split(/\r?\n/).map(x=>x.t
 if(new Set(strictFiles).size!==strictFiles.length)throw Error('duplicate strict proof-term file filter')
 const base=resolve(strictProofTerms?'build/proof-term-survey/survey':'build/survey')
 mkdirSync(base,{recursive:true})
+const certificateSupportDir=resolve(base,'certificate-support')
+const certificateSupportPath=resolve(certificateSupportDir,`${STRICT_CERTIFICATE_THEORY_NAME}.thy`)
+const certificateSupportRootPath=resolve(certificateSupportDir,'ROOT')
+if(strictProofTerms){
+  rmSync(resolve(base,`${STRICT_CERTIFICATE_THEORY_NAME}.thy`),{force:true})
+  rmSync(certificateSupportPath,{force:true})
+  rmSync(certificateSupportRootPath,{force:true})
+}
+const splitSurveyTheory=sourceTheory=>splitStrictProofTheory(sourceTheory,{
+  sharedCertificatePreamble:existsSync(certificateSupportPath)
+    ?strictCertificatePreambleFromTheory(readFileSync(certificateSupportPath,'utf8')):undefined})
 const sourceInputManifest=base+'/source-input-provenance.jsonl'
 if(strictProofTerms)writeFileSync(sourceInputManifest,'')
 const bridgeBytes=readFileSync('Bridge.lean')
@@ -47,7 +61,7 @@ const runMetadata={schema:1,upstreamCommit:inventory.summary.commit,
   bridgeSha256:createHash('sha256').update(bridgeBytes).digest('hex'),shard,shardCount,shardLayout,
   ...(strictProofTerms?{proofMode:'exact-proof-term-v1',sourceProvenanceSchema:'strict-source-input-v1',
     sourceProvenanceManifest:'source-input-provenance.jsonl',focusedFiles:strictFiles,
-    leanSourceProvenance}:{})}
+    leanSourceProvenance,certificateSupport:null}:{})}
 writeFileSync(base+'/run-metadata.json',JSON.stringify(runMetadata,null,2)+'\n')
 // Keep one frontend process per fixture. Only the translator is shared.
 // A full survey always rebuilds it from this checkout before processing inputs.
@@ -449,6 +463,26 @@ for (const [i,r] of candidates.entries()){
   // All generated declarations precede the lemmas. Each proof is independent.
   // Retain original lemma IDs across parts so the log maps back to Lean names.
   const splitPlan=strictProofTerms?splitStrictProofTheory(sourceTheory):undefined
+  if(splitPlan?.certificatePreamble){
+    const artifactName=`${STRICT_CERTIFICATE_THEORY_NAME}.thy`
+    const supportBytes=Buffer.from(renderStrictCertificateTheory(splitPlan.certificatePreamble),'utf8')
+    mkdirSync(certificateSupportDir,{recursive:true})
+    const supportPath=resolve(certificateSupportDir,artifactName)
+    if(existsSync(supportPath))
+      assert.equal(readFileSync(supportPath).toString('utf8'),supportBytes.toString('utf8'),
+        'conflicting shared strict certificate theory contents')
+    else writeFileSync(supportPath,supportBytes)
+    const supportSha256=createHash('sha256').update(supportBytes).digest('hex')
+    if(runMetadata.certificateSupport)
+      assert.equal(runMetadata.certificateSupport.sha256,supportSha256,
+        'shared strict certificate theory changed during survey')
+    const supportRootText=`session LeanCertSupport = HOL +\n  theories\n    ${STRICT_CERTIFICATE_THEORY_NAME}\n`
+    writeFileSync(certificateSupportRootPath,supportRootText)
+    runMetadata.certificateSupport={name:STRICT_CERTIFICATE_THEORY_NAME,
+      artifact:`certificate-support/${artifactName}`,sha256:supportSha256,
+      preambleSha256:STRICT_CERTIFICATE_PREAMBLE_SHA256,rootArtifact:'certificate-support/ROOT',
+      rootSha256:createHash('sha256').update(supportRootText).digest('hex')}
+  }
   const blocks=splitPlan?.blocks??sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
   const header=splitPlan?.header??sourceTheory.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)[0]
   if(blocks.length!==map.length || blocks.some((b,j)=>
@@ -468,7 +502,7 @@ for (const [i,r] of candidates.entries()){
   const hasLargeArithmetic=largeArithmeticBlocks.some(Boolean)
   const limit=hasLargeArithmetic?1:process.env.SCOPE==='division'?12:splitLists?1:48
   for(let start=0;start<map.length;start+=limit){
-    const part=map.length<=limit?name:name+'P'+parts.length
+    const part=map.length<=limit&&!splitPlan?.certificates.length?name:name+'P'+parts.length
     if(part!==name){
       const partBlocks=blocks.slice(start,start+limit)
       const partTheory=splitPlan?renderStrictProofPart({plan:splitPlan,theoryName:part,blocks:partBlocks}):
@@ -508,7 +542,7 @@ function record(s,status){
 // Every child needs a fresh successful build before any proof gets credit.
 function isolate(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
-  const splitPlan=strictProofTerms?splitStrictProofTheory(source):undefined
+  const splitPlan=strictProofTerms?splitSurveyTheory(source):undefined
   const blocks=splitPlan?.blocks??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
   const header=splitPlan?.header??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)[0]
   const index=s.parts.findIndex(p=>p.name===s.name)
@@ -538,7 +572,7 @@ const initialBatchWidth=process.env.SCOPE==='division'?1:20
 const defaultRetryWidth=20
 function queueLemmas(s){
   const source=readFileSync(base+'/'+s.name+'.thy','utf8')
-  const splitPlan=strictProofTerms?splitStrictProofTheory(source):undefined
+  const splitPlan=strictProofTerms?splitSurveyTheory(source):undefined
   const blocks=splitPlan?.blocks??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m).slice(1)
   const header=splitPlan?.header??source.replace(/\nend\s*$/, '\n').split(/(?=^lemma l\d+:)/m)[0]
   const index=s.parts.findIndex(p=>p.name===s.name)
@@ -559,26 +593,60 @@ function queueLemmas(s){
   for(const child of children)retries.push({...child,parts:s.parts,original:s.original,modularPower:s.modularPower})
 }
 let attempt=0
+let sharedCertificateSessionFinished=false
 function check(group,adaptFile=null){
   const sessionId=attempt++
-  const rootText='session LeanSurvey = HOL +\n  theories\n'+group.map(s=>'    '+s.name).join('\n')+'\n'
+  const theoryRows=group.map(s=>({name:s.name,
+    sha256:createHash('sha256').update(readFileSync(base+'/'+s.name+'.thy')).digest('hex')}))
+  const sharedTheoryRows=runMetadata.certificateSupport?[{name:STRICT_CERTIFICATE_THEORY_NAME,
+    artifact:`certificate-support/${STRICT_CERTIFICATE_THEORY_NAME}.thy`,
+    sha256:createHash('sha256').update(readFileSync(certificateSupportPath)).digest('hex')}]:[]
+  if(sharedTheoryRows.length){
+    assert.ok(existsSync(certificateSupportPath),'certificate checker has no shared Isabelle theory')
+    assert.equal(sharedTheoryRows[0].sha256,runMetadata.certificateSupport.sha256,
+      'shared strict certificate theory hash changed before Isabelle build')
+  }
+  const rootText=`session LeanSurvey = ${sharedTheoryRows.length?'LeanCertSupport':'HOL'} +\n  theories\n`+
+    theoryRows.map(row=>'    '+row.name).join('\n')+'\n'
   writeFileSync(base+'/ROOT',rootText)
   const rootSnapshot=`session${sessionId}.root.json`
   const rootSha256=createHash('sha256').update(rootText).digest('hex')
   writeFileSync(base+'/'+rootSnapshot,JSON.stringify({sessionId,rootText,rootSha256})+'\n')
-  const theories=group.map(s=>({name:s.name,sha256:createHash('sha256').update(readFileSync(base+'/'+s.name+'.thy')).digest('hex')}))
-  const p=spawnSync('isabelle',['build','-o','threads=2','-o','quick_and_dirty=false','-o',
-    `timeout=${surveyHolTimeout({strictProofTerms,scope:process.env.SCOPE,group})}`,'-D',base],
+  let sharedRootSnapshot,sharedRootSha256
+  if(sharedTheoryRows.length){
+    const sharedRootText=readFileSync(certificateSupportRootPath,'utf8')
+    sharedRootSha256=createHash('sha256').update(sharedRootText).digest('hex')
+    assert.equal(sharedRootSha256,runMetadata.certificateSupport.rootSha256,
+      'shared certificate session ROOT changed before Isabelle build')
+    sharedRootSnapshot=`session${sessionId}.support-root.json`
+    writeFileSync(base+'/'+sharedRootSnapshot,JSON.stringify({sessionId,rootText:sharedRootText,
+      rootSha256:sharedRootSha256})+'\n')
+  }
+  const theories=theoryRows
+  const sharedTheories=sharedTheoryRows
+  const isabellePath=path=>process.platform==='win32'
+    ?path.replace(/^([A-Za-z]):[\\/]/u,(_,drive)=>`/cygdrive/${drive.toLowerCase()}/`).replaceAll('\\','/')
+    :path
+  const isabelleBase=isabellePath(base)
+  const isabelleSupportDir=isabellePath(certificateSupportDir)
+  const sessionTimeout=sharedTheoryRows.length&&!sharedCertificateSessionFinished?480:
+    surveyHolTimeout({strictProofTerms,scope:process.env.SCOPE,group})
+  const p=spawnSync('isabelle',['build','-v','-o','threads=2','-o','quick_and_dirty=false','-o',
+    `timeout=${sessionTimeout}`,...(sharedTheoryRows.length?['-d',isabelleSupportDir]:[]),'-D',isabelleBase],
     {shell:process.platform==='win32',encoding:'utf8',maxBuffer:16000000,timeout:720000,
      env:{...process.env,_JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
   if(process.env.SCOPE==='division')
     console.log('HOL',group.map(s=>s.name+' ('+s.map.length+')').join(', '),p.status,p.error?.code||'')
   const log = (p.stdout||'')+'\n'+(p.stderr||'')
+  if(sharedTheoryRows.length&&(/Finished LeanCertSupport\s*\(/.test(log)||
+    (p.status===0&&/Finished LeanSurvey\s*\(/.test(log))))sharedCertificateSessionFinished=true
   const logPath=`session${sessionId}.log`
   writeFileSync(base+'/'+logPath,log)
-  const finished=p.status===0 && !p.error && /Finished LeanSurvey\s*\(/.test(log)
+  const finished=p.status===0 && !p.error && (/Finished LeanSurvey\s*\(/.test(log)||
+    (/^Session .+\/LeanSurvey(?:\s|$)/m.test(log)&&/^Finished at .+$/m.test(log)))
   appendFileSync(sessionEvidencePath,JSON.stringify({sessionId,rootSnapshot,rootSha256,
-    theories,logPath,logSha256:createHash('sha256').update(log).digest('hex'),
+    theories,...(sharedTheories.length?{sharedTheories,sharedRootSnapshot,sharedRootSha256}:{}),
+    logPath,logSha256:createHash('sha256').update(log).digest('hex'),
     exitCode:p.status,runnerError:p.error?.code??null,finished})+'\n')
   if(surveyBatchCompleted(p.status)){
     if(!finished)throw Error('Isabelle returned success without a finished LeanSurvey log')
@@ -631,6 +699,7 @@ if(strictProofTerms){
   const manifestRows=[...sourceProvenanceByFile.values()]
   writeFileSync(sourceInputManifest,manifestRows.map(row=>JSON.stringify(row)).join('\n')+
     (manifestRows.length?'\n':''))
+  writeFileSync(base+'/run-metadata.json',JSON.stringify(runMetadata,null,2)+'\n')
 }
 scripts.sort((a,b)=>a.map.length-b.map.length)
 let batch=[]

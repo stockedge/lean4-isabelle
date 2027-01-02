@@ -888,3 +888,12 @@ replays had no source certificate, spread across 21 files. This report is
 therefore a measured incomplete result and must fail the coverage gate; the
 new counters make those gaps explicit instead of allowing aggregate replay
 counts to imply certificate coverage.
+
+Strict survey replay batches use one generated `StrictProofCertificate` theory
+in the `LeanCertSupport` parent session. A certificate-bearing checked part
+imports that theory, while its per-file source theory remains stored and
+hashed in the original form. Session evidence records the support theory hash
+and its separate ROOT snapshot; report validation checks those bytes, then
+reconstructs the certificate check from the pinned preamble and exact checked
+part. The per-lemma certificate checker and `Thm_Deps.all_oracles` guard stay
+inside the checked part.

@@ -15,7 +15,8 @@ import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {buildPinnedNegativeNonproofAudit,proofHoleDependenciesFromNegativeInventory} from './pinned-negative-nonproof-audit.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 import {assertInstalledLeanPreludeProvenance} from './strict-lean-source-provenance.mjs'
-import {splitStrictProofTheory} from './strict-proof-split.mjs'
+import {splitStrictProofTheory,strictCertificatePreambleFromTheory,STRICT_CERTIFICATE_THEORY_NAME,
+  STRICT_CERTIFICATE_PREAMBLE_SHA256} from './strict-proof-split.mjs'
 import {summarizeStrictAxiomDependencies} from './strict-axiom-dependencies.mjs'
 
 const root=resolve(process.argv[2]||'')
@@ -41,6 +42,8 @@ const oracleAudit=(id,block)=>{
 
 const artifacts=[],rows=[],metadata=[]
 const inputProvenanceByBase=new Map()
+const sharedCertificatePreambleByBase=new Map()
+const sharedCertificateRootShaByBase=new Map()
 let inventoryBytes
 for(const dir of dirs){
   const artifact=join(root,dir)
@@ -59,6 +62,29 @@ for(const dir of dirs){
     `${dir}: missing strict source provenance manifest`)
   assertInventoryBinding(meta,bytes)
   assert.match(meta.bridgeSha256,/^[a-f0-9]{64}$/)
+  const sharedCertificatePath=join(base,'certificate-support',`${STRICT_CERTIFICATE_THEORY_NAME}.thy`)
+  const sharedCertificateRootPath=join(base,'certificate-support','ROOT')
+  if(meta.certificateSupport){
+    const support=meta.certificateSupport
+    assert.equal(support.name,STRICT_CERTIFICATE_THEORY_NAME,`${dir}: unexpected shared certificate theory name`)
+    assert.equal(support.artifact,`certificate-support/${STRICT_CERTIFICATE_THEORY_NAME}.thy`,
+      `${dir}: unsafe shared certificate artifact`)
+    assert.equal(support.rootArtifact,'certificate-support/ROOT',`${dir}: unsafe shared certificate ROOT artifact`)
+    assert.match(support.sha256,/^[a-f0-9]{64}$/,`${dir}: invalid shared certificate theory hash`)
+    assert.match(support.rootSha256,/^[a-f0-9]{64}$/,`${dir}: invalid shared certificate ROOT hash`)
+    assert.equal(support.preambleSha256,STRICT_CERTIFICATE_PREAMBLE_SHA256,
+      `${dir}: shared certificate preamble hash differs from the reviewed checker`)
+    assert.ok(lstatSync(sharedCertificatePath).isFile(),`${dir}: shared certificate theory is not a regular file`)
+    const supportBytes=readFileSync(sharedCertificatePath)
+    assert.equal(sha(supportBytes),support.sha256,`${dir}: shared certificate theory changed`)
+    sharedCertificatePreambleByBase.set(base,strictCertificatePreambleFromTheory(supportBytes.toString('utf8')))
+    const supportRootText=readFileSync(sharedCertificateRootPath,'utf8')
+    assert.equal(supportRootText,`session LeanCertSupport = HOL +\n  theories\n    ${STRICT_CERTIFICATE_THEORY_NAME}\n`,
+      `${dir}: shared certificate ROOT changed`)
+    assert.equal(sha(supportRootText),support.rootSha256,`${dir}: shared certificate ROOT hash changed`)
+    sharedCertificateRootShaByBase.set(base,support.rootSha256)
+  }else assert.ok(!existsSync(sharedCertificatePath)&&!existsSync(sharedCertificateRootPath),
+    `${dir}: unbound shared certificate theory artifact`)
   metadata.push(meta)
   const provenanceRows=readFileSync(join(base,meta.sourceProvenanceManifest),'utf8')
     .split(/\r?\n/).filter(Boolean).map(JSON.parse)
@@ -182,10 +208,13 @@ for(const artifact of artifacts){
   const checkedParts=rows.filter(row=>row._base===base).flatMap(row=>(row.parts||[])
     .filter(part=>part.status==='batch-checked').map(({name,status})=>({name,status})))
   const readArtifact=name=>{
-    assert.equal(name,name.split(/[\\/]/).at(-1),'unsafe session artifact path')
+    assert.ok(name===name.split(/[\\/]/).at(-1)||
+      name===`certificate-support/${STRICT_CERTIFICATE_THEORY_NAME}.thy`,'unsafe session artifact path')
     return readFileSync(join(base,name))
   }
-  verifySessionEvidenceRecords(records,{readArtifact,checkedParts})
+  verifySessionEvidenceRecords(records,{readArtifact,checkedParts,
+    sharedTheoryNames:sharedCertificatePreambleByBase.has(base)?[STRICT_CERTIFICATE_THEORY_NAME]:[],
+    sharedRootSha256:sharedCertificateRootShaByBase.get(base)})
   checkedSessionByBase.set(base,records)
 }
 function readTheory(row,name){
@@ -313,7 +342,8 @@ for(const row of rows){
     if(!checkedSessionByBase.has(row._base))checkedSessionByBase.set(row._base,
       readFileSync(join(row._base,'session-evidence.jsonl'),'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse))
     const replay=findCheckedReplay({accepted,parts:row.parts||[],
-      readTheory:name=>readTheory(row,name),sessions:checkedSessionByBase.get(row._base)})
+      readTheory:name=>readTheory(row,name),sessions:checkedSessionByBase.get(row._base),
+      sharedCertificatePreamble:sharedCertificatePreambleByBase.get(row._base)})
     if(!replay)continue
     const {part,session,theory:partTheory}=replay
     const partMarkers=parseTheoryMarkers(partTheory)
@@ -321,7 +351,8 @@ for(const row of rows){
       row.file+' checked part lost its proof-term marker')
     const sourceCertificate=evidence.sourceTermCertificates?.find(certificate=>certificate.lemma===accepted.lemma)
     if(sourceCertificate){
-      const partCertificates=splitStrictProofTheory(partTheory).certificates
+      const partCertificates=splitStrictProofTheory(partTheory,{sharedCertificatePreamble:
+        sharedCertificatePreambleByBase.get(row._base)}).certificates
       assert.ok(partCertificates.some(certificate=>JSON.stringify(certificate)===JSON.stringify(sourceCertificate)),
         row.file+' checked split lost or changed its source-term certificate')
       checkedSourceTermCertificates++
@@ -336,7 +367,9 @@ for(const row of rows){
       row.file+' Isabelle root does not contain recorded theories')
     const log=readFileSync(join(row._base,session.logPath),'utf8')
     assert.equal(sha(log),session.logSha256,row.file+' Isabelle log hash')
-    assert.match(log,/Finished LeanSurvey\s*\(/,row.file+' incomplete Isabelle build')
+    assert.ok(/Finished LeanSurvey\s*\(/.test(log)||
+      (/^Session .+\/LeanSurvey(?:\s|$)/m.test(log)&&/^Finished at .+$/m.test(log)),
+      row.file+' incomplete Isabelle build')
     checked++
     checkedProofTermsByFile.set(row.file,(checkedProofTermsByFile.get(row.file)||0)+1)
     const candidateRow=candidates.find(candidate=>candidate.file===row.file)

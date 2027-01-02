@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {renderStrictProofPart,splitStrictProofTheory} from './strict-proof-split.mjs'
+import {renderStrictProofPart,splitStrictProofTheory,renderStrictCertificateTheory,
+  strictCertificatePreambleFromTheory,STRICT_CERTIFICATE_THEORY_NAME,STRICT_CERTIFICATE_IMPORT} from './strict-proof-split.mjs'
 import {parseStrictProofRejectLine} from './strict-proof-markers.mjs'
 import {reconstructStrictSourceCertificate} from './strict-source-certificate.mjs'
 
@@ -193,7 +194,7 @@ test('splitter independently binds True, False, and exact id source certificates
   assert.throws(()=>splitStrictProofTheory(lowercaseBoolLiteral),/does not match|differs|certificate/)
 })
 
-test('split theories keep each certificate checker and shared preamble with its source lemma',()=>{
+test('split theories import one exact shared preamble and keep each checker with its source lemma',()=>{
   const plan=splitStrictProofTheory(theory)
   assert.deepEqual(plan.checkers,['l1'])
   assert.equal(plan.blocks.length,3)
@@ -204,12 +205,24 @@ test('split theories keep each certificate checker and shared preamble with its 
   const part0=renderStrictProofPart({plan,theoryName:'Part0',blocks:[regularBefore]})
   const part1=renderStrictProofPart({plan,theoryName:'Part1',blocks:[certificate]})
   const part2=renderStrictProofPart({plan,theoryName:'Part2',blocks:[regularAfter]})
+  const sharedTheory=renderStrictCertificateTheory(plan.certificatePreamble)
+  const sharedPreamble=strictCertificatePreambleFromTheory(sharedTheory)
   assert.doesNotMatch(part0,/strict_cert_(?:formula|checked_l1)/)
-  assert.match(part1,/datatype strict_cert_formula/)
+  assert.match(part1,new RegExp(`^theory Part1 imports ${STRICT_CERTIFICATE_IMPORT.replaceAll('.','\\.')} begin$`,'m'))
+  assert.doesNotMatch(part1,/datatype strict_cert_formula/)
   assert.equal(part1.split('lemma strict_cert_checked_l1:').length-1,1)
   assert.equal(part1.split('lemma l1:').length-1,1)
   assert.match(part1,/strict_cert_sound\[OF strict_cert_checked_l1\]/)
   assert.match(part1,/Thm_Deps\.all_oracles @\{thms l1 strict_cert_checked_l1\}/)
+  const importedPlan=splitStrictProofTheory(part1,{sharedCertificatePreamble:sharedPreamble})
+  assert.deepEqual(importedPlan.certificates,plan.certificates)
+  assert.throws(()=>splitStrictProofTheory(part1),/missing its verified shared preamble/)
+  assert.throws(()=>strictCertificatePreambleFromTheory(sharedTheory.replace('SCTrue','SCFalse')),
+    /differs from the reviewed Isabelle checker definitions/)
+  assert.throws(()=>splitStrictProofTheory(part1,{sharedCertificatePreamble:sharedPreamble.replace('SCTrue','SCFalse')}),
+    /differs from the reviewed Isabelle checker definitions/)
+  assert.throws(()=>splitStrictProofTheory(part1.replace(`imports ${STRICT_CERTIFICATE_IMPORT}`,'imports Main'),
+    {sharedCertificatePreamble:sharedPreamble}),/does not import the verified preamble/)
   assert.doesNotMatch(part2,/strict_cert_(?:formula|checked_l1)/)
   assert.equal((part0+part1+part2).match(/^lemma l\d+:/gm)?.length,3)
 })
@@ -286,7 +299,10 @@ test('multiple certificates stay paired with their lemmas while ordinary blocks 
   assert.deepEqual(multiple.certificates.map(item=>item.lemma),['l1','l3'])
   assert.equal(multiple.blocks.length,4)
   const part=renderStrictProofPart({plan:multiple,theoryName:'Combined',blocks:[multiple.blocks[1],multiple.blocks[2]]})
-  assert.equal((part.match(/^datatype strict_cert_formula/gm)||[]).length,1)
+  assert.match(part,/^theory Combined imports LeanCertSupport\.StrictProofCertificate begin$/m)
+  assert.doesNotMatch(part,/^datatype strict_cert_formula/gm)
+  assert.deepEqual(splitStrictProofTheory(part,{sharedCertificatePreamble:multiple.certificatePreamble}).certificates,
+    multiple.certificates)
   assert.equal((part.match(/^lemma strict_cert_checked_l\d+:/gm)||[]).length,2)
   assert.equal((part.match(/^lemma l\d+:/gm)||[]).length,2)
   const plain=splitStrictProofTheory('theory Replay imports Main begin\nlemma l0: "True"\n  by simp\nend\n')
