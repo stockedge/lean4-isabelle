@@ -464,15 +464,23 @@ test('rejects False elimination with wrong universes, premise, or target',()=>{
 })
 
 test('reconstructs exact direct id and True.intro, and validates trivial body evidence',()=>{
+  const idLevel={kind:'param',name:'u'}
+  const idDeclaration={name:'id',kind:'definition',levelParams:['u'],
+    type:forall('α',{kind:'sort',level:idLevel},forall('a',bvar(0),bvar(1),'default'),'implicit'),
+    value:lam('α',{kind:'sort',level:idLevel},lam('a',bvar(0),bvar(0),'default'),'implicit')}
   const identityType=forall('P',sortProp,forall('h',bvar(0),bvar(1)))
   const identityValue=lam('P',sortProp,lam('h',bvar(0),
     apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))))
-  const identity=reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:identityValue})
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:identityValue}),
+    /exact exported identity declaration/)
+  const identity=reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:identityValue,
+    dependencyEvidence:[idDeclaration]})
   assert.deepEqual(identity,{formula:'SCImp (SCAtom 0) (SCAtom 0)',
     proof:'SCLam (SCId (SCHyp 0))',
     goalText:'(\\<forall>x0::bool. (x0 \\<longrightarrow> x0))',
     bodyGoalText:'(x0 \\<longrightarrow> x0)',dataNames:['x0'],propNames:['x0'],natNames:[],listNames:[],arrayNames:[]})
   assertStrictSourceCertificate({typeRawJson:JSON.stringify(identityType),valueRawJson:JSON.stringify(identityValue),
+    dependencyEnvRawJson:JSON.stringify([idDeclaration]),
     formula:identity.formula,proof:identity.proof})
 
   const trueIntro=reconstructStrictSourceCertificate({typeRaw:constExpr('True'),valueRaw:constExpr('True.intro')})
@@ -525,16 +533,23 @@ test('reconstructs exact direct id and True.intro, and validates trivial body ev
     'type metadata must not count as a proof dependency')
   const nested=structuredClone(identityValue)
   nested.body.body.argument=apps({kind:'const',name:'id',levels:[{kind:'zero'}]},bvar(1),bvar(0))
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:nested}),
-    /id wrapper must contain one direct local proof reference/)
+  const nestedIdentity=reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:nested,
+    dependencyEvidence:[idDeclaration]})
+  assert.equal(nestedIdentity.proof,'SCLam (SCId (SCId (SCHyp 0)))')
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:nested,
+    dependencyEvidence:[{...idDeclaration,value:lam('α',{kind:'sort',level:idLevel},
+      lam('a',bvar(0),bvar(1),'default'),'implicit')}] }),
+    /exact exported identity declaration/)
 
   const wrongTypeArgument=structuredClone(identityValue)
   wrongTypeArgument.body.body.function.argument=bvar(0)
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongTypeArgument}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongTypeArgument,
+    dependencyEvidence:[idDeclaration]}),
     /proof binder as an atom/)
   const wrongUniverse=structuredClone(identityValue)
   wrongUniverse.body.body.function.function.levels=[{kind:'succ',of:{kind:'zero'}}]
-  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongUniverse}),
+  assert.throws(()=>reconstructStrictSourceCertificate({typeRaw:identityType,valueRaw:wrongUniverse,
+    dependencyEvidence:[idDeclaration]}),
     /id wrapper has unsupported universe or application shape/)
 })
 

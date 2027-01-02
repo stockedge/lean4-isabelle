@@ -166,7 +166,8 @@ for(const [base,provenanceByFile] of inputProvenanceByBase){
 }
 
 const checkedSessionByBase=new Map()
-let checked=0,checkedSourceTermCertificates=0
+let checked=0,checkedSourceTermCertificates=0,acceptedReplaysWithoutSourceCertificates=0
+const checkedSourceTermCertificatesByFile=new Map(),checkedProofTermsByFile=new Map()
 const checkedProofKeys=new Set()
 const validatedSourceTheoryFiles=new Set()
 const diagnosticDeps=new Map(),diagnosticHeads=new Map()
@@ -324,6 +325,9 @@ for(const row of rows){
       assert.ok(partCertificates.some(certificate=>JSON.stringify(certificate)===JSON.stringify(sourceCertificate)),
         row.file+' checked split lost or changed its source-term certificate')
       checkedSourceTermCertificates++
+      checkedSourceTermCertificatesByFile.set(row.file,(checkedSourceTermCertificatesByFile.get(row.file)||0)+1)
+    }else{
+      acceptedReplaysWithoutSourceCertificates++
     }
     const rootSnapshot=readJson(join(row._base,session.rootSnapshot))
     assert.equal(rootSnapshot.rootSha256,session.rootSha256,row.file+' Isabelle root provenance')
@@ -334,6 +338,7 @@ for(const row of rows){
     assert.equal(sha(log),session.logSha256,row.file+' Isabelle log hash')
     assert.match(log,/Finished LeanSurvey\s*\(/,row.file+' incomplete Isabelle build')
     checked++
+    checkedProofTermsByFile.set(row.file,(checkedProofTermsByFile.get(row.file)||0)+1)
     const candidateRow=candidates.find(candidate=>candidate.file===row.file)
     const matched=candidateRow.candidates.filter(([line])=>line===accepted.line)
     assert.equal(matched.length,1,`${row.file}:${accepted.line} acceptance has an ambiguous inventory key`)
@@ -425,6 +430,7 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
   sourceProvenanceSchema:metadata[0].sourceProvenanceSchema??null,scope,
   inventoryCandidates:denominator,selectedFiles:selectedFiles.length,selectedCandidates,
   exactProofTermsAccepted:accepted,exactProofTermsRejected:rejected,unmatchedStrictMarkers,
+  acceptedReplaysWithoutSourceCertificates,
   sourceTermCertificatesAccepted,sourceTermCertificatesIsabelleChecked:checkedSourceTermCertificates,
   sourceTermCertificatesNotIsabelleChecked:sourceTermCertificatesAccepted-checkedSourceTermCertificates,
   sourceTypeMarkerDiagnostics,
@@ -450,6 +456,13 @@ const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:pinned,
     exactProofTermsAccepted:row.proofTermEvidence?.accepted.length||0,
     exactProofTermsRejected:row.proofTermEvidence?.rejected.length||0,
     sourceTermCertificatesAccepted:row.proofTermEvidence?.sourceTermCertificates?.length||0,
+    exactProofTermsIsabelleChecked:checkedProofTermsByFile.get(row.file)||0,
+    acceptedProofTermsNotIsabelleChecked:(row.proofTermEvidence?.accepted.length||0)-(checkedProofTermsByFile.get(row.file)||0),
+    sourceTermCertificatesIsabelleChecked:checkedSourceTermCertificatesByFile.get(row.file)||0,
+    sourceTermCertificatesNotIsabelleChecked:(row.proofTermEvidence?.sourceTermCertificates?.length||0)-
+      (checkedSourceTermCertificatesByFile.get(row.file)||0),
+    acceptedReplaysWithoutSourceCertificates:(checkedProofTermsByFile.get(row.file)||0)-
+      (checkedSourceTermCertificatesByFile.get(row.file)||0),
     unmarkedSourceDeclarations:row.proofTermEvidence?.unmarked.length||0}))}
 mkdirSync('build',{recursive:true})
 writeFileSync(resolve('build/proof-term-coverage.json'),JSON.stringify(report,null,2)+'\n')

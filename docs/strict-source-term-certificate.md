@@ -4,7 +4,7 @@ Strict source-term certificates cover a small fragment of the opt-in strict
 survey: proposition parameters, implication premises, fully applied local
 implication hypotheses, conjunction introduction and projection, disjunction
 introduction, `Iff.intro`, `True.intro`,
-`False.elim`, and a single direct `id` wrapper around a local proof. Lean exports the declaration's original
+`False.elim`, and exact `id` wrappers around supported proofs. Lean exports the declaration's original
 `type` and `value` representations alongside a structural formula and proof
 term. An application records its exact premise formula and requires the source
 argument to have that formula. The supported fragment rejects other
@@ -13,8 +13,12 @@ applications. `False.elim` is accepted only when its contradiction proof is a
 supported exact premise and its target matches the source conclusion. Logical
 constants and constructors are matched with exact universe arguments; the
 `False.elim` universe must be zero for a proposition-valued target.
-The `id` form must have universe zero and its argument must be one direct local
-proof reference whose type matches the exact `id` type argument.
+The `id` form must have universe zero and its argument must be a local proof
+reference or another recursively supported certificate proof whose type matches
+the exact `id` type argument. The exporter includes the full `id` declaration
+in dependency evidence; both Lean and the independent JavaScript validator
+check its exact polymorphic identity type and body. Nested `id` wrappers are
+checked recursively, so they cannot hide unsupported proof terms.
 
 The exact Nat equality fragment accepts only `Eq.refl` at the Nat carrier with
 the canonical equality universe. Its endpoint is checked structurally against
@@ -64,6 +68,12 @@ The certificate checker establishes the exported implication/conjunction proof t
 Lean-to-certificate exporter and the source-line mapping remain part of the
 trusted bridge. The marker fields make that binding auditable; they do not by
 themselves establish source provenance or an Isabelle result.
+
+The focused Nat symmetry runner selects `tests/elab/qed_macro.lean:46` and
+`tests/elab/symm.lean:10` from the pinned upstream checkout. It checks their
+original generated proof terms, exact `Eq.symm` and `id` dependency
+declarations, and replays both certificate theorems in one clean Isabelle
+session.
 
 The focused official-source runner selects `tests/elab/1037.lean:19`,
 `tests/elab/impLambdaTac.lean:1`, and `tests/elab/solve_by_elim.lean:124` from

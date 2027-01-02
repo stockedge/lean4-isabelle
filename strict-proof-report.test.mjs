@@ -331,14 +331,18 @@ test('strict report cannot drop the provenance schema, manifest entry, or proof 
 })
 
 test('full-scope gate separates complete measurement from complete coverage',()=>{
-  const full={scope:'all',inventoryCandidates:2,selectedCandidates:2,exactProofTermsAccepted:1,
+  const full={scope:'all',inventoryCandidates:2,selectedCandidates:2,selectedFiles:1,exactProofTermsAccepted:1,
     exactProofTermsRejected:1,unmatchedStrictMarkers:0,verifiedNonProofRejections:1,unclassifiedRejections:0,
     verifiedKernelProofHoleRejections:1,verifiedTypedNonPropositionRejections:0,
     verifiedOfficialNegativeFixtureRejections:0,
     unclassifiedInventoryCandidates:0,unmarkedSourceDeclarations:0,
     exactProofTermsIsabelleChecked:1,acceptedProofTermsNotIsabelleChecked:0,
     sourceTermCertificatesAccepted:1,sourceTermCertificatesIsabelleChecked:1,
-    sourceTermCertificatesNotIsabelleChecked:0,sourceTermCertificatesAreSubset:true}
+    sourceTermCertificatesNotIsabelleChecked:0,sourceTermCertificatesAreSubset:true,
+    acceptedReplaysWithoutSourceCertificates:0,files:[{file:'one.lean',exactProofTermsAccepted:1,
+      sourceTermCertificatesAccepted:1,exactProofTermsIsabelleChecked:1,
+      acceptedProofTermsNotIsabelleChecked:0,sourceTermCertificatesIsabelleChecked:1,
+      sourceTermCertificatesNotIsabelleChecked:0,acceptedReplaysWithoutSourceCertificates:0}]}
   assert.doesNotThrow(()=>assertCompleteCoverage(full))
   assert.throws(()=>assertCompleteCoverage({...full,acceptedProofTermsNotIsabelleChecked:1}),/lack Isabelle replay/)
   assert.throws(()=>assertCompleteCoverage({...full,unclassifiedInventoryCandidates:1}),/some candidates have no strict result/)
@@ -354,6 +358,15 @@ test('full-scope gate separates complete measurement from complete coverage',()=
   assert.throws(()=>assertCompleteCoverage({...full,sourceTermCertificatesAccepted:0}),/not every accepted proof term/)
   assert.throws(()=>assertCompleteCoverage({...full,sourceTermCertificatesIsabelleChecked:0}),/certificate replay count differs/)
   assert.throws(()=>assertCompleteCoverage({...full,sourceTermCertificatesNotIsabelleChecked:1}),/lack Isabelle replay/)
+  assert.throws(()=>assertCompleteCoverage({...full,acceptedReplaysWithoutSourceCertificates:1}),/lack raw source-term certificates/)
+  assert.throws(()=>assertCompleteCoverage({...full,files:[{...full.files[0],sourceTermCertificatesIsabelleChecked:0}]}),
+    /not all Isabelle checked/)
+  assert.throws(()=>assertCompleteCoverage({...full,files:undefined}),/missing per-file certificate accounting/)
+  assert.throws(()=>assertCompleteCoverage({...full,selectedFiles:2}),/missing per-file rows/)
+  assert.throws(()=>assertCompleteCoverage({...full,files:[{...full.files[0],
+    exactProofTermsIsabelleChecked:0}]}),/accepted proofs are not all Isabelle checked/)
+  assert.throws(()=>assertCompleteCoverage({...full,files:[{...full.files[0],
+    acceptedReplaysWithoutSourceCertificates:1}]}),/accepted replay\/source certificate accounting differs/)
   assert.throws(()=>assertCompleteCoverage({...full,sourceTermCertificatesAreSubset:false}),/not marked as a subset/)
   const empty={...full,inventoryCandidates:0,selectedCandidates:0,exactProofTermsAccepted:0,
     exactProofTermsRejected:0,verifiedNonProofRejections:0,exactProofTermsIsabelleChecked:0,

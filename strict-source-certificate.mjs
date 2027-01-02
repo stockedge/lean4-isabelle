@@ -607,6 +607,14 @@ function certifiedSourceDependency(evidence,name){
       sameRawDeclarationExpr(sourceEntry.type,type)&&
       createHash('sha256').update(stableJson(sourceEntry)).digest('hex')===expectedHash
   }
+  if(name==='id'){
+    if(sourceEntry.kind!=='definition'||!Array.isArray(sourceEntry.levelParams)||
+        sourceEntry.levelParams.length!==1||typeof sourceEntry.levelParams[0]!=='string')return false
+    const level={kind:'param',name:sourceEntry.levelParams[0]},sort={kind:'sort',level}
+    const type=binder('forallE','α','implicit',sort,binder('forallE','a','default',bvar(0),bvar(1)))
+    const value=binder('lam','α','implicit',sort,binder('lam','a','default',bvar(0),bvar(0)))
+    return sameRawDeclarationExpr(sourceEntry.type,type)&&sameRawDeclarationExpr(sourceEntry.value,value)
+  }
   const exactHashes={
     'Eq.symm':'515398b751e09782c630a4df798bd34541e8b1e7d1c1b4e2dc52cd50506847fe',
     'Eq.trans':'590a57d99da455c6c8cbec95d4c8640d46e5cbc7b561c9c3f1ebd4178eae124c'
@@ -971,13 +979,14 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
   }
   const idWrapper=namedApp(expr,'id',2,[{kind:'zero'}])
   if(idWrapper){
-    if(bvarIndex(stripMetadata(idWrapper[1]))===undefined)
-      fail('id wrapper must contain one direct local proof reference')
+    if(!certifiedSourceDependency(dependencyEvidence,'id'))
+      fail('id wrapper requires exact exported identity declaration type/body evidence')
     const declaredType=formulaOf(context,idWrapper[0])
     const argument=proofOf(context,idWrapper[1],dependencyEvidence,dependencyStack)
     if(stableJson(declaredType)!==stableJson(argument.formula))
       fail('id wrapper type argument differs from its exact proof argument')
-    return {proof:{kind:'id',proof:argument.proof},formula:argument.formula,dependencies:argument.dependencies}
+    return {proof:{kind:'id',proof:argument.proof},formula:argument.formula,
+      dependencies:['id',...argument.dependencies]}
   }
   const idHead=appParts(expr).head
   if(idHead?.kind==='const'&&idHead.name==='id')

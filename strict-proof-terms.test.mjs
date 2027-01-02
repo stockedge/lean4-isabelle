@@ -130,7 +130,7 @@ const expectedCertificateNames=[
   'strict_reprove_binder_nat_add_one_two','strict_reprove_binder_nat_add_two_three','namespaceTheorem',
   'strict_generated_proof_aux',
   'strict_generated_applied_aux','strict_generated_dependent_aux',
-  'strict_generated_aux_argument_dependency'
+  'strict_generated_aux_argument_dependency','strict_reject_nested_id_wrapper'
 ].sort()
 assert.deepEqual(certificatePlan.certificates.map(item=>item.name.split('.').at(-1)).sort(),expectedCertificateNames,
   'only the exact supported source terms must receive independent certificates')
@@ -282,8 +282,14 @@ assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&l
   'the ordinary strict replay may accept `trivial` only through its separate exact dependency-body check')
 assert.ok(theory.split(/\r?\n/).some(line=>line.includes('PROOF_TERM_ACCEPT')&&line.includes('strict_reject_nested_id_wrapper')),
   'nested id must remain accepted by ordinary exact strict replay')
-assert.ok(!certificatePlan.certificates.some(item=>item.name.endsWith('.strict_reject_nested_id_wrapper')),
-  'nested id is accepted by ordinary strict replay but remains outside the source-certificate grammar')
+const nestedIdCertificate=certificatePlan.certificates.find(item=>
+  item.name.endsWith('.strict_reject_nested_id_wrapper'))
+assert.ok(nestedIdCertificate,
+  'a nested exact id proof must receive a source certificate')
+assert.match(nestedIdCertificate.proof,/SCId \(SCId \(SCHyp 0\)\)/,
+  'nested id wrappers must be represented recursively in the checked proof')
+assert.ok(nestedIdCertificate.dependencyEnvRawJson.some(item=>item.name==='id'),
+  'nested id certificate must carry exact id declaration evidence')
 const andIntroMarker=theory.split(/\r?\n/).find(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT')&&line.includes('strict_cert_and_intro'))
 assert.ok(andIntroMarker,'generated conjunction introduction certificate marker must exist')
 const alteredAndIntroMarker=andIntroMarker.replace(
