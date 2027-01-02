@@ -7,6 +7,7 @@ import {rewriteSurveyExamples} from './survey-provenance.mjs'
 import {parseStrictProofMarkers} from './strict-proof-markers.mjs'
 import {sourceMarkerMatches} from './strict-proof-evidence.mjs'
 import {assertStrictSourceCertificate} from './strict-source-certificate.mjs'
+import {splitStrictProofTheory} from './strict-proof-split.mjs'
 
 const upstream=process.env.UPSTREAM_ROOT
 assert.ok(upstream,'UPSTREAM_ROOT must point at the pinned Lean checkout')
@@ -23,6 +24,7 @@ const cases=[
 const outDir='build/strict-id-proof-certificate-replay'
 mkdirSync(outDir,{recursive:true})
 const theories=[]
+let sharedPreamble=null
 for(const item of cases){
   const sourcePath=resolve(upstream,item.file)
   const source=readFileSync(sourcePath,'utf8')
@@ -62,14 +64,29 @@ for(const item of cases){
   if(item.requiresSymm)
     assert.ok(dependencyNames.includes('Eq.symm'),`${item.file}:${item.line} must pin Eq.symm evidence`)
   assert.match(theory,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${accepted.lemma} strict_cert_checked_${accepted.lemma}\\}`))
-  const renamed=theory.replace(/^theory Replay /m,`theory ${item.stem} `)
-  assert.notEqual(renamed,theory)
+  const plan=splitStrictProofTheory(theory)
+  assert.ok(plan.certificatePreamble,`${item.file}:${item.line} must include the reviewed certificate preamble`)
+  if(sharedPreamble===null){
+    sharedPreamble=plan.certificatePreamble
+    writeFileSync(resolve(outDir,'StrictIdProofShared.thy'),
+      `theory StrictIdProofShared imports Main begin\nunbundle bit_operations_syntax\n${sharedPreamble}end\n`)
+  }
+  else assert.equal(plan.certificatePreamble,sharedPreamble,
+    `${item.file}:${item.line} must use the same frozen certificate preamble`)
+  const withoutPreamble=theory.replace(sharedPreamble,'')
+  const renamed=withoutPreamble.replace(/^theory Replay imports Main begin/m,
+    `theory ${item.stem} imports StrictIdProofShared begin`)
+  assert.notEqual(renamed,withoutPreamble,`${item.file}:${item.line} must import the shared certificate preamble`)
+  assert.equal(renamed.slice(renamed.indexOf('\n')),withoutPreamble.slice(withoutPreamble.indexOf('\n')),
+    `${item.file}:${item.line} generated body, provenance markers, and oracle guard must remain byte-for-byte unchanged`)
+  assert.match(renamed,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${accepted.lemma} strict_cert_checked_${accepted.lemma}\\}`))
   writeFileSync(theoryPath,renamed)
   theories.push(item.stem)
   console.log(`PASS ${item.file}:${item.line} ${accepted.lemma}: ${reconstructed.proof}`)
 }
 
-writeFileSync(resolve(outDir,'ROOT'),`session StrictIdProofCertificateReplay = HOL +\n  options [quick_and_dirty = false]\n  theories ${theories.join(' ')}\n`)
+assert.ok(sharedPreamble,'shared certificate preamble was not captured')
+writeFileSync(resolve(outDir,'ROOT'),`session StrictIdProofCertificateReplay = HOL +\n  options [quick_and_dirty = false]\n  theories StrictIdProofShared ${theories.join(' ')}\n`)
 const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=480','-D',outDir],
   {encoding:'utf8',timeout:540_000,shell:process.platform==='win32',env:{...process.env,
     _JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
