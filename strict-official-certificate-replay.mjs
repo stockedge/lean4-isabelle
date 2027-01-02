@@ -16,7 +16,8 @@ assert.ok(upstream,'UPSTREAM_ROOT must point at the pinned Lean checkout')
 const cases=[
   {file:'tests/elab/1037.lean',line:19,stem:'Official1037'},
   {file:'tests/elab/impLambdaTac.lean',line:1,stem:'OfficialImpLambdaTac'},
-  {file:'tests/elab/solve_by_elim.lean',line:124,stem:'OfficialSolveByElim'}
+  {file:'tests/elab/solve_by_elim.lean',line:124,stem:'OfficialSolveByElim'},
+  {file:'tests/elab/openTermTactic.lean',line:19,stem:'OfficialOpenTermTacticSuccCongrArg',kind:'theorem',name:'ex'}
 ]
 const outDir='build/strict-official-certificate-replay'
 mkdirSync(outDir,{recursive:true})
@@ -27,8 +28,8 @@ for(const item of cases){
   const sourcePath=resolve(upstream,item.file)
   const source=readFileSync(sourcePath,'utf8')
   const candidates=regexCandidates(source).map(({line,kind})=>[line,kind])
-  assert.ok(candidates.some(([line,kind])=>line===item.line&&kind==='example'),
-    `${item.file}:${item.line} is no longer the selected example`)
+  assert.ok(candidates.some(([line,kind])=>line===item.line&&kind===(item.kind??'example')),
+    `${item.file}:${item.line} is no longer the selected ${item.kind??'example'}`)
   const transformed=rewriteSurveyExamples(source,candidates)
   const inputPath=resolve(outDir,`${item.stem}.lean`)
   const theoryPath=resolve(outDir,`${item.stem}.thy`)
@@ -48,6 +49,7 @@ for(const item of cases){
   assert.equal(markers.accepted.length,1,`${item.file}:${item.line} must be accepted exactly once`)
   const accepted=markers.accepted[0]
   assert.equal(accepted.line,item.line)
+  if(item.name)assert.equal(accepted.name,item.name,`${item.file}:${item.line} source name changed`)
   assert.equal(sourceMarkerMatches({marker:accepted,candidates,sourceText:source}),true,
     `${item.file}:${item.line} acceptance does not match the original upstream example`)
   const certMarkers=theory.split(/\r?\n/).filter(line=>line.includes('SOURCE_TERM_CERTIFICATE_ACCEPT'))
@@ -60,12 +62,22 @@ for(const item of cases){
     assert.ok(match,`${item.file}:${item.line} certificate is missing ${name}`)
     return match[1]
   }
+  const dependencyEnvRawJson=JSON.parse(field('dependency-env-raw-json'))
+  const dependencyNames=JSON.parse(dependencyEnvRawJson).map(entry=>entry.name)
   assertStrictSourceCertificate({typeRawJson:JSON.parse(field('type-raw-json')),
-    valueRawJson:JSON.parse(field('value-raw-json')),
-    dependencyEnvRawJson:JSON.parse(field('dependency-env-raw-json')),
+    valueRawJson:JSON.parse(field('value-raw-json')),dependencyEnvRawJson,
     formula:JSON.parse(field('formula')),proof:JSON.parse(field('proof'))})
   assert.match(theory,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${accepted.lemma} strict_cert_checked_${accepted.lemma}\\}`),
     `${item.file}:${item.line} must guard source lemma and checker together`)
+  if(item.stem==='OfficialOpenTermTacticSuccCongrArg'){
+    assert.match(theory,/SCNatSuccCongr \(SCHyp 0\)/,
+      'openTermTactic must replay the source congrArg proof through the exact Nat.succ constructor')
+    assert.match(theory,/One_nat_def add_Suc_right add_0_right/,
+      'x+1 source endpoints must use the pinned typed conversion witnesses')
+    assert.deepEqual(dependencyNames,
+      ['Nat.add','Nat.add._f','Nat.add.match_1','congrArg','id','instAddNat','rfl'],
+      'openTermTactic certificate must pin the exact source dependency closure')
+  }
   assert.equal(theory.split(sharedPreamble).length-1,1,
     `${item.file}:${item.line} must contain the shared preamble exactly once`)
   const withoutPreamble=theory.replace(sharedPreamble,'')
@@ -103,7 +115,7 @@ assert.match(replayLog,/Finished StrictOfficialSourceCertificateReplay\b/,
   'Isabelle did not finish the focused official source certificate session')
 const report={schema:1,proofMode:'exact-proof-term-v1',upstreamCommit:execFileSync('git',['-C',upstream,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
   sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),workflowRunId:process.env.GITHUB_RUN_ID??null,
-  workflowAttempt:process.env.GITHUB_RUN_ATTEMPT??null,scope:'three pinned official examples',candidateCount:selected.length,
+  workflowAttempt:process.env.GITHUB_RUN_ATTEMPT??null,scope:'four pinned official examples',candidateCount:selected.length,
   exactProofTermsAccepted:selected.length,exactProofTermsIsabelleChecked:selected.length,
   sourceTermCertificatesAccepted:selected.length,sourceTermCertificatesIsabelleChecked:selected.length,
   certificateSubsetOfStrictAcceptances:true,fullInventoryCoverageClaim:false,

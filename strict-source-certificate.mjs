@@ -143,6 +143,8 @@ function natTermOfUncached(context,expr,recurse){
     if(stableJson(addition[3])!==stableJson(expectedInstance))
       fail('Nat addition does not use the exact standard instAddNat instance')
     const left=recurse(context,addition[4]),right=recurse(context,addition[5])
+    if(left.kind==='variable'&&right.kind==='ofNat'&&right.value==='1')
+      return {kind:'successor',term:left}
     const numeralValue=term=>{
       if(term.kind==='zero')return 0n
       if(term.kind==='literal'||term.kind==='ofNat')return BigInt(term.value)
@@ -615,6 +617,12 @@ function certifiedSourceDependency(evidence,name){
     const value=binder('lam','α','implicit',sort,binder('lam','a','default',bvar(0),bvar(0)))
     return sameRawDeclarationExpr(sourceEntry.type,type)&&sameRawDeclarationExpr(sourceEntry.value,value)
   }
+  if(name==='congrArg'){
+    const expectedHash='18277f693e9537ec42f2832763584cfc00cca91922beb266d8c105ba9adc52ba'
+    return sourceEntry.kind==='theorem'&&Array.isArray(sourceEntry.levelParams)&&
+      sourceEntry.levelParams.length===2&&sourceEntry.levelParams[0]==='u'&&sourceEntry.levelParams[1]==='v'&&
+      createHash('sha256').update(stableJson(sourceEntry)).digest('hex')===expectedHash
+  }
   const exactHashes={
     'Eq.symm':'515398b751e09782c630a4df798bd34541e8b1e7d1c1b4e2dc52cd50506847fe',
     'Eq.trans':'590a57d99da455c6c8cbec95d4c8640d46e5cbc7b561c9c3f1ebd4178eae124c'
@@ -744,6 +752,7 @@ function proofText(proof){
   if(proof.kind==='falseElim')return `SCFalseElim (${formulaText(proof.target)}) (${proofText(proof.proof)})`
   if(proof.kind==='id')return `SCId (${proofText(proof.proof)})`
   if(proof.kind==='natRefl')return `SCNatRefl (${natTermText(proof.term)})`
+  if(proof.kind==='natSuccCongr')return `SCNatSuccCongr (${proofText(proof.proof)})`
   if(proof.kind==='boolRefl')return `SCBoolRefl (${boolTermText(proof.term)})`
   if(proof.kind==='listRefl')return `SCListRefl (SCListVariable (${isabelleNat(proof.term.index)}))`
   if(proof.kind==='arrayRefl')return `SCArrayRefl (SCArrayVariable (${isabelleNat(proof.term.index)}))`
@@ -944,6 +953,24 @@ function proofOf(context,rawExpr,dependencyEvidence=[],dependencyStack=[]){
   }
   if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='rfl')
     fail('rfl has an unsupported exact universe or application shape')
+  const congrArg=namedApp(expr,'congrArg',6,[
+    {kind:'succ',of:{kind:'zero'}},{kind:'succ',of:{kind:'zero'}}])
+  if(congrArg){
+    if(!certifiedSourceDependency(dependencyEvidence,'congrArg'))
+      fail('congrArg requires exact exported declaration type/body evidence')
+    if(stableJson(congrArg[0])!==stableJson(natType)||stableJson(congrArg[1])!==stableJson(natType)||
+        !exactConst(congrArg[4],'Nat.succ'))
+      fail('congrArg certificate supports only the exact Nat.succ function')
+    const left=natTermOf(context,congrArg[2]),right=natTermOf(context,congrArg[3])
+    const premise=proofOf(context,congrArg[5],dependencyEvidence,dependencyStack)
+    if(stableJson(premise.formula)!==stableJson({kind:'natEq',left,right}))
+      fail('congrArg premise does not match its exact Nat endpoints')
+    return {proof:{kind:'natSuccCongr',proof:premise.proof},
+      formula:{kind:'natEq',left:{kind:'successor',term:left},right:{kind:'successor',term:right}},
+      dependencies:['congrArg',...premise.dependencies]}
+  }
+  if(appParts(expr).head?.kind==='const'&&appParts(expr).head.name==='congrArg')
+    fail('congrArg has an unsupported exact universe or application shape')
   const eqSymm=namedApp(expr,'Eq.symm',4,natReflLevels)
   if(eqSymm){
     if(!certifiedSourceDependency(dependencyEvidence,'Eq.symm'))
@@ -1087,6 +1114,11 @@ function natTermSourceGoal(context,rawExpr,natNames){
     if(binder?.kind==='letNat'&&binder.sourceName!==undefined)return binder.sourceName
     if(binder?.kind==='letNat'&&binder.sourceValue!==undefined)
       return natTermSourceGoal(context.slice(0,position),binder.sourceValue,natNames)
+    if(binder?.kind==='nat'){
+      const dataKinds=new Set(['atom','nat','list','array','bool'])
+      const dataIndex=context.slice(0,position+1).filter(item=>dataKinds.has(item.kind)).length-1
+      return `x${dataIndex}`
+    }
   }
   const addition=namedApp(expr,'HAdd.hAdd',6,[{kind:'zero'},{kind:'zero'},{kind:'zero'}])
   if(addition){
@@ -1238,6 +1270,23 @@ function closedNatAddNormalizationFacts(rawExpr){
     if(addition&&stableJson(addition[0])===stableJson(natType)&&
         stableJson(addition[1])===stableJson(natType)&&stableJson(addition[2])===stableJson(natType)){
       const leftTerm=natTermOf(context,addition[4]),rightTerm=natTermOf(context,addition[5])
+      if(leftTerm.kind==='variable'&&rightTerm.kind==='ofNat'&&rightTerm.value==='1'){
+        const leftText=natTermSourceGoal(context,addition[4],[])
+        const rightText=natTermSourceGoal(context,addition[5],[])
+        const source=`((${leftText} + ${rightText}) = (Suc ${leftText}))`
+        found.set(source,{source,rules:'One_nat_def add_Suc_right add_0_right'})
+        if(expr.kind==='letE'){
+          const binding=letBindingOf(context,expr.domain,expr.value)
+          visit(expr.value,context)
+          visit(expr.body,[...context,binding])
+          return
+        }
+        for(const value of Object.values(expr)){
+          if(Array.isArray(value))for(const item of value)visit(item,context)
+          else if(value&&typeof value==='object')visit(value,context)
+        }
+        return
+      }
       const left=closedNatValue(leftTerm),right=closedNatValue(rightTerm)
       if(left!==undefined&&right!==undefined){
         const leftText=natTermSourceGoal(context,addition[4],[]),rightText=natTermSourceGoal(context,addition[5],[])
