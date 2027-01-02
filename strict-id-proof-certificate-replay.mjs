@@ -11,10 +11,16 @@ import {assertStrictSourceCertificate} from './strict-source-certificate.mjs'
 const upstream=process.env.UPSTREAM_ROOT
 assert.ok(upstream,'UPSTREAM_ROOT must point at the pinned Lean checkout')
 const cases=[
-  {file:'tests/elab/qed_macro.lean',line:46,stem:'OfficialQedMacroNatSymm'},
-  {file:'tests/elab/symm.lean',line:10,stem:'OfficialSymmNatSymm'}
+  {file:'tests/elab/dsimproc.lean',line:61,stem:'OfficialDsimproc61'},
+  {file:'tests/elab/simproc_erase.lean',line:31,stem:'OfficialSimprocErase31'},
+  {file:'tests/elab/simproc_erase.lean',line:38,stem:'OfficialSimprocErase38'},
+  {file:'tests/elab/simproc_erase.lean',line:46,stem:'OfficialSimprocErase46'},
+  {file:'tests/elab/simproc_builtin_erase.lean',line:1,stem:'OfficialSimprocBuiltinErase1'},
+  {file:'tests/elab/simproc_builtin_erase.lean',line:8,stem:'OfficialSimprocBuiltinErase8'},
+  {file:'tests/elab/qed_macro.lean',line:46,stem:'OfficialQedMacroNatSymm',requiresSymm:true},
+  {file:'tests/elab/symm.lean',line:10,stem:'OfficialSymmNatSymm',requiresSymm:true}
 ]
-const outDir='build/strict-nat-symm-certificate-replay'
+const outDir='build/strict-id-proof-certificate-replay'
 mkdirSync(outDir,{recursive:true})
 const theories=[]
 for(const item of cases){
@@ -52,8 +58,9 @@ for(const item of cases){
   const reconstructed=assertStrictSourceCertificate({typeRawJson,valueRawJson,dependencyEnvRawJson,
     formula:JSON.parse(field('formula')),proof:JSON.parse(field('proof'))})
   const dependencyNames=dependencyEvidence.map(entry=>entry.name)
-  assert.ok(dependencyNames.includes('Eq.symm'),`${item.file}:${item.line} must pin Eq.symm evidence`)
   assert.ok(dependencyNames.includes('id'),`${item.file}:${item.line} must pin the exact id declaration`)
+  if(item.requiresSymm)
+    assert.ok(dependencyNames.includes('Eq.symm'),`${item.file}:${item.line} must pin Eq.symm evidence`)
   assert.match(theory,new RegExp(`Thm_Deps\\.all_oracles @\\{thms ${accepted.lemma} strict_cert_checked_${accepted.lemma}\\}`))
   const renamed=theory.replace(/^theory Replay /m,`theory ${item.stem} `)
   assert.notEqual(renamed,theory)
@@ -62,10 +69,10 @@ for(const item of cases){
   console.log(`PASS ${item.file}:${item.line} ${accepted.lemma}: ${reconstructed.proof}`)
 }
 
-writeFileSync(resolve(outDir,'ROOT'),`session StrictNatSymmCertificateReplay = HOL +\n  options [quick_and_dirty = false]\n  theories ${theories.join(' ')}\n`)
+writeFileSync(resolve(outDir,'ROOT'),`session StrictIdProofCertificateReplay = HOL +\n  options [quick_and_dirty = false]\n  theories ${theories.join(' ')}\n`)
 const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=480','-D',outDir],
   {encoding:'utf8',shell:process.platform==='win32',env:{...process.env,
     _JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
 writeFileSync(resolve(outDir,'isabelle.log'),replayLog)
-assert.match(replayLog,/Finished StrictNatSymmCertificateReplay\b/)
-console.log('PASS clean Isabelle replay for both original Nat Eq.symm certificates')
+assert.match(replayLog,/Finished StrictIdProofCertificateReplay\b/)
+console.log(`PASS clean Isabelle replay for all ${cases.length} original exact-id certificates`)

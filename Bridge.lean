@@ -7265,6 +7265,68 @@ private def strictIdentityArgument? (env : Environment) (proof goal : Expr) : Op
   guard (args[0]!.consumeMData == goal.consumeMData)
   return args[1]!
 
+private partial def strictIdentityNatTermValue? (expression : Expr) : Option Nat := Id.run do
+  match expression.consumeMData with
+  | .lit (.natVal value) => return some value
+  | .const ``Nat.zero [] => return some 0
+  | _ => pure ()
+  if expression.isAppOfArity ``Nat.succ 1 then
+    return (strictIdentityNatTermValue? expression.getAppArgs[0]!).map (· + 1)
+  if expression.isAppOfArity ``OfNat.ofNat 3 then
+    let .const name levels := expression.getAppFn | return none
+    let args := expression.getAppArgs
+    if name != ``OfNat.ofNat || levels != [Level.zero] ||
+        args[0]!.consumeMData != mkConst ``Nat ||
+        args[2]!.consumeMData != mkApp (mkConst ``instOfNatNat) args[1]! then return none
+    return args[1]!.rawNatLit?
+  if expression.isAppOfArity ``HAdd.hAdd 6 then
+    let .const name levels := expression.getAppFn | return none
+    let args := expression.getAppArgs
+    if name != ``HAdd.hAdd || levels != [Level.zero, Level.zero, Level.zero] ||
+        args[0]!.consumeMData != mkConst ``Nat || args[1]!.consumeMData != mkConst ``Nat ||
+        args[2]!.consumeMData != mkConst ``Nat then return none
+    let .app (.app (.const instanceName instanceLevels) carrier) dictionary := args[3]!.consumeMData
+      | return none
+    if instanceName != ``instHAdd || instanceLevels != [Level.zero] ||
+        carrier.consumeMData != mkConst ``Nat || dictionary.consumeMData != mkConst ``instAddNat then
+      return none
+    let some left := strictIdentityNatTermValue? args[4]! | return none
+    let some right := strictIdentityNatTermValue? args[5]! | return none
+    return some (left + right)
+  return none
+
+private partial def strictIdentityHasNatAddition (expression : Expr) : Bool :=
+  if expression.isAppOfArity ``HAdd.hAdd 6 then true
+  else match expression with
+    | .app fn arg => strictIdentityHasNatAddition fn || strictIdentityHasNatAddition arg
+    | .lam _ domain body _ | .forallE _ domain body _ =>
+        strictIdentityHasNatAddition domain || strictIdentityHasNatAddition body
+    | .letE _ type value body _ => strictIdentityHasNatAddition type ||
+        strictIdentityHasNatAddition value || strictIdentityHasNatAddition body
+    | .mdata _ body => strictIdentityHasNatAddition body
+    | _ => false
+
+private def strictIdentityNatTermEquivalent (left right : Expr) : Bool := Id.run do
+  if left.consumeMData == right.consumeMData then return true
+  if !strictIdentityHasNatAddition left && !strictIdentityHasNatAddition right then return false
+  match strictIdentityNatTermValue? left, strictIdentityNatTermValue? right with
+  | some leftValue, some rightValue => return leftValue == rightValue
+  | _, _ => return false
+
+private def strictIdentityNatEqConversionAllowed (source target : Expr) : Bool := Id.run do
+  if source.consumeMData == target.consumeMData then return true
+  let .const sourceHead sourceLevels := source.getAppFn | return false
+  let .const targetHead targetLevels := target.getAppFn | return false
+  if sourceHead != ``Eq || targetHead != ``Eq ||
+      sourceLevels != [Level.succ .zero] || targetLevels != [Level.succ .zero] then return false
+  let sourceArgs := source.getAppArgs
+  let targetArgs := target.getAppArgs
+  if sourceArgs.size != 3 || targetArgs.size != 3 ||
+      sourceArgs[0]!.consumeMData != mkConst ``Nat || targetArgs[0]!.consumeMData != mkConst ``Nat then
+    return false
+  strictIdentityNatTermEquivalent sourceArgs[1]! targetArgs[1]! &&
+    strictIdentityNatTermEquivalent sourceArgs[2]! targetArgs[2]!
+
 private def strictTrivialBodyCertified (env : Environment) : Bool :=
   match env.find? ``trivial with
   | some (.thmInfo info) =>
@@ -8182,9 +8244,36 @@ private partial def strictProofTermBody (env : Environment) (ds : DataEnv)
         | .error error, _ => return .error error
         | _, .error error => return .error error
       if proof.isAppOfArity ``id 2 then
-        let some argument := strictIdentityArgument? env proof goal
-          | return .error "identity wrapper failed exact declaration/application checks"
-        return ← strictProofTermBody env ds goal argument context dependencyStack
+        let .const name levels := proof.getAppFn
+          | return .error "identity wrapper has no exact constant head"
+        unless name == ``id && levels == [Level.zero] && strictIdentityBodyCertified env do
+          return .error "identity wrapper failed exact declaration/application checks"
+        let args := proof.getAppArgs
+        let argument := args[1]!
+        let argumentType ← Meta.inferType argument
+        unless strictIdentityNatEqConversionAllowed argumentType args[0]! do
+          return .error "identity wrapper type argument differs outside the exact closed Nat addition conversion"
+        unless strictIdentityNatEqConversionAllowed args[0]! goal do
+          return .error "identity wrapper goal differs outside the exact closed Nat addition conversion"
+        if argumentType.consumeMData == goal.consumeMData then
+          return ← strictProofTermBody env ds goal argument context dependencyStack
+        unless strictIdentityNatEqConversionAllowed argumentType goal do
+          return .error "identity wrapper result differs outside the exact closed Nat addition conversion"
+        let argumentBody ← strictProofTermBody env ds argumentType argument context dependencyStack
+        let argumentText ← match strictProofEmit argumentType context with
+          | .ok text => pure text
+          | .error _ => return .error "identity wrapper exact argument type has unsupported syntax"
+        let goalText ← match strictProofEmit goal context with
+          | .ok text => pure text
+          | .error _ => return .error "identity wrapper converted goal has unsupported syntax"
+        match argumentBody with
+        | .error error => return .error error
+        | .ok body =>
+            return .ok ("proof -\n  have strict_id_source: \"" ++ argumentText ++ "\"\n" ++
+              strictIndent body 4 ++ "\n  have strict_id_conversion: \"(" ++ argumentText ++
+              ") = (" ++ goalText ++")\" by (simp only: numeral_plus_numeral add_num_simps; rule refl)\n" ++
+              "  show \"" ++ goalText ++
+              "\" by (simp only: strict_id_conversion[symmetric]; rule strict_id_source)\nqed")
       else if proof.isConstOf ``trivial then
         unless strictTrivialApplication? env proof goal do
           return .error "trivial theorem failed exact declaration/application checks"
@@ -9386,11 +9475,18 @@ private partial def strictCertProof? (env : Environment) (context : Array Strict
         unless strictIdentityBodyCertified env do
           return .error "id declaration body/type differs from its exact identity shape"
         let argumentType ← Meta.inferType args[1]!
-        unless args[0]!.consumeMData == argumentType.consumeMData do
-          return .error "id wrapper type argument differs from its exact proof argument"
-        unless argumentType.consumeMData == goal.consumeMData do
-          return .error "id wrapper proof differs from its exact goal"
-        let argument ← strictCertProof? env context goal args[1]! dependencyStack
+        let declaredFormula ← match ← strictCertFormula? context args[0]! with
+          | .ok formula => pure formula
+          | .error error => return .error s!"id wrapper declared type is outside the exact certificate conversion fragment: {error}"
+        let argumentFormula ← match ← strictCertFormula? context argumentType with
+          | .ok formula => pure formula
+          | .error error => return .error s!"id wrapper argument type is outside the exact certificate conversion fragment: {error}"
+        let goalFormula ← match ← strictCertFormula? context goal with
+          | .ok formula => pure formula
+          | .error error => return .error s!"id wrapper goal is outside the exact certificate conversion fragment: {error}"
+        unless declaredFormula == argumentFormula && argumentFormula == goalFormula do
+          return .error "id wrapper proof and goal differ after exact certificate conversion"
+        let argument ← strictCertProof? env context argumentType args[1]! dependencyStack
         match argument with
         | .ok term => return .ok (.id term)
         | .error error => return .error error
