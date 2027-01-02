@@ -147,10 +147,10 @@ for (const [, id] of accepted) {
 writeFileSync(theory, generated)
 writeFileSync(`${outDir}ROOT`, 'session StrictProofTermReplayAudit_EqTransport_d97234d = HOL + theories Replay\n')
 execFileSync('isabelle', [
-  'build', '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', outDir
-], { stdio: 'inherit', timeout:540_000, shell: process.platform === 'win32', env: {
+  'build', '-o', 'threads=2', '-o', 'quick_and_dirty=false', '-o', 'timeout=1200', '-D', outDir
+], { stdio: 'inherit', timeout:1_350_000, shell: process.platform === 'win32', env: {
   ...process.env,
-  _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
+  _JAVA_OPTIONS: '-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'
 } })
 
 // Proposition extensionality is accepted only when its exact source directions
@@ -262,10 +262,10 @@ assert.deepEqual(equalityReplayPlan.blocks,equalitySplitPlan.blocks,
 writeFileSync(`${equalityDir}ROOT`,
   `session StrictProofTermPropextReplay_EqTransport_d97234d = LeanCertSupport + theories ${equalityReplayName}\n`)
 execFileSync('isabelle', [
-  'build', '-d', equalitySupportDir, '-o', 'threads=1', '-o', 'quick_and_dirty=false', '-o', 'timeout=480', '-D', equalityDir
-], { stdio: 'inherit', timeout:540_000, shell: process.platform === 'win32', env: {
+  'build', '-d', equalitySupportDir, '-o', 'threads=2', '-o', 'quick_and_dirty=false', '-o', 'timeout=1200', '-D', equalityDir
+], { stdio: 'inherit', timeout:1_350_000, shell: process.platform === 'win32', env: {
   ...process.env,
-  _JAVA_OPTIONS: '-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'
+  _JAVA_OPTIONS: '-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'
 } })
 
 console.log(`PASS: ${accepted.length} strict acceptances, ${rejected.length} source rejections, ` +

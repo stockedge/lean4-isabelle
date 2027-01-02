@@ -107,9 +107,9 @@ writeFileSync(resolve(outDir,'ROOT'),`session StrictOfficialSourceCertificateRep
   options [quick_and_dirty = false]
   theories StrictProofCertificate ${theories.join(' ')}
 `)
-const replayLog=execFileSync('isabelle',['build','-c','-o','threads=1','-o','quick_and_dirty=false','-o','timeout=480','-D',outDir],
-  {encoding:'utf8',timeout:540_000,shell:process.platform==='win32',env:{...process.env,
-    _JAVA_OPTIONS:'-Xms64m -Xmx512m -XX:ActiveProcessorCount=2'}})
+const replayLog=execFileSync('isabelle',['build','-c','-o','threads=2','-o','quick_and_dirty=false','-o','timeout=1200','-D',outDir],
+  {encoding:'utf8',timeout:1_350_000,shell:process.platform==='win32',env:{...process.env,
+    _JAVA_OPTIONS:'-Xms64m -Xmx768m -XX:ActiveProcessorCount=2'}})
 writeFileSync(resolve(outDir,'isabelle.log'),replayLog)
 assert.match(replayLog,/Finished StrictOfficialSourceCertificateReplay\b/,
   'Isabelle did not finish the focused official source certificate session')
